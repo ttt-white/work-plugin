@@ -1,0 +1,41 @@
+{
+  "manifestVersion": 2,
+  "id": "work-calendar",
+  "publisher": "local",
+  "name": "工作日历",
+  "description": "按天汇总本机各项目的工作台、编排和自动化记录。支持编辑、AI 总结、回到来源与导出 Markdown。",
+  "version": "0.1.0",
+  "execution": "sandboxed-ui",
+  "engines": {
+    "work": ">=1.4.0"
+  },
+  "capabilities": [
+    "worklog:manage",
+    "storage:own"
+  ],
+  "contributes": {
+    "panels": [
+      {
+        "id": "calendar",
+        "title": "今日工作",
+        "icon": "calendar",
+        "entry": "panel.html",
+        "frame": "iframe"
+      }
+    ]
+  },
+  "leftSidebar": [
+    {
+      "panel": "calendar",
+      "title": "工作日历",
+      "entry": "page.html"
+    }
+  ],
+  "automationActions": [
+    {
+      "id": "daily-summary",
+      "title": "汇总当天工作",
+      "handler": "worklog.summarize"
+    }
+  ]
+}

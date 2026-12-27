@@ -1,0 +1,32 @@
+{
+  "manifestVersion": 2,
+  "id": "quick-note",
+  "publisher": "local",
+  "name": "随手记",
+  "version": "1.1.0",
+  "description": "在侧栏速记，在左侧菜单打开完整编辑页，或把选中的消息整理为笔记草稿。",
+  "execution": "sandboxed-ui",
+  "engines": { "work": ">=1.4.0" },
+  "capabilities": ["storage:own", "chat:read", "agent:launch"],
+  "contributes": {
+    "panels": [{ "id": "notes", "title": "随手记", "entry": "panel.html", "frame": "iframe" }]
+  },
+  "leftSidebar": [{ "panel": "notes", "title": "随手记", "entry": "page.html" }],
+  "commands": [
+    {
+      "id": "summarize",
+      "title": "整理为笔记",
+      "slash": "quick-note",
+      "messageAction": true,
+      "template": "{{setting.instruction}}\n\n{{input}}"
+    }
+  ],
+  "settings": [
+    {
+      "key": "instruction",
+      "type": "string",
+      "title": "整理要求",
+      "default": "请将以下内容整理为一条简明笔记，保留关键结论和待办。"
+    }
+  ]
+}
