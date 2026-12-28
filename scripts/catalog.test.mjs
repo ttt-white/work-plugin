@@ -5,6 +5,25 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
+test('市场面板图标与安装包清单一致，封面与截图保持独立', () => {
+  const { plugins } = JSON.parse(readFileSync(join(import.meta.dirname, '../work-catalog.json')));
+  for (const { id, source, releases: [release] } of plugins) {
+    const manifest = JSON.parse(readFileSync(join(import.meta.dirname, '..', source.path, 'work-plugin.json')));
+    const panels = release.contributes.filter((item) => item.kind === 'panels');
+    assert.deepEqual(
+      panels.map((item) => item.icon),
+      (manifest.contributes?.panels ?? []).map((panel) => panel.icon),
+      id,
+    );
+    assert.ok(release.contributes.every((item) => item.kind === 'panels' || !('icon' in item)));
+    assert.equal(release.images.cover?.path, manifest.cover && source.path + '/' + manifest.cover.path);
+    assert.deepEqual(
+      release.images.screenshots.map((item) => item.path),
+      (manifest.screenshots ?? []).map((item) => source.path + '/' + item.path),
+    );
+  }
+});
+
 // Exercise real Git object IDs and version transitions without touching the developer's index.
 test('发布目录固定已提交的文件，拒绝未提交的包和复用旧版本的更改', (t) => {
   const cwd = mkdtempSync(join(tmpdir(), 'work-catalog-'));
@@ -55,6 +74,7 @@ test('发布目录固定已提交的文件，拒绝未提交的包和复用旧�
   assert.equal(run().status, 0);
   const before = catalog();
   assert.ok(before.every((item) => item.releases[0].commit === first));
+  assert.ok(before.every((item) => !('icon' in item.releases[0].contributes[0])));
   commit();
   assert.equal(run('--check').status, 0);
   writeFileSync(join(cwd, '工作日历/src/panel.html'), '<main>新版</main>');

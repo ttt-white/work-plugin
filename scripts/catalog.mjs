@@ -106,7 +106,12 @@ function listing(folder, previous) {
   // contributions, including the sidebar and automation actions, at review.
   const contributes = (m.contributes?.panels ?? []).map((panel) => {
     const page = m.leftSidebar?.find((item) => item.panel === panel.id);
-    return { kind: 'panels', name: panel.title, detail: page ? '左侧菜单 · ' + page.title : '侧栏面板' };
+    return {
+      kind: 'panels',
+      name: panel.title,
+      detail: page ? '左侧菜单 · ' + page.title : '侧栏面板',
+      icon: panel.icon,
+    };
   });
   for (const task of m.commands ?? []) {
     contributes.push({ kind: 'chat', name: task.title, detail: task.slash ? '/' + task.slash : '消息操作' });

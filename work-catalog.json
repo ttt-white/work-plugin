@@ -34,12 +34,14 @@
             {
               "kind": "panels",
               "name": "钉钉任务待办",
-              "detail": "左侧菜单 · 钉钉任务待办"
+              "detail": "左侧菜单 · 钉钉任务待办",
+              "icon": "dingtalk"
             },
             {
               "kind": "panels",
               "name": "钉钉消息监听",
-              "detail": "侧栏面板"
+              "detail": "侧栏面板",
+              "icon": "dingtalk"
             },
             {
               "kind": "chat",
@@ -133,7 +135,8 @@
             {
               "kind": "panels",
               "name": "TAPD",
-              "detail": "左侧菜单 · Tapd"
+              "detail": "左侧菜单 · Tapd",
+              "icon": "tapd"
             },
             {
               "kind": "chat",
@@ -219,7 +222,8 @@
             {
               "kind": "panels",
               "name": "今日工作",
-              "detail": "左侧菜单 · 工作日历"
+              "detail": "左侧菜单 · 工作日历",
+              "icon": "calendar"
             }
           ],
           "images": {
@@ -272,7 +276,8 @@
             {
               "kind": "panels",
               "name": "构建中心",
-              "detail": "左侧菜单 · 构建中心"
+              "detail": "左侧菜单 · 构建中心",
+              "icon": "jenkins"
             },
             {
               "kind": "chat",
