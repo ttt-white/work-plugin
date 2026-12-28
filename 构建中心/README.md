@@ -13,7 +13,7 @@
 3. Worker 读取用户级已启用的 `masterlink-ops`，按顺序查找 Codex 的 `~/.codex/config.toml` 和 Pi 的 `~/.pi/agent/mcp.json`。支持绝对路径的 `CODEX_HOME` 和 `PI_CODING_AGENT_DIR`。先匹配的连接配置有误时会显示错误，修复后点击「重新连接」。
 4. 连接使用 Streamable HTTP，远程地址要求 HTTPS，本机回环服务也可用 HTTP。认证来自用户配置的 Authorization 请求头或 Codex 的 `bearer_token_env_var`。不会读取项目内 MCP 配置，不支持命令行启动的 MCP 服务。请勿将令牌写入面板、草稿或本仓库。
 
-**从文件夹安装**　在 Work 的「插件 → 添加插件 → 从文件夹」选择 [dist/build-center/](dist/build-center/)。需要 Work 插件接口 1.4.0 或以上。开发调试选择 [src/](src/)。
+**从文件夹安装**　在 Work 的「插件 → 添加插件 → 从文件夹」选择 `dist/build-center/`。需要 Work 插件接口 1.4.0 或以上。开发调试选择 [src/](src/)。
 
 原生 Worker 以当前系统用户身份运行。插件申请的 `storage:own` 用于保存常用配置和执行摘要，`agent:launch` 用于打开可编辑的 Work 排障草稿。面板不会自动提交 Work 任务。
 

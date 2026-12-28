@@ -1,0 +1,3 @@
+# Work hashes the original Git blobs. Keep local installs byte-identical on Windows.
+*/src/** -text
+work-catalog.json text eol=lf

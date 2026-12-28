@@ -1,0 +1,315 @@
+{
+  "catalogVersion": 2,
+  "name": "Work 插件",
+  "plugins": [
+    {
+      "id": "ttt-white.chat-dingtalk",
+      "description": "按群聊和联系人监听钉钉消息，在本机整理待办和用户资料。从近一个月访问过的 XLSX 中收集问题，核对后可在 Work 中继续处理。",
+      "categories": [
+        "panels",
+        "integrations"
+      ],
+      "source": {
+        "kind": "git",
+        "url": "https://github.com/ttt-white/work-plugin.git",
+        "ref": "main",
+        "path": "dingtalk/src"
+      },
+      "releases": [
+        {
+          "name": "钉钉助手",
+          "version": "0.1.0",
+          "commit": "ae5af1ae04230e2af252b2511b90167223200f70",
+          "contentHash": "8c352fe20583285e4332b988990f22b8f77240e38fd9256aeb92fb8281b3b6b5",
+          "updatedAt": "2026-12-27T22:43:36+08:00",
+          "changelog": "从钉钉群聊、单聊和近期表格收集待办，支持在 Work 中继续处理。",
+          "minimumWork": "1.4.0",
+          "execution": "trusted-worker",
+          "capabilities": [
+            "notifications:show",
+            "agent:launch",
+            "automation:write"
+          ],
+          "contributes": [
+            {
+              "kind": "panels",
+              "name": "钉钉任务待办",
+              "detail": "左侧菜单 · 钉钉任务待办"
+            },
+            {
+              "kind": "panels",
+              "name": "钉钉消息监听",
+              "detail": "侧栏面板"
+            },
+            {
+              "kind": "chat",
+              "name": "跟进钉钉事项",
+              "detail": "/ding-task"
+            }
+          ],
+          "images": {
+            "cover": {
+              "path": "dingtalk/src/assets/cover.png",
+              "alt": "钉钉助手和一条自动整理了用户资料的示例待办",
+              "sha256": "ea42d748af58f69674ec87df6f00a48c30e18e938ea0ddf15605f7208f26f027"
+            },
+            "screenshots": [
+              {
+                "path": "dingtalk/src/assets/tasks.png",
+                "alt": "按截止时间查看待办，右侧显示优先级、用户信息和原文",
+                "caption": "待办和来源消息",
+                "sha256": "515c282600de210fa815a75d6db99ac8ccc8dd00cf9d054d8eec9533195591b3"
+              },
+              {
+                "path": "dingtalk/src/assets/groups.png",
+                "alt": "按群名或群 ID 即时筛选，已选客户反馈群和研发协作群",
+                "caption": "一条规则监听多个群聊",
+                "sha256": "85c0e5e58434a1475533a07625f3a1c3319a51f432051b5aca3c91f0d419a52f"
+              },
+              {
+                "path": "dingtalk/src/assets/sheets.png",
+                "alt": "表格收集页按文件列出问题、工作表和行号，区分已加入待办与待确认的记录",
+                "caption": "从最近访问的 XLSX 收集问题",
+                "sha256": "a62690f6eddd31ff1ebeae6c701112d7794c150a8fa628019ab71c58f65d36b4"
+              },
+              {
+                "path": "dingtalk/src/assets/workflow.png",
+                "alt": "从待办打开 Work 工作台草稿，确认内容、模型和工作区",
+                "caption": "在工作台、编排或自动化中继续处理",
+                "sha256": "9ed36f09feded598f236fb72b4cdafebb03005f9d78a590452e9f282b7bbf4a5"
+              },
+              {
+                "path": "dingtalk/src/assets/inbox-dark.png",
+                "alt": "深色主题下按联系人和任务状态筛选收到的消息",
+                "caption": "钉钉消息与关联待办",
+                "sha256": "87adda3ee13655c31bdcdafe8739a1003119cdb64cab78f62d46e5abb770570c"
+              },
+              {
+                "path": "dingtalk/src/assets/contacts.png",
+                "alt": "查看用户资料、信息提供人及其关联待办",
+                "caption": "联系人和用户资料",
+                "sha256": "92350c8ff2db35565a01fe4105b04270d6e7e79157eef4995deb22e89be77272"
+              },
+              {
+                "path": "dingtalk/src/assets/rules.png",
+                "alt": "在监听规则中设置消息来源、关键词和识别方式",
+                "caption": "监听范围和生成方式",
+                "sha256": "4a3b7f7d7e26a41af23d826822f6a54e7362288fd92c097671ca933c44a203fb"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "ttt-white.tapd",
+      "description": "按迭代查看 CPS 需求与 Bug，预览需求描述、编辑 Bug、提交评论，从工单或单条评论创建修复任务。",
+      "categories": [
+        "panels",
+        "integrations"
+      ],
+      "source": {
+        "kind": "git",
+        "url": "https://github.com/ttt-white/work-plugin.git",
+        "ref": "main",
+        "path": "tapd/src"
+      },
+      "releases": [
+        {
+          "name": "TAPD",
+          "version": "0.1.1",
+          "commit": "b5a468ac4d3bc900d90e6f0f93ebe60d4cd8d79a",
+          "contentHash": "3e547798e780bd7fa3646cc84881100a72b5fefa19c41789a57209d4ea60cd3a",
+          "updatedAt": "2026-12-28T18:34:56+08:00",
+          "changelog": "需求和 Bug 列表接近底部时自动加载下一页。读取失败后可原位重试。",
+          "minimumWork": "1.4.0",
+          "execution": "trusted-worker",
+          "capabilities": [
+            "storage:own",
+            "agent:launch",
+            "automation:write"
+          ],
+          "contributes": [
+            {
+              "kind": "panels",
+              "name": "TAPD",
+              "detail": "左侧菜单 · Tapd"
+            },
+            {
+              "kind": "chat",
+              "name": "一键修复",
+              "detail": "/tapd-fix"
+            }
+          ],
+          "images": {
+            "cover": {
+              "path": "tapd/src/assets/cover.jpg",
+              "alt": "CPS 项目需求与 Bug 工作台",
+              "sha256": "ff155b2bf3fc0d5e2bed5ab958f2a214ff252399ebbc0ab2ef4b0d28fecb18c4"
+            },
+            "screenshots": [
+              {
+                "path": "tapd/src/assets/list.png",
+                "alt": "左侧 Tapd 菜单和工单列表",
+                "caption": "示例数据 · 独立整页查看需求和 Bug",
+                "sha256": "fba84e9fa52c995d3d89c90546c855fa65556d721c84f8dd7f74172d308afdbc"
+              },
+              {
+                "path": "tapd/src/assets/menu.png",
+                "alt": "Tapd 整页并排显示迭代、工单列表和详情",
+                "caption": "示例数据 · 按迭代查看工单和图片",
+                "sha256": "53d1b7ae427f67908e589359539fa9101d0aaf140dc6a84d106f73b5cbe9fdc2"
+              },
+              {
+                "path": "tapd/src/assets/edit.png",
+                "alt": "编辑需求时只读预览原图、标题和表格",
+                "caption": "示例数据 · 预览需求描述并编辑其他字段",
+                "sha256": "c4cc5439fe1fff5349ad23b560f94f18decd6877bfe673bec5e47289bd41e669"
+              },
+              {
+                "path": "tapd/src/assets/comments.png",
+                "alt": "评论输入框、提交按钮、评论列表和单条评论的一键修复入口",
+                "caption": "示例数据 · 提交评论并从评论创建修复任务",
+                "sha256": "a5730fe19a9d3374d646dba0141372c785a3fffec3c63932bf94b364643a0a63"
+              },
+              {
+                "path": "tapd/src/assets/task.png",
+                "alt": "审阅修复草稿并选择工作区和智能体",
+                "caption": "示例数据 · 一键修复与另存为自动化",
+                "sha256": "11ee3fc012b35856bc6a549b796503f52f41d6465c736d097a42f5560fde61fe"
+              },
+              {
+                "path": "tapd/src/assets/screens.png",
+                "alt": "窄窗口工单列表与详情",
+                "caption": "示例数据 · 窄窗口与工单详情",
+                "sha256": "1289dd0b6045f6e855d06d0d7dc4212141a6612838f1b40b44e898e3da13091c"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "ttt-white.work-calendar",
+      "description": "按天汇总本机各项目的工作台、编排和自动化记录。支持编辑、AI 总结、回到来源与导出 Markdown。",
+      "categories": [
+        "panels"
+      ],
+      "source": {
+        "kind": "git",
+        "url": "https://github.com/ttt-white/work-plugin.git",
+        "ref": "main",
+        "path": "工作日历/src"
+      },
+      "releases": [
+        {
+          "name": "工作日历",
+          "version": "0.1.1",
+          "commit": "b5a468ac4d3bc900d90e6f0f93ebe60d4cd8d79a",
+          "contentHash": "c202377e131096e8b07bc5f0dece734be879c57190d46e0989022329b5dffccc",
+          "updatedAt": "2026-12-28T18:34:56+08:00",
+          "changelog": "宽屏下并排编辑手写补充和总结，窄屏下改为上下排列。工作时间线在编辑区下方。",
+          "minimumWork": "1.4.0",
+          "execution": "sandboxed-ui",
+          "capabilities": [
+            "worklog:manage",
+            "storage:own"
+          ],
+          "contributes": [
+            {
+              "kind": "panels",
+              "name": "今日工作",
+              "detail": "左侧菜单 · 工作日历"
+            }
+          ],
+          "images": {
+            "cover": {
+              "path": "工作日历/src/assets/cover.png",
+              "alt": "工作日历整页的月历、手写补充、AI 总结与工作时间线",
+              "caption": "示例数据 · 按日期查看工作记录",
+              "sha256": "01eb21e93d301d5ed1583e77754e04d24524a04fcdbc9a5e1914d14aa6dc6e8f"
+            },
+            "screenshots": [
+              {
+                "path": "工作日历/src/assets/panel.png",
+                "alt": "今日工作侧栏的速记、总结与工作记录",
+                "caption": "示例数据 · 在侧栏补充当天进展",
+                "sha256": "12a6b55d00fb7802912e88c600ffcb6598ffea5de33e4c61880bbd5ef46a8808"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "ttt-white.build-center",
+      "description": "通过 masterlink-ops 选择产品或项目流水线，核对参数后发起构建，跟踪进度和日志。支持离线对照。",
+      "categories": [
+        "panels",
+        "integrations"
+      ],
+      "source": {
+        "kind": "git",
+        "url": "https://github.com/ttt-white/work-plugin.git",
+        "ref": "main",
+        "path": "构建中心/src"
+      },
+      "releases": [
+        {
+          "name": "构建中心",
+          "version": "0.2.2",
+          "commit": "b5a468ac4d3bc900d90e6f0f93ebe60d4cd8d79a",
+          "contentHash": "3d2214540487529112be65b5d2464048c0ed7f90eb3a07d8a795409d9356d938",
+          "updatedAt": "2026-12-28T18:34:56+08:00",
+          "changelog": "支持产品和项目流水线、参数确认、构建跟踪、失败日志及离线记录对照。",
+          "minimumWork": "1.4.0",
+          "execution": "trusted-worker",
+          "capabilities": [
+            "storage:own",
+            "agent:launch"
+          ],
+          "contributes": [
+            {
+              "kind": "panels",
+              "name": "构建中心",
+              "detail": "左侧菜单 · 构建中心"
+            },
+            {
+              "kind": "chat",
+              "name": "审阅构建中心",
+              "detail": "/build-center"
+            }
+          ],
+          "images": {
+            "cover": {
+              "path": "构建中心/src/assets/overview.png",
+              "alt": "构建中心产品流水线与参数",
+              "caption": "示例数据 · 选择流水线和构建组件",
+              "sha256": "97d4053a85d3cd6f818444dd8f3cec366aad9c11c61963298c2e1cccb059aab2"
+            },
+            "screenshots": [
+              {
+                "path": "构建中心/src/assets/picker.png",
+                "alt": "构建中心侧栏切换流水线",
+                "caption": "示例数据 · 在列表中搜索和切换流水线",
+                "sha256": "43cef710cf7e242ee2b97159429230bd48837bedbb08c67267dfa33231768558"
+              },
+              {
+                "path": "构建中心/src/assets/panel.png",
+                "alt": "构建中心深色侧栏",
+                "caption": "示例数据 · 核对构建范围",
+                "sha256": "e5f811fc9234d36bc0bf2760e98fa519337e052553864782f2a580aec7a945e0"
+              },
+              {
+                "path": "构建中心/src/assets/history.png",
+                "alt": "构建执行记录与日志",
+                "caption": "示例数据 · 查看构建结果和失败日志",
+                "sha256": "c088830a4543ef972f1cc189f33b76263e0041addbd2986bd99793e6d83bb846"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

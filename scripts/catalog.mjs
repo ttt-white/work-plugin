@@ -1,0 +1,152 @@
+// Build Work's v2 catalog from committed blobs. No checkout filters, dist/ files
+// or untracked local settings can become part of an install or its digest.
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+
+const root = resolve(import.meta.dirname, '..');
+const catalog = 'work-catalog.json';
+const owner = 'ttt-white';
+const url = 'https://github.com/' + owner + '/work-plugin.git';
+const packages = ['dingtalk', 'tapd', '工作日历', '构建中心'];
+const notes = {
+  'chat-dingtalk@0.1.0': '从钉钉群聊、单聊和近期表格收集待办，支持在 Work 中继续处理。',
+  'tapd@0.1.1': '需求和 Bug 列表接近底部时自动加载下一页。读取失败后可原位重试。',
+  'work-calendar@0.1.1': '宽屏下并排编辑手写补充和总结，窄屏下改为上下排列。工作时间线在编辑区下方。',
+  'build-center@0.2.2': '支持产品和项目流水线、参数确认、构建跟踪、失败日志及离线记录对照。',
+};
+
+function git(...args) {
+  return execFileSync('git', args, { cwd: root, maxBuffer: 50 << 20 });
+}
+
+// internal/plugins/tree.go visits each directory in UTF-16 order. A flat sort
+// of full paths would incorrectly place "assets.png" before "assets/icon.png".
+function comparePaths(a, b) {
+  const left = a.split('/');
+  const right = b.split('/');
+  for (let i = 0; i < Math.min(left.length, right.length); i++) {
+    if (left[i] !== right[i]) return left[i] < right[i] ? -1 : 1;
+  }
+  return left.length - right.length;
+}
+
+function readPackage(rev) {
+  const files = new Map();
+  const listing = git('ls-tree', '-r', '-t', '-l', '-z', rev).toString().split('\0').filter(Boolean);
+  if (listing.length > 2000) throw new Error('插件超过 2000 项 ' + rev);
+  let size = 0;
+  for (const row of listing) {
+    const separator = row.indexOf('\t');
+    const header = row.slice(0, separator);
+    const name = row.slice(separator + 1);
+    const [mode, type, oid, length] = header.split(/\s+/);
+    if (!name || /[\x00-\x1f\\<>:"|?*]/.test(name) || name.split('/').some((part) => part.startsWith('.'))) {
+      throw new Error('不支持的插件文件名 ' + row);
+    }
+    if (type === 'tree') continue;
+    if (type !== 'blob' || !['100644', '100755'].includes(mode)) throw new Error('只允许普通文件 ' + name);
+    size += Number(length);
+    if (size > 50 * 1024 * 1024) throw new Error('插件超过 50 MiB ' + rev);
+    files.set(name, git('cat-file', 'blob', oid));
+  }
+  const hash = createHash('sha256').update('work-plugin-tree-v1\0');
+  const length = Buffer.alloc(8);
+  for (const name of [...files.keys()].sort(comparePaths)) {
+    for (const bytes of [Buffer.from(name), files.get(name)]) {
+      length.writeBigUInt64BE(BigInt(bytes.length));
+      hash.update(length).update(bytes);
+    }
+  }
+  return { files, contentHash: hash.digest('hex') };
+}
+
+function listing(folder, previous) {
+  const path = folder + '/src';
+  if (git('status', '--porcelain', '--', path, folder + '/package.json').length) {
+    throw new Error('请先提交插件版本和安装文件 ' + folder);
+  }
+  const [commit, updatedAt] = git('log', '-1', '--format=%H%n%cI', 'HEAD', '--', path)
+    .toString()
+    .trim()
+    .split('\n');
+  if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error('缺少插件提交 ' + path);
+  const { files, contentHash } = readPackage(commit + ':' + path);
+  const m = JSON.parse(files.get('work-plugin.json'));
+  const id = owner + '.' + m.id;
+  const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+  if (
+    m.manifestVersion !== 2 ||
+    !stable.test(m.version) ||
+    !m.engines.work.startsWith('>=') ||
+    !stable.test(m.engines.work.slice(2)) ||
+    m.version !== JSON.parse(git('show', 'HEAD:' + folder + '/package.json')).version
+  ) {
+    throw new Error('请核对插件清单、接口和版本 ' + id);
+  }
+  const old = previous.find((plugin) => plugin.id === id)?.releases[0];
+  if (
+    old &&
+    old.contentHash !== contentHash &&
+    m.version.localeCompare(old.version, 'en', { numeric: true }) <= 0
+  ) {
+    throw new Error('安装内容有变化，请将 ' + id + ' 的版本升至 ' + old.version + ' 以上');
+  }
+  function preview(img) {
+    const data = files.get(img.path);
+    if (!data?.length || data.length > 5 * 1024 * 1024) throw new Error('预览图缺失或过大 ' + img.path);
+    const sha256 = createHash('sha256').update(data).digest('hex');
+    if (img.sha256 && img.sha256 !== sha256) throw new Error('预览图摘要不符 ' + img.path);
+    // The host reads previews from the catalog root, not the package root.
+    return { ...img, path: path + '/' + img.path, sha256 };
+  }
+  // Keep summaries readable by Work 1.4. The host reads all executable
+  // contributions, including the sidebar and automation actions, at review.
+  const contributes = (m.contributes?.panels ?? []).map((panel) => {
+    const page = m.leftSidebar?.find((item) => item.panel === panel.id);
+    return { kind: 'panels', name: panel.title, detail: page ? '左侧菜单 · ' + page.title : '侧栏面板' };
+  });
+  for (const task of m.commands ?? []) {
+    contributes.push({ kind: 'chat', name: task.title, detail: task.slash ? '/' + task.slash : '消息操作' });
+  }
+  const release = {
+    name: m.name,
+    version: m.version,
+    commit,
+    contentHash,
+    updatedAt,
+    changelog: notes[m.id + '@' + m.version],
+    minimumWork: m.engines.work.slice(2),
+    execution: m.execution,
+    capabilities: m.capabilities,
+    contributes,
+    images: { cover: m.cover && preview(m.cover), screenshots: (m.screenshots ?? []).map(preview) },
+  };
+  return {
+    id,
+    description: m.description,
+    categories: m.main ? ['panels', 'integrations'] : ['panels'],
+    source: { kind: 'git', url, ref: 'main', path },
+    releases: [release],
+  };
+}
+
+const { values } = parseArgs({ options: { check: { type: 'boolean' } } });
+const previous = git('ls-tree', 'HEAD', '--', catalog).length
+  ? JSON.parse(git('show', 'HEAD:' + catalog)).plugins
+  : [];
+const plugins = packages.map((folder) => listing(folder, previous));
+if (new Set(plugins.map((plugin) => plugin.id)).size !== plugins.length) throw new Error('目录中有重复插件 ID');
+const contents = JSON.stringify({ catalogVersion: 2, name: 'Work 插件', plugins }, null, 2) + '\n';
+const file = resolve(root, catalog);
+if (values.check) {
+  if (readFileSync(file, 'utf8') !== contents) throw new Error('目录已过期，请运行 node scripts/catalog.mjs');
+} else {
+  writeFileSync(file, contents);
+}
+for (const { id, releases } of plugins) {
+  const [r] = releases;
+  console.log(id, r.version, r.commit, r.contentHash);
+}
