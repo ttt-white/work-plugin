@@ -10,12 +10,27 @@ const root = resolve(import.meta.dirname, '..');
 const catalog = 'work-catalog.json';
 const owner = 'ttt-white';
 const url = 'https://github.com/' + owner + '/work-plugin.git';
-const packages = ['dingtalk', 'tapd', '工作日历', '构建中心'];
+const packages = [
+  'dingtalk',
+  'tapd',
+  '工作日历',
+  '构建中心',
+  '知识库',
+  'test-api',
+  'test-web',
+  'test-trial',
+  'test-desktop',
+];
 const notes = {
   'chat-dingtalk@0.1.0': '从钉钉群聊、单聊和近期表格收集待办，支持在 Work 中继续处理。',
   'tapd@0.1.1': '需求和 Bug 列表接近底部时自动加载下一页。读取失败后可原位重试。',
   'work-calendar@0.1.1': '宽屏下并排编辑手写补充和总结，窄屏下改为上下排列。工作时间线在编辑区下方。',
   'build-center@0.2.2': '支持产品和项目流水线、参数确认、构建跟踪、失败日志及离线记录对照。',
+  'knowledge-base@0.2.0': '检索本地文档，核对原文并将选中的证据加入 Work 任务草稿。',
+  'test-api@0.1.0': '导入 OpenAPI，编辑 HTTP 请求和断言，复制 JSON。执行和回归报告需使用接入版及宿主接口测试服务。',
+  'test-web@0.1.0': '编写网页用例，管理数据集和回归套件。录制、执行和回放需使用运行版及宿主网页测试服务。',
+  'test-trial@0.1.0': '用自然语言整理网页测试步骤，预览回放并导出脚本。实际执行需宿主提供网页试跑服务。',
+  'test-desktop@0.1.0': '在 macOS 上选择应用窗口，编排操作和检查步骤。经 Work 确认后执行，可回看脱敏记录。',
 };
 
 function git(...args) {

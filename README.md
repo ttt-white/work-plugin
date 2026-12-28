@@ -1,17 +1,22 @@
 # Work 插件目录
 
-在 [Work](https://github.com/ttt-white/work) 桌面端打开「插件市场」，搜索下表中的插件。选择「安装」后核对来源、版本和权限。插件需要 Work 插件接口 1.4.0 或更高版本。
+在 [Work](https://github.com/ttt-white/work) 桌面端打开「插件市场」，搜索下表中的插件。选择「安装」后核对来源、版本和权限。表中的最低版本指 Work 插件接口版本，与桌面应用版本分开管理。
 
-| 插件 | 市场标识 | 用途 |
-| --- | --- | --- |
-| [钉钉助手](dingtalk/README.md) | `ttt-white.chat-dingtalk` | 从群聊、单聊和近期表格中整理待办 |
-| [TAPD](tapd/README.md) | `ttt-white.tapd` | 浏览迭代、需求和 Bug，处理评论及修复草稿 |
-| [工作日历](工作日历/README.md) | `ttt-white.work-calendar` | 记录工作、补充日志、生成总结和导出 Markdown |
-| [构建中心](构建中心/README.md) | `ttt-white.build-center` | 预览流水线参数、确认构建、查看执行结果和日志 |
+| 插件 | 市场标识 | 最低接口版本 | 用途 |
+| --- | --- | --- | --- |
+| [钉钉助手](dingtalk/README.md) | `ttt-white.chat-dingtalk` | 1.4.0 | 从群聊、单聊和近期表格中整理待办 |
+| [TAPD](tapd/README.md) | `ttt-white.tapd` | 1.4.0 | 浏览迭代、需求和 Bug，处理评论及修复草稿 |
+| [工作日历](工作日历/README.md) | `ttt-white.work-calendar` | 1.4.0 | 记录工作、补充日志、生成总结和导出 Markdown |
+| [构建中心](构建中心/README.md) | `ttt-white.build-center` | 1.4.0 | 预览流水线参数、确认构建、查看执行结果和日志 |
+| [知识库](知识库/) | `ttt-white.knowledge-base` | 1.5.0 | 检索本地文档，核对原文并将证据加入任务草稿 |
+| [接口测试](test-api/README.md) | `ttt-white.test-api` | 1.6.0 | 导入 OpenAPI，编辑 HTTP 请求和断言，复制 JSON |
+| [网页自动化测试](test-web/README.md) | `ttt-white.test-web` | 1.6.0 | 编写网页用例，管理数据集和回归套件 |
+| [AI 测试助手](test-trial/README.md) | `ttt-white.test-trial` | 1.6.0 | 编排网页任务，预览回放并导出脚本 |
+| [本机应用测试](test-desktop/README.md) | `ttt-white.test-desktop` | 1.7.0 | 在 macOS 上选择窗口，编排并确认执行应用操作 |
 
 ## 添加目录与检查更新
 
-如果市场中没有这些插件，打开「插件设置 → 目录来源」，添加以下仓库，分支填 `main`，然后点「刷新目录」。一个仓库提供四个独立插件，仓库根目录用于分发[目录清单](work-catalog.json)。
+如果市场中没有这些插件，打开「插件设置 → 目录来源」，选中以下仓库并点「刷新目录」。如果还没有这个来源，先添加仓库，分支填 `main`。Work 从仓库根目录读取[目录清单](work-catalog.json)。
 
 ```text
 https://github.com/ttt-white/work-plugin.git
@@ -19,11 +24,12 @@ https://github.com/ttt-white/work-plugin.git
 
 - Work 默认每天检查一次。可在已安装插件的「更多操作 → 检查更新」中立即查询。更新需要用户确认，移除目录后将停止从它检查更新。
 - 更新取决于同一来源的更高版本和新的内容哈希。下载时，Work 会校验固定提交、身份、版本、执行类型和整个安装目录的哈希。更新后需重新核对授权和 Worker 信任。
-- 钉钉助手、TAPD 和构建中心的原生 Worker 需要 Node.js 24+，以当前用户身份运行。请先阅读对应说明，核对代码及本机连接配置。工作日历在沙箱中运行，需单独授予日志访问权限。
+- 钉钉助手、TAPD、构建中心和知识库的原生 Worker 需要 Node.js 24+，以当前用户身份运行。请先核对代码及本机配置。知识库默认读取 `~/Desktop/文档` 下的 CPS、DMP、FMS 文档，可在源码目录运行 `node 知识库/tools/setup.mjs --help` 查看配置选项。工作日历在沙箱中运行，需单独授予日志访问权限。
+- 市场提供接口测试和网页自动化测试的编辑版。实际执行需使用各自说明中的配套版本和宿主服务。AI 测试助手在宿主未提供网页试跑服务时可预览。本机应用测试需要宿主支持 `testing:desktop`，操作窗口时还需授予 macOS 辅助功能权限。
 
 ## 本地安装与开发
 
-也可以在「添加插件 → 从文件夹」中选择 [dingtalk/src](dingtalk/src/)、[tapd/src](tapd/src/)、[工作日历/src](工作日历/src/) 或 [构建中心/src](构建中心/src/)。文件夹安装的标识以 `local.` 开头，检查更新时读取原文件夹。市场安装以 `ttt-white.` 开头，两种安装的授权、私有存储和日志相互独立。切换来源前请备份数据。
+也可以在「添加插件 → 从文件夹」中选择对应插件的 `src/` 目录，例如 [知识库/src](知识库/src/) 或 [test-web/src](test-web/src/)。文件夹安装的标识以 `local.` 开头，检查更新时读取原文件夹。市场安装以 `ttt-white.` 开头，两种安装的授权、私有存储和日志相互独立。切换来源前请备份数据。
 
 未修改源码时，在对应插件目录运行 `node build.mjs` 可离线导出 `dist/<id>/`。修改源码后，在该目录执行以下命令，提交 `src/` 内的构建产物和 `ui-build.json`。不要提交本机连接配置。
 
