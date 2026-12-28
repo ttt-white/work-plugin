@@ -10,6 +10,8 @@ const source = join(root, 'src');
 const work = JSON.parse(readFileSync(join(source, 'work-plugin.json')));
 const build = (cwd, ...args) => spawnSync(process.execPath, ['build.mjs', ...args], { cwd, encoding: 'utf8' });
 const files = [
+  'assets/cover.png',
+  'assets/panel.png',
   'work-plugin.json',
   'sdk.ts',
   'GEIST-LICENSE.txt',
@@ -25,8 +27,9 @@ const files = [
 
 function checkPackage(dir) {
   assert.deepEqual(
-    readdirSync(dir)
-      .filter((file) => !file.startsWith('.'))
+    readdirSync(dir, { recursive: true })
+      .map((file) => file.replaceAll('\\', '/'))
+      .filter((file) => file !== 'assets' && !file.split('/').some((part) => part.startsWith('.')))
       .sort(),
     files,
   );
@@ -38,6 +41,8 @@ test('工作日历只分发两个沙箱入口与本地资源，保留授权与�
   assert.equal(work.manifestVersion, 2);
   assert.equal(work.publisher + '.' + work.id, 'local.work-calendar');
   assert.equal(work.execution, 'sandboxed-ui');
+  assert.equal(work.cover.path, 'assets/cover.png');
+  assert.deepEqual(work.screenshots.map(({ path }) => path), ['assets/panel.png']);
   assert.deepEqual(work.engines, { work: '>=1.4.0' });
   assert.deepEqual(work.capabilities, ['worklog:manage', 'storage:own']);
   assert.deepEqual(work.automationActions, [

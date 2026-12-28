@@ -32,29 +32,131 @@ const stateNames: Record<string, string> = {
 const labels = { workbench: '工作台', automation: '自动化', orchestration: '编排' };
 
 const icons = { workbench: MessagesSquare, automation: Clock3, orchestration: Workflow };
+
+const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+
+function EntryContent({ entry, compact, body }: { entry: WorklogEntry; compact: boolean; body?: string }) {
+  const date = new Date(entry.at);
+  const time = (
+    <time className="tabular-nums" dateTime={date.toISOString()}>
+      {clock.format(date)}
+    </time>
+  );
+  const Icon = icons[entry.kind];
+  const failed = ['failed', 'dispatch_failed', 'blocked'].includes(entry.status);
+  const completed = entry.status === 'completed';
+  const status = (
+    <>
+      <span
+        aria-hidden
+        className={cn(
+          'size-1.5 shrink-0 rounded-full',
+          failed ? 'bg-destructive' : completed ? 'bg-status-success' : 'bg-status-warning',
+        )}
+      />
+      <span className="truncate">{stateNames[entry.status] ?? entry.status}</span>
+    </>
+  );
+  if (compact)
+    return (
+      <>
+        <span className="bg-muted text-muted-foreground mt-0.5 grid size-7 shrink-0 place-content-center rounded-lg">
+          <Icon data-icon="inline-start" aria-hidden />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="flex min-w-0 items-start justify-between gap-2">
+            <span className="line-clamp-2 min-w-0 leading-5 wrap-anywhere">{entry.title}</span>
+            <ArrowUpRight className="text-muted-foreground opacity-60 group-hover:opacity-100" data-icon="inline-end" />
+          </span>
+          <span className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs font-normal">
+            {time}
+            <span>{labels[entry.kind]}</span>
+            <span className="min-w-0 truncate" title={entry.project}>
+              {entry.project}
+            </span>
+            <span className="inline-flex items-center gap-1">{status}</span>
+          </span>
+        </span>
+      </>
+    );
+  return (
+    <>
+      <span className="text-muted-foreground hidden w-10 shrink-0 pt-1.5 text-[13px] font-normal @min-[34rem]/journal:block">
+        {time}
+      </span>
+      <span className="after:bg-border relative shrink-0 self-stretch after:absolute after:top-9 after:-bottom-7 after:left-1/2 after:w-px group-last:after:hidden">
+        <span className="bg-card text-foreground/75 ring-border grid size-8 place-content-center rounded-full shadow-xs ring-1">
+          <Icon data-icon="inline-start" aria-hidden />
+        </span>
+      </span>
+      <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1.5 pt-1 @min-[34rem]/journal:grid-cols-[minmax(0,1fr)_minmax(0,25%)_auto] @min-[34rem]/journal:gap-x-4">
+        <span className="flex min-w-0 items-start gap-2.5">
+          <span className="line-clamp-2 min-w-0 leading-5.5 wrap-anywhere">{entry.title}</span>
+          <Badge
+            variant="secondary"
+            title={stateNames[entry.status] ?? entry.status}
+            className={cn(
+              'text-foreground/75 max-w-[45%] gap-1.5 rounded-md px-1.5 font-normal',
+              failed ? 'bg-destructive/10' : completed ? 'bg-status-success/10' : 'bg-status-warning/10',
+            )}
+          >
+            {status}
+          </Badge>
+        </span>
+        <span className="text-muted-foreground col-span-full row-start-2 flex min-w-0 items-center gap-2 text-xs leading-5 font-normal @min-[34rem]/journal:col-span-1 @min-[34rem]/journal:col-start-2 @min-[34rem]/journal:row-start-1 @min-[34rem]/journal:justify-end">
+          <span className="shrink-0 @min-[34rem]/journal:hidden">{time}</span>
+          {entry.project && (
+            <>
+              <span className="truncate" title={entry.project}>
+                {entry.project}
+              </span>
+              <span aria-hidden>·</span>
+            </>
+          )}
+          <span className="shrink-0">{labels[entry.kind]}</span>
+        </span>
+        <ArrowUpRight
+          className="text-muted-foreground col-start-[-2] row-start-1 mt-0.5 opacity-60 group-hover:opacity-100"
+          data-icon="inline-end"
+        />
+        {body && (
+          <span className="text-muted-foreground col-span-full line-clamp-3 text-[13px] leading-5 font-normal wrap-anywhere">
+            {body}
+          </span>
+        )}
+      </span>
+    </>
+  );
+}
+
 export function Records({
   entries,
   disabled,
   open,
+  description,
   compact = false,
 }: {
   entries: WorklogEntry[];
   disabled: boolean;
   open: (id: string) => void;
+  description?: string;
   compact?: boolean;
 }) {
   return (
     <section aria-labelledby="records-title" className="flex min-w-0 flex-col gap-3">
-      <h2 id="records-title" className="flex items-center gap-2 font-medium">
-        <ListChecks className="size-4" aria-hidden />
-        工作记录
-        {entries.length > 0 && (
-          <Badge variant="secondary" id="total">
-            {entries.length}
-          </Badge>
-        )}
-      </h2>
-      <div id="records" className="flex min-w-0 flex-col">
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+        <h2 id="records-title" className={cn('flex items-center gap-2 font-medium', !compact && 'text-base font-semibold')}>
+          <ListChecks className="size-4" aria-hidden />
+          工作记录
+          {entries.length > 0 && (
+            <Badge variant="secondary" id="total">
+              {entries.length}
+            </Badge>
+          )}
+        </h2>
+        {description && <p className="text-muted-foreground text-xs leading-5">{description}</p>}
+      </header>
+      <div id="records" className={cn('flex min-w-0 flex-col', !compact && entries.length > 0 && '-mx-2')}>
         {!entries.length && (
           <Empty className="bg-muted/30 rounded-xl px-3 py-8">
             <EmptyHeader>
@@ -68,55 +170,23 @@ export function Records({
         )}
         {entries.map((entry) => {
           const body = entry.result || (entry.request !== entry.title ? entry.request : '');
-          const time = new Date(entry.at);
-          const failed = ['failed', 'dispatch_failed', 'blocked'].includes(entry.status);
-          const Icon = icons[entry.kind];
           return (
             <Button
               key={entry.id}
               variant="ghost"
-              className="source group h-auto w-full min-w-0 items-start justify-start gap-2.5 px-1.5 py-3 text-left whitespace-normal"
+              className={cn(
+                'source group h-auto w-full min-w-0 items-start justify-start text-left whitespace-normal',
+                compact ? 'gap-2.5 px-1.5 py-3' : 'gap-3 rounded-lg px-2 py-4 @min-[34rem]/journal:gap-4',
+              )}
               aria-label={'回到' + labels[entry.kind] + ' · ' + entry.title}
-              title={body || entry.title}
+              title={body && !compact ? entry.title + '\n' + body : body || entry.title}
               data-kind={entry.kind}
               data-id={entry.id}
               data-state={entry.status}
               disabled={disabled}
               onClick={() => open(entry.id)}
             >
-              <span className="bg-muted text-muted-foreground mt-0.5 grid size-7 shrink-0 place-content-center rounded-lg">
-                <Icon data-icon="inline-start" aria-hidden />
-              </span>
-              <span className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className="flex min-w-0 items-start justify-between gap-2">
-                  <span className="line-clamp-2 min-w-0 leading-5 wrap-anywhere">{entry.title}</span>
-                  <ArrowUpRight className="text-muted-foreground opacity-60 group-hover:opacity-100" data-icon="inline-end" />
-                </span>
-                <span className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs font-normal">
-                  <time className="tabular-nums" dateTime={time.toISOString()}>
-                    {time.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}
-                  </time>
-                  <span>{labels[entry.kind]}</span>
-                  <span className="min-w-0 truncate" title={entry.project}>
-                    {entry.project}
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span
-                      aria-hidden
-                      className={cn(
-                        'size-1.5 rounded-full',
-                        failed ? 'bg-destructive' : entry.status === 'completed' ? 'bg-status-success' : 'bg-status-warning',
-                      )}
-                    />
-                    {stateNames[entry.status] ?? entry.status}
-                  </span>
-                </span>
-                {body && !compact && (
-                  <span className="text-muted-foreground line-clamp-3 text-[13px] leading-5 font-normal wrap-anywhere">
-                    {body}
-                  </span>
-                )}
-              </span>
+              <EntryContent entry={entry} compact={compact} body={body} />
             </Button>
           );
         })}

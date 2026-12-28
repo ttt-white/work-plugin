@@ -3,17 +3,17 @@ import { useCallback, useLayoutEffect, useRef } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { FieldGroup } from '@/components/ui/field';
-import { Separator } from '@/components/ui/separator';
 import { localDay } from './dates.ts';
 import { Notes, SaveProblem, SaveStatus } from './editor.tsx';
 import { Month } from './month.tsx';
 import { mount, type DiaryProps } from './mount.tsx';
 import { Records } from './records.tsx';
-import { Summary } from './summary.tsx';
+import { Summary, summaryScope } from './summary.tsx';
 
 export default function CalendarPage({ journal, state }: DiaryProps) {
   const { today, month, cards, warning, day } = state;
   const page = useRef<HTMLElement>(null);
+  const body = useRef<HTMLElement>(null);
   const notes = useRef<HTMLTextAreaElement>(null);
   const writeOnBlankDate = useCallback(
     (date: string) => {
@@ -29,35 +29,55 @@ export default function CalendarPage({ journal, state }: DiaryProps) {
     [journal],
   );
   useLayoutEffect(() => {
+    // The journal scrolls independently beside the month, and with the week on small screens.
     if (page.current) page.current.scrollTop = 0;
+    if (body.current) body.current.scrollTop = 0;
   }, [day?.date]);
   if (!day) return null;
   const when = localDay(day.date);
   const disabled = state.writing || state.conflict || !!state.loadingDate;
   return (
-    <main id="page" ref={page} className="scrollbar-sleek h-dvh overflow-y-auto">
-      <div className="mx-auto grid max-w-[86rem] items-start gap-4 px-4 py-4 min-[740px]:grid-cols-[16rem_minmax(0,1fr)] min-[740px]:gap-6 min-[740px]:px-6 min-[740px]:py-8 min-[980px]:grid-cols-[17.5rem_minmax(0,1fr)] min-[980px]:gap-10 min-[1180px]:px-10 min-[1500px]:pt-12">
-        <Month
-          journal={journal}
-          month={month}
-          today={today}
-          cards={cards}
-          warning={warning}
-          selected={day.date}
-          onPick={writeOnBlankDate}
-        />
-        <article className="flex min-w-0 flex-col gap-3 sm:gap-5" id="body" aria-busy={!!state.loadingDate}>
-          <header className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1.5 min-[440px]:gap-2.5" aria-live="polite">
-              <h1 id="date" className="text-lg font-semibold tracking-tight tabular-nums min-[440px]:text-[22px] sm:text-2xl">
-                {when.getMonth() + 1}月{when.getDate()}日
+    <main
+      id="page"
+      ref={page}
+      className="scrollbar-sleek h-dvh overflow-y-auto min-[740px]:grid min-[740px]:grid-cols-[clamp(16rem,23vw,19.5rem)_minmax(0,1fr)] min-[740px]:grid-rows-[minmax(0,1fr)]"
+    >
+      <Month
+        journal={journal}
+        month={month}
+        today={today}
+        cards={cards}
+        warning={warning}
+        selected={day.date}
+        onPick={writeOnBlankDate}
+      />
+      <article
+        ref={body}
+        id="body"
+        aria-busy={!!state.loadingDate}
+        className="scrollbar-sleek min-w-0 px-4 pt-5 pb-10 min-[640px]:px-6 min-[740px]:overflow-y-auto min-[740px]:pt-7 min-[980px]:px-[3vw] min-[1180px]:pt-9"
+      >
+        <div className="@container/journal mx-auto flex max-w-[70rem] flex-col gap-5 min-[980px]:gap-7">
+          <header className="flex items-center justify-between gap-3">
+            <div className="flex shrink-0 items-center gap-2 min-[440px]:gap-3" aria-live="polite">
+              <h1
+                id="date"
+                className="text-xl font-semibold tracking-tight tabular-nums min-[640px]:text-2xl min-[980px]:text-[28px]"
+              >
+                <time dateTime={day.date}>
+                  {when.getMonth() + 1}月{when.getDate()}日
+                </time>
               </h1>
               <span className="text-muted-foreground hidden min-[440px]:inline">
                 {when.toLocaleDateString('zh-CN', { weekday: 'long' })}
               </span>
-              {day.date === today && <Badge variant="secondary">今天</Badge>}
+              {day.date === today && (
+                <Badge variant="secondary" className="h-5.5 rounded-md">
+                  今天
+                </Badge>
+              )}
             </div>
-            <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+            <div className="flex min-w-0 items-center gap-2 text-right text-balance min-[640px]:gap-4">
               <SaveStatus state={state} />
               <Button
                 id="export"
@@ -65,28 +85,31 @@ export default function CalendarPage({ journal, state }: DiaryProps) {
                 title="导出 Markdown"
                 variant="outline"
                 size="sm"
+                className="rounded-lg max-[440px]:size-8"
                 disabled={disabled}
                 onClick={() => void journal.exportMarkdown()}
               >
-                <Download data-icon="inline-start" />
+                <Download data-icon="inline-start" className="size-3.5" />
                 <span className="hidden min-[440px]:inline">导出</span>
               </Button>
             </div>
           </header>
-          <Separator />
           <SaveProblem journal={journal} state={state} />
-          <div
+          <FieldGroup
             key={day.date}
-            className="grid min-w-0 items-start gap-7 min-[1140px]:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] min-[1140px]:gap-9"
+            className="grid min-w-0 grid-cols-1 gap-4 @min-[39rem]/journal:grid-cols-2 @min-[52rem]/journal:gap-5"
           >
-            <FieldGroup className="min-w-0 gap-4 min-[1140px]:gap-7">
-              <Notes journal={journal} state={state} inputRef={notes} />
-              <Summary journal={journal} state={state} />
-            </FieldGroup>
-            <Records entries={day.entries} disabled={disabled} open={(id) => void journal.openSource(id)} />
-          </div>
-        </article>
-      </div>
+            <Notes journal={journal} state={state} inputRef={notes} />
+            <Summary journal={journal} state={state} />
+          </FieldGroup>
+          <Records
+            entries={day.entries}
+            disabled={disabled}
+            open={(id) => void journal.openSource(id)}
+            description={day.entries.length ? summaryScope : undefined}
+          />
+        </div>
+      </article>
     </main>
   );
 }

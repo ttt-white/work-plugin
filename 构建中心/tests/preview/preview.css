@@ -1,0 +1,37 @@
+@import '../../ui/theme.css';
+@source './';
+
+/* Fixture only. The installed iframe gets these tokens directly from Work. */
+:root {
+  color-scheme: light;
+  --work-background: #fff;
+  --work-foreground: #0a0a0a;
+  --work-primary: #171717;
+  --work-primary-foreground: #fafafa;
+  --work-muted: #f5f5f5;
+  --work-muted-foreground: #696969;
+  --work-border: #e5e5e5;
+  --work-ring: #a1a1a1;
+  --work-destructive: oklch(0.577 0.245 27.325);
+  --work-status-success: #16a34a;
+  --work-status-warning: #f59e0b;
+  --work-status-warning-text: #b45309;
+}
+:root.dark {
+  color-scheme: dark;
+  --work-background: #0a0a0a;
+  --work-foreground: #f0f0f0;
+  --work-card: #171717;
+  --work-primary: #e5e5e5;
+  --work-primary-foreground: #171717;
+  --work-muted: #262626;
+  --work-muted-foreground: #acacac;
+  --work-accent: #404040;
+  --work-border: rgb(255 255 255 / 7%);
+  --work-input: rgb(255 255 255 / 15%);
+  --work-ring: #737373;
+  --work-destructive: oklch(0.704 0.191 22.216);
+  --work-status-success: #4ade80;
+  --work-status-warning: #fbbf24;
+  --work-status-warning-text: #facc15;
+}

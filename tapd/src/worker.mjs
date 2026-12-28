@@ -27979,7 +27979,7 @@ function requestError(error62, signal) {
 // package.json
 var package_default = {
   name: "work-tapd",
-  version: "0.1.0",
+  version: "0.1.1",
   private: true,
   description: "\u6309\u8FED\u4EE3\u67E5\u770B CPS \u9700\u6C42\u4E0E Bug\uFF0C\u9884\u89C8\u9700\u6C42\u63CF\u8FF0\u3001\u7F16\u8F91 Bug\u3001\u63D0\u4EA4\u8BC4\u8BBA\uFF0C\u4ECE\u5DE5\u5355\u6216\u5355\u6761\u8BC4\u8BBA\u521B\u5EFA\u4FEE\u590D\u4EFB\u52A1\u3002",
   type: "module",

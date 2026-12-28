@@ -37,7 +37,7 @@ async function waitForValue(page, field, value) {
 }
 async function fits(page) {
   const overflows = await page.evaluate(() =>
-    [document.documentElement, ...document.querySelectorAll('#tools,#root,main')]
+    [document.documentElement, ...document.querySelectorAll('#tools,#root,main,aside,#body,#calendar,#records .source')]
       .filter((el) => el.scrollWidth > el.clientWidth + 1)
       .map((el) => el.id || el.tagName),
   );
@@ -139,6 +139,51 @@ for (const type of [chromium, webkit]) {
       await page.locator('#back').click();
       await waitForValue(page, 'notes', '上一月独立记录');
     });
+    test('宽屏并排编辑，窄屏上下编辑，工作记录始终在两个编辑区下方', async (t) => {
+      await start(t);
+      const box = (selector) => page.locator(selector).boundingBox();
+      const notes = await box('#notes');
+      const summary = await box('#summary');
+      assert.ok(notes.x + notes.width < summary.x && Math.abs(notes.y - summary.y) < 2);
+      assert.ok((await box('#records-title')).y > summary.y + summary.height);
+      assert.ok((await box('#records')).width > notes.width + summary.width);
+
+      await page.setViewportSize({ width: 320, height: 750 });
+      await page.locator('#summary').fill('保留我的总结');
+      await page.locator('#generate').click();
+      await page.locator('#proposal').waitFor();
+      await fits(page);
+      const date = await box('#date');
+      const download = await box('#export');
+      assert.ok(download.x > date.x + date.width && Math.abs(date.y - download.y) < 6);
+      const stacked = await box('#notes');
+      assert.ok((await box('#summary')).y > stacked.y + stacked.height);
+      const preview = await box('#proposal');
+      assert.ok((await box('#records-title')).y > preview.y + preview.height);
+    });
+    test('用方向键切换日期时，月历保留焦点，长列表内的选中日志完整可见', async (t) => {
+      await start(t);
+      await page.evaluate(async () => {
+        const days = document.querySelectorAll('#grid [data-date]:not([data-other])');
+        for (const day of Array.from(days).slice(0, 15)) {
+          await window.work.host.call('worklog.edit', { date: day.dataset.date, revision: 0, notes: '本月日志测试' });
+        }
+      });
+      await page.reload();
+      await page.locator('[data-recent]').nth(14).waitFor();
+      const days = page.locator('#grid [data-date]:not([data-other])');
+      await days.nth(1).click();
+      await days.nth(1).press('ArrowLeft');
+      await page.locator('#grid [data-date$="-01"][aria-pressed=true]:focus').waitFor();
+      const selected = page.locator('[data-recent$="-01"][aria-pressed=true]');
+      assert.ok(
+        await selected.evaluate((row) => {
+          const list = row.parentElement.getBoundingClientRect();
+          const item = row.getBoundingClientRect();
+          return item.top >= list.top - 1 && item.bottom <= list.bottom + 1;
+        }),
+      );
+    });
     test('三类来源、模拟模型、手改保护与真实 Markdown 下载', async (t) => {
       await start(t);
       for (const kind of ['workbench', 'orchestration', 'automation']) {
@@ -207,10 +252,7 @@ for (const type of [chromium, webkit]) {
       await waitForValue(page, 'notes', '');
       assert.equal(await page.evaluate(() => localStorage.getItem('other-app:log')), 'untouched');
       assert.equal(await page.evaluate(() => document.documentElement.classList.contains('dark')), true);
-      assert.deepEqual(
-        await page.evaluate((p) => Object.keys(localStorage).filter((k) => k.startsWith(p + 'day:')), prefix),
-        [],
-      );
+      assert.deepEqual(await page.evaluate((p) => Object.keys(localStorage).filter((k) => k.startsWith(p + 'day:')), prefix), []);
     });
     test('跨标签页同步和冲突处理，失败时阻止切换并保留输入', async (t) => {
       await start(t);

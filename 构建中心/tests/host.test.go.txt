@@ -1,0 +1,60 @@
+package plugins
+
+import (
+	"context"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestLocalBuildCenterPackage(t *testing.T) {
+	var hash string
+	for _, kind := range []string{"folder", "development"} {
+		release, tree, err := Inspect(context.Background(), Source{Kind: kind, Path: os.Getenv("BUILD_CENTER_" + strings.ToUpper(kind))}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hash != "" && tree.Hash != hash {
+			t.Fatal("source and installed files differ")
+		}
+		hash = tree.Hash
+		versions := t.TempDir()
+		if err := tree.Publish(versions); err != nil {
+			t.Fatal(err)
+		}
+		release, tree, err = release.Verify(versions)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := release.Manifest
+		if m.Key != "local.build-center" || len(m.Problems) != 0 {
+			t.Fatalf("%s %v", m.Key, m.Problems)
+		}
+		if m.Main != "worker.mjs" || m.Execution != "trusted-worker" || len(m.Capabilities) != 2 || !slices.Contains(m.Capabilities, "agent:launch") || !slices.Contains(m.Capabilities, "storage:own") || len(m.Tasks) != 1 {
+			t.Fatal("unexpected capabilities")
+		}
+		for _, surface := range []string{"panels", "leftSidebar"} {
+			entry, err := m.FindAsset(surface, "builds")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if entry.Icon != "jenkins" {
+				t.Fatalf("%s icon = %q, want jenkins", surface, entry.Icon)
+			}
+			html, err := tree.Asset(entry)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(html, "<script>") || !strings.Contains(html, "<style>") || strings.Contains(html, "src=\"./panel.js\"") {
+				t.Fatal("assets were not inlined")
+			}
+		}
+		for _, img := range m.Images {
+			if _, err := tree.Image(img); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Log(kind, m.Key, m.Version, len(m.Images), "images", tree.Hash)
+	}
+}

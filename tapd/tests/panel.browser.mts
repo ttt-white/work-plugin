@@ -387,7 +387,40 @@ test('仅显示和刷新 CPS 收藏，原项目与同桶收藏共存，断开后
   await button('返回').click();
 });
 
-test('失败重试、加载更多、慢搜索与本地存储异常', async (t) => {
+for (const [engine, surface] of [[webkit, 'page'], [chromium, 'panel']] as const) {
+  test(engine.name() + ' · ' + surface + ' 工单列表接近底部时逐页加载，保留滚动位置并在末页停止', async (t) => {
+    const { page, button, switches, calls } = await setup(t, engine, surface);
+    if (surface === 'page') await page.setViewportSize({ width: 1350, height: 830 });
+    switches.bugCount = 48;
+    await button('涂江林相关').click();
+    await button('Bug').click();
+    const list = page.getByRole('region', { name: '工单浏览' }).locator('.scroll');
+    const rows = list.getByRole('listitem');
+    const pages = () => calls.filter((c) => c.name === 'tapd.list' && c.input.kind === 'bug' && !c.input.related)
+      .map((c) => c.input.page);
+    await rows.nth(19).waitFor();
+    assert.equal(await list.getByRole('button', { name: /加载更多/ }).count(), 0);
+    assert.deepEqual(pages(), [1]);
+    for (const count of [40, 48]) {
+      const top = await list.evaluate((el) => {
+        el.scrollTop = el.scrollHeight - el.clientHeight - 100;
+        return el.scrollTop;
+      });
+      assert.ok(top > 0);
+      await rows.nth(count - 1).waitFor();
+      assert.equal(await rows.count(), count);
+      assert.equal(await list.evaluate((el) => el.scrollTop), top);
+    }
+    await rows.last().scrollIntoViewIfNeeded();
+    await button('需求').click();
+    await list.getByRole('list', { name: '需求列表' }).waitFor();
+    assert.equal(await list.evaluate((el) => el.scrollTop), 0);
+    assert.equal(await rows.count(), 20);
+    assert.deepEqual(pages(), [1, 2, 3]);
+  });
+}
+
+test('滚动加载失败后保留工单并重试、慢搜索与本地存储异常', async (t) => {
   const { page, button, switches, calls } = await setup(t);
   switches.failSave = true;
   await button('收藏工单').first().click();
@@ -397,15 +430,15 @@ test('失败重试、加载更多、慢搜索与本地存储异常', async (t) =
   switches.failBug = true;
   switches.failMore = true;
   await button('涂江林相关').click();
-  const more = page.getByRole('button', { name: /加载更多/ });
-  await more.click();
+  const lastOnFirstPage = page.getByRole('listitem').nth(19);
+  await lastOnFirstPage.scrollIntoViewIfNeeded();
   await page.getByText('下一页暂时不可用').waitFor();
   assert.equal(await page.getByRole('listitem').count(), 20);
   switches.failMore = false;
   await button('重试').click();
-  await more.waitFor({ state: 'detached' });
   await page.getByRole('listitem').nth(23).waitFor();
   assert.equal(await page.getByRole('listitem').count(), 24);
+  assert.equal(calls.filter((c) => c.name === 'tapd.list' && c.input.page === 2).length, 2);
   await button('Bug').click();
   await page.getByText('Bug 暂时无法加载').waitFor();
   switches.failBug = false;
@@ -420,9 +453,9 @@ test('失败重试、加载更多、慢搜索与本地存储异常', async (t) =
   await page.waitForTimeout(380);
   assert.equal(await page.getByRole('listitem').count(), 1);
   await search.press('Escape');
-  await more.waitFor();
+  await lastOnFirstPage.waitFor();
   await button('刷新需求和 Bug').click();
-  await more.waitFor();
+  await lastOnFirstPage.waitFor();
   assert.ok(calls.some((c) => c.input.refresh));
   assertScope(calls);
 });

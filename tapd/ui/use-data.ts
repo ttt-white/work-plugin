@@ -263,5 +263,6 @@ export function useResults(session: string, kind: Kind, filters: Filters, revisi
     return () => pending.current?.abort();
   }, [fetchPage]);
   const current = state.key === key ? state : initial;
-  return { ...current, load: () => fetchPage(current, current.refreshFailed), refresh: () => fetchPage(current, true) };
+  const load = useCallback(() => fetchPage(current, current.refreshFailed), [fetchPage, current]);
+  return { ...current, load, refresh: () => fetchPage(current, true) };
 }

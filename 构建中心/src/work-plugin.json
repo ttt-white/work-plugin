@@ -1,0 +1,64 @@
+{
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "publisher": "local",
+  "id": "build-center",
+  "name": "构建中心",
+  "version": "0.2.2",
+  "description": "通过 masterlink-ops 选择产品或项目流水线，核对参数后发起构建，跟踪进度和日志。支持离线对照。",
+  "engines": {
+    "work": ">=1.4.0"
+  },
+  "capabilities": [
+    "storage:own",
+    "agent:launch"
+  ],
+  "contributes": {
+    "panels": [
+      {
+        "id": "builds",
+        "title": "构建中心",
+        "icon": "jenkins",
+        "entry": "panel.html",
+        "frame": "iframe"
+      }
+    ]
+  },
+  "leftSidebar": [
+    {
+      "panel": "builds",
+      "title": "构建中心"
+    }
+  ],
+  "commands": [
+    {
+      "id": "review",
+      "title": "审阅构建中心",
+      "slash": "build-center",
+      "template": "{{input}}"
+    }
+  ],
+  "cover": {
+    "path": "assets/overview.png",
+    "alt": "构建中心产品流水线与参数",
+    "caption": "示例数据 · 选择流水线和构建组件"
+  },
+  "screenshots": [
+    {
+      "path": "assets/picker.png",
+      "alt": "构建中心侧栏切换流水线",
+      "caption": "示例数据 · 在列表中搜索和切换流水线"
+    },
+    {
+      "path": "assets/panel.png",
+      "alt": "构建中心深色侧栏",
+      "caption": "示例数据 · 核对构建范围"
+    },
+    {
+      "path": "assets/history.png",
+      "alt": "构建执行记录与日志",
+      "caption": "示例数据 · 查看构建结果和失败日志"
+    }
+  ],
+  "main": "worker.mjs"
+}

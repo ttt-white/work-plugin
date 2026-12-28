@@ -3,6 +3,7 @@ import type { ComponentType, ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
+import { Spinner } from '@/components/ui/spinner';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { cn } from '@/lib/class-names';
@@ -12,14 +13,13 @@ import {
   BookOpen,
   ChevronDown,
   Inbox,
-  LoaderCircle,
   PanelLeftOpen,
   Plug,
   RefreshCw,
   Star,
   Users,
 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   defaults,
@@ -111,6 +111,27 @@ export function Workbench({ surface, wide = false, split = false, pageAction: Pa
   useEffect(() => {
     if (list.current) list.current.scrollTop = 0;
   }, [tab, query, iteration, related, statuses, revision, local]);
+  const loadNext = result.loading || overlay ? undefined : result.load;
+  const observeEnd = useCallback(
+    (end: HTMLDivElement | null) => {
+      if (!end || !loadNext) return;
+      // Observe once per page, including when the first page doesn't fill the list.
+      const observer = new IntersectionObserver(
+        ([entry]) => {
+          if (!entry?.isIntersecting) return;
+          observer.disconnect();
+          loadNext();
+        },
+        { root: list.current, rootMargin: '0px 0px 160px' },
+      );
+      observer.observe(end);
+      return () => {
+        observer.disconnect();
+        observer.takeRecords();
+      };
+    },
+    [loadNext],
+  );
   useEffect(() => {
     if (wide) openDrawer(false);
   }, [wide]);
@@ -320,7 +341,7 @@ export function Workbench({ surface, wide = false, split = false, pageAction: Pa
               <span className="shrink-0 text-[11px] text-muted-foreground">
                 {browsing
                   ? library.summary
-                  : result.loading && result.items.length
+                  : result.scanning && result.items.length
                     ? '正在核对数量…'
                     : result.updatedAt
                       ? '更新于 ' +
@@ -436,23 +457,19 @@ export function Workbench({ surface, wide = false, split = false, pageAction: Pa
                 ) : (
                   !browsing &&
                   result.hasMore && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="w-full"
-                      disabled={result.loading}
-                      onClick={result.load}
+                    <div
+                      ref={observeEnd}
+                      role="status"
+                      className="flex h-8 items-center justify-center gap-2 text-xs text-muted-foreground tabular-nums"
                     >
-                      {result.loading ? (
+                      {result.loading && (
                         <>
-                          <LoaderCircle className="size-3 motion-safe:animate-spin" />
+                          <Spinner aria-hidden="true" className="size-3" />
                           加载中…
                         </>
-                      ) : (
-                        '加载更多'
                       )}
-                      {result.total !== null && '（' + rows.length + ' / ' + result.total + '）'}
-                    </Button>
+                      {result.total !== null && <span>{rows.length} / {result.total}</span>}
+                    </div>
                   )
                 )}
               </>

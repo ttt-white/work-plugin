@@ -1,17 +1,19 @@
 import { Check, LockKeyhole, PenLine } from 'lucide-react';
-import { useRef, type Ref } from 'react';
+import { useRef, type ReactNode, type Ref } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
-import { cn } from '@/lib/class-names';
 import { isDirty } from './journal.ts';
 import type { DiaryProps } from './mount.tsx';
 
 type NoteProps = DiaryProps & { compact?: boolean; inputRef?: Ref<HTMLTextAreaElement> };
 
-export function JournalInput({ journal, state, name, inputRef, compact = false }: NoteProps & { name: 'notes' | 'summary' }) {
+type InputProps = NoteProps & { name: 'notes' | 'summary' };
+
+function JournalInput({ journal, state, name, inputRef, compact = false }: InputProps) {
   const composing = useRef(false);
   const summary = name === 'summary';
   const pending = !!state.day && state.pending.has(state.day.date);
@@ -21,13 +23,15 @@ export function JournalInput({ journal, state, name, inputRef, compact = false }
       ref={inputRef}
       id={name}
       value={state.draft[name]}
-      rows={compact ? 3 : 5}
+      rows={3}
+      variant={compact ? 'default' : 'plain'}
       disabled={disabled}
       aria-describedby={summary ? 'hint' : 'privacy'}
-      className={cn(
-        'resize-y leading-6',
-        compact ? 'min-h-20' : 'field-sizing-content max-h-80 min-h-24 max-[1140px]:h-24 min-[1140px]:min-h-36',
-      )}
+      className={
+        compact
+          ? 'min-h-20 resize-y leading-6'
+          : 'scrollbar-sleek placeholder:text-muted-foreground field-sizing-content max-h-48 min-h-18 w-full min-w-0 flex-1 resize-none bg-transparent text-sm leading-6 disabled:opacity-50 pointer-fine:hover:resize-y pointer-fine:focus:resize-y @min-[39rem]/journal:max-h-72 @min-[39rem]/journal:min-h-[clamp(7.5rem,17dvh,12rem)]'
+      }
       placeholder={
         summary
           ? state.day?.entries.length
@@ -61,18 +65,58 @@ export function JournalInput({ journal, state, name, inputRef, compact = false }
   );
 }
 
+export function JournalField({ header, footer, ...props }: InputProps & { header: ReactNode; footer: ReactNode }) {
+  const { state, name } = props;
+  const pending = name === 'summary' && !!state.day && state.pending.has(state.day.date);
+  return (
+    <Field className="min-w-0" data-disabled={state.writing || pending || !!state.loadingDate}>
+      <Card className="ring-border flex-1 gap-3 shadow-xs transition-shadow has-[textarea:focus-visible]:ring-ring has-[textarea:focus-visible]:ring-2 @min-[39rem]/journal:[--card-spacing:--spacing(5)]">
+        <CardHeader className="flex flex-wrap items-center justify-between gap-2">{header}</CardHeader>
+        <CardContent className="flex flex-1">
+          <JournalInput {...props} />
+        </CardContent>
+        <CardFooter className="text-muted-foreground min-h-10 flex-wrap justify-between gap-2 bg-transparent py-2 text-xs @min-[39rem]/journal:min-h-[53px] @min-[39rem]/journal:py-2.5">
+          {footer}
+        </CardFooter>
+      </Card>
+    </Field>
+  );
+}
+
 export function Notes({ journal, state, compact, inputRef }: NoteProps) {
+  const label = (
+    <FieldLabel htmlFor="notes" className={compact ? undefined : 'text-[15px] font-semibold'}>
+      <PenLine className="size-4" aria-hidden />
+      手写补充
+    </FieldLabel>
+  );
+  const privacy = (
+    <span className="text-muted-foreground inline-flex items-center gap-1 text-xs" id="privacy">
+      <LockKeyhole className="size-3" aria-hidden />
+      不发送给 AI
+    </span>
+  );
+  if (!compact)
+    return (
+      <JournalField
+        journal={journal}
+        state={state}
+        inputRef={inputRef}
+        name="notes"
+        header={label}
+        footer={
+          <>
+            {privacy}
+            <span className="tabular-nums">{Array.from(state.draft.notes.trim()).length} 字</span>
+          </>
+        }
+      />
+    );
   return (
     <Field data-disabled={state.writing || !!state.loadingDate}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <FieldLabel htmlFor="notes">
-          <PenLine className="size-4" aria-hidden />
-          手写补充
-        </FieldLabel>
-        <span className="text-muted-foreground inline-flex items-center gap-1 text-xs" id="privacy">
-          <LockKeyhole className="size-3" aria-hidden />
-          不发送给 AI
-        </span>
+        {label}
+        {privacy}
       </div>
       <JournalInput journal={journal} state={state} name="notes" compact={compact} inputRef={inputRef} />
     </Field>

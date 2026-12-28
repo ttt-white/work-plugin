@@ -85,6 +85,7 @@ export function fixture() {
     failSave: false,
     failPins: false,
     failBug: false,
+    bugCount: 1,
     failMore: false,
     detailUpdated: false,
     deny: false,
@@ -157,7 +158,7 @@ export function fixture() {
       if (kind === 'bug' && switches.failBug) throw Error('Bug 暂时无法加载');
       if (page > 1 && switches.failMore) throw Error('下一页暂时不可用');
       if (query === 'slow') await new Promise((r) => setTimeout(r, 650));
-      let items = Array.from({ length: kind === 'story' ? 48 : 1 }, (_, i) => get(i)).filter(
+      let items = Array.from({ length: kind === 'story' ? 48 : switches.bugCount }, (_, i) => get(i)).filter(
         (r, i) =>
           (!related || i < 10) &&
           (!statuses.length || statuses.some((c) => fallbackStatus[kind][c] === r.status)) &&

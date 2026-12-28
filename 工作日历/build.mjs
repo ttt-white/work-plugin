@@ -119,7 +119,12 @@ function checkCalendar(work, files, version) {
   ) {
     throw new Error('请保留工作日历的汇总当天工作动作');
   }
+  if (work.cover?.path !== 'assets/cover.png' || work.screenshots?.length !== 1 || work.screenshots[0].path !== 'assets/panel.png') {
+    throw new Error('请核对工作日历整页和侧栏的预览图');
+  }
   const expected = new Set([
+    work.cover.path,
+    work.screenshots[0].path,
     'work-plugin.json',
     'sdk.ts',
     'GEIST-LICENSE.txt',

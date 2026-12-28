@@ -4,8 +4,20 @@
   "publisher": "local",
   "name": "工作日历",
   "description": "按天汇总本机各项目的工作台、编排和自动化记录。支持编辑、AI 总结、回到来源与导出 Markdown。",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "execution": "sandboxed-ui",
+  "cover": {
+    "path": "assets/cover.png",
+    "alt": "工作日历整页的月历、手写补充、AI 总结与工作时间线",
+    "caption": "示例数据 · 按日期查看工作记录"
+  },
+  "screenshots": [
+    {
+      "path": "assets/panel.png",
+      "alt": "今日工作侧栏的速记、总结与工作记录",
+      "caption": "示例数据 · 在侧栏补充当天进展"
+    }
+  ],
   "engines": {
     "work": ">=1.4.0"
   },
