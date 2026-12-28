@@ -1,4 +1,4 @@
-# 工作日历 0.1.1 · Work 插件
+# ![工作日历图标](src/work-calendar.svg) 工作日历 0.1.2 · Work 插件
 
 左侧「工作日历」默认打开今日日志。左侧月历和本月日志可切换日期。宽屏下，手写补充和 AI 总结并排显示，窗口变窄时上下排列。下方的时间线展示当天的工作记录。工作台右侧的「今日工作」面板提供速记和任务跳转。两个入口共享同一份本机日志，按本机时区计算日期。
 
@@ -10,7 +10,18 @@
 2. 确认安装后，从左侧菜单打开「工作日历」。阅读权限说明，确认「授权本机所有项目」。授权涵盖已经存在及以后新增的本机项目。不会扫描、回填授权前的工作。
 3. 开始使用工作台、编排或自动化。记录会在开始和完成时更新，无需一直打开日历。跨午夜任务在开始日标记为「跨日继续」，在完成日记录结果。无可靠最终答复的任务仅保留可用信息，终端内容不会作为结果导入。
 
-**从文件夹安装**　在本机项目中打开「插件 → 添加插件 → 从文件夹」，选择 `dist/work-calendar/`。核对标识 `local.work-calendar`、版本 **0.1.1** 和所需权限。如果只有开发源码，先在插件根目录执行 `node build.mjs`。
+**从文件夹安装**　在本机项目中打开「插件 → 添加插件 → 从文件夹」，选择 `dist/work-calendar/`。核对标识 `local.work-calendar`、版本 **0.1.2** 和所需权限。如果只有开发源码，先在插件根目录执行 `node build.mjs`。
+
+## 在 Work 中接入日历图标
+
+工作日历整页和「今日工作」面板已内嵌[日历图标](src/work-calendar.svg)。菜单、侧栏和插件市场使用 Work 内置的图标表。尚未注册 `work-calendar` 的宿主会显示通用图标，日志功能不受影响。
+
+宿主维护者可以使用[接入补丁](host/work-calendar-icon.patch)。在本插件源码目录执行以下命令，将 `/path/to/work` 换成 Work 仓库路径。补丁会新增 `src/chat/icons/work-calendar.svg` 并在 `src/chat/plugins/brand-icon.tsx` 注册图标。应用后重新构建 Work。
+
+```sh
+git -C /path/to/work apply --check "$PWD/host/work-calendar-icon.patch"
+git -C /path/to/work apply "$PWD/host/work-calendar-icon.patch"
+```
 
 ## 写日志与回到原任务
 

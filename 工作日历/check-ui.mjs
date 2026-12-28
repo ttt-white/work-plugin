@@ -76,7 +76,7 @@ export function fingerprint() {
     'tsconfig.json',
     'pnpm-lock.yaml',
     ...filesIn('ui'),
-    ...filesIn('src').filter((p) => script.test(p) || /[.](?:css|html?|json|md|txt)$/i.test(p)),
+    ...filesIn('src').filter((p) => script.test(p) || /[.](?:css|html?|json|md|svg|txt)$/i.test(p)),
     ...(lstatSync(join(root, 'package.json'), { throwIfNoEntry: false }) ? ['package.json'] : []),
   ];
   for (const path of paths.sort()) {

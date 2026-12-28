@@ -102,7 +102,7 @@ function checkCalendar(work, files, version) {
   if (
     work.contributes?.panels?.length !== 1 ||
     panel?.id !== 'calendar' ||
-    panel.icon !== 'calendar' ||
+    panel.icon !== 'work-calendar' ||
     panel.frame !== 'iframe' ||
     panel.entry !== 'panel.html' ||
     work.leftSidebar?.length !== 1 ||
@@ -125,6 +125,7 @@ function checkCalendar(work, files, version) {
   const expected = new Set([
     work.cover.path,
     work.screenshots[0].path,
+    'work-calendar.svg',
     'work-plugin.json',
     'sdk.ts',
     'GEIST-LICENSE.txt',
@@ -150,6 +151,7 @@ function developmentFiles(runtime) {
   for (const name of [
     'AGENTS.md',
     'README.md',
+    'host/work-calendar-icon.patch',
     'package.json',
     'pnpm-lock.yaml',
     'components.json',

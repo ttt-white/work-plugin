@@ -2,6 +2,7 @@ import { Maximize2, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { getPanelAPI } from '../src/sdk.ts';
+import calendarIcon from '../src/work-calendar.svg?inline';
 import { message } from './journal.ts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -33,7 +34,10 @@ export default function TodayPanel({ journal, state }: DiaryProps) {
   return (
     <main id="today-panel" className="mx-auto flex max-w-xl flex-col gap-5 p-4">
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="font-semibold">{current ? '今日工作' : '工作日志'}</h1>
+        <h1 className="flex items-center gap-1.5 font-semibold">
+          <img src={calendarIcon} alt="" className="size-5" />
+          {current ? '今日工作' : '工作日志'}
+        </h1>
         <div className="flex items-center gap-2">
           {current ? (
             <time className="text-muted-foreground text-xs" dateTime={day.date}>

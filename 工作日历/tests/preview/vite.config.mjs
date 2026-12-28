@@ -16,6 +16,6 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5173,
     strictPort: true,
-    fs: { allow: ['tests/preview', 'ui', 'src/sdk.ts', 'node_modules'].map((path) => join(root, path)) },
+    fs: { allow: ['tests/preview', 'ui', 'src/sdk.ts', 'src/work-calendar.svg', 'node_modules'].map((path) => join(root, path)) },
   },
 });

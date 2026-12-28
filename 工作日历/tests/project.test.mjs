@@ -12,6 +12,7 @@ const build = (cwd, ...args) => spawnSync(process.execPath, ['build.mjs', ...arg
 const files = [
   'assets/cover.png',
   'assets/panel.png',
+  'work-calendar.svg',
   'work-plugin.json',
   'sdk.ts',
   'GEIST-LICENSE.txt',
@@ -49,7 +50,7 @@ test('工作日历只分发两个沙箱入口与本地资源，保留授权与�
     { id: 'daily-summary', title: '汇总当天工作', handler: 'worklog.summarize' },
   ]);
   assert.deepEqual(work.contributes.panels, [
-    { id: 'calendar', title: '今日工作', icon: 'calendar', entry: 'panel.html', frame: 'iframe' },
+    { id: 'calendar', title: '今日工作', icon: 'work-calendar', entry: 'panel.html', frame: 'iframe' },
   ]);
   assert.deepEqual(work.leftSidebar, [{ panel: 'calendar', title: '工作日历', entry: 'page.html' }]);
   const output = join(root, 'dist', work.id);
@@ -65,6 +66,7 @@ test('开发导出保留预览和测试，离线构建不覆盖本地修改，�
   assert.equal(first.status, 0, first.stderr);
   for (const name of [
     '.agents/skills/work-plugin-ui/SKILL.md',
+    'host/work-calendar-icon.patch',
     'ui/panel.tsx',
     'ui/page.tsx',
     'tests/preview/worklog.ts',

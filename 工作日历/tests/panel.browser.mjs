@@ -146,6 +146,23 @@ for (const engine of [webkit, chromium]) {
       await panel.locator('#notes').waitFor();
     });
 
+    test('日历整页和今日工作面板离线显示同一个内嵌图标', async (t) => {
+      const host = await fixture(t, browser);
+      const sources = [];
+      for (const surface of ['page', 'panel']) {
+        const frame = await host.open(surface);
+        const icon = frame.locator('h1 img[alt=""]');
+        await icon.waitFor();
+        const src = await icon.evaluate(async (image) => {
+          await image.decode();
+          return image.currentSrc;
+        });
+        assert.match(src, /^data:image\/svg\+xml/);
+        sources.push(src);
+      }
+      assert.equal(sources[0], sources[1]);
+    });
+
     test('面板先保存再打开整页，两个入口共享日志，跨窗口更新不覆盖未保存的草稿', async (t) => {
       const host = await fixture(t, browser);
       const date = localDate();

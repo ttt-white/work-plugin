@@ -3,6 +3,7 @@ import { useCallback, useLayoutEffect, useRef } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { FieldGroup } from '@/components/ui/field';
+import calendarIcon from '../src/work-calendar.svg?inline';
 import { localDay } from './dates.ts';
 import { Notes, SaveProblem, SaveStatus } from './editor.tsx';
 import { Month } from './month.tsx';
@@ -62,8 +63,9 @@ export default function CalendarPage({ journal, state }: DiaryProps) {
             <div className="flex shrink-0 items-center gap-2 min-[440px]:gap-3" aria-live="polite">
               <h1
                 id="date"
-                className="text-xl font-semibold tracking-tight tabular-nums min-[640px]:text-2xl min-[980px]:text-[28px]"
+                className="flex items-center gap-2 text-xl font-semibold tracking-tight tabular-nums min-[640px]:text-2xl min-[980px]:text-[28px]"
               >
+                <img src={calendarIcon} alt="" className="size-5 min-[640px]:size-6 min-[980px]:size-7" />
                 <time dateTime={day.date}>
                   {when.getMonth() + 1}月{when.getDate()}日
                 </time>
