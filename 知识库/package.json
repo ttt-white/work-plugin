@@ -1,0 +1,62 @@
+{
+  "name": "work-knowledge-base",
+  "version": "0.2.0",
+  "description": "Work 智能业务知识库 · 本机检索与带引用的业务问答",
+  "type": "module",
+  "exports": "./src/sdk.ts",
+  "files": [
+    "AGENTS.md",
+    ".agents/skills/work-plugin-ui",
+    "src",
+    "ui",
+    "tests",
+    "build.mjs",
+    "styles.mjs",
+    "check-ui.mjs",
+    "ui-build.json",
+    "components.json",
+    "tsconfig.json",
+    "pnpm-lock.yaml",
+    "tools",
+    "runtime"
+  ],
+  "scripts": {
+    "dev": "node --watch-path=./ui --watch-path=./src/sdk.ts --watch-path=./src/work-plugin.json styles.mjs",
+    "build": "node styles.mjs && node build.mjs",
+    "styles": "node styles.mjs",
+    "check:ui": "node check-ui.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs",
+    "test:ui": "node --test tests/*.browser.mjs",
+    "test:icon": "node tools/test-icon.mjs",
+    "test:chat": "node tools/test-chat.mjs",
+    "test:models": "node tools/test-models.mjs",
+    "test:host": "node tools/host.mjs",
+    "test:native": "node tools/native.mjs",
+    "setup": "node tools/setup.mjs"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "tailwindcss": "4.3.3",
+    "tw-animate-css": "1.4.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "playwright": "1.66.1"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "5.3.1",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "lucide-react": "1.30.0",
+    "radix-ui": "1.9.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwind-merge": "3.7.3"
+  },
+  "private": true
+}

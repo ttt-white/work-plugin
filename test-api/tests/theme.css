@@ -1,0 +1,35 @@
+
+/* Stand in for the Work webview's light and dark theme tokens. */
+:root {
+  color-scheme: light;
+  --work-background: #fff;
+  --work-foreground: #0a0a0a;
+  --work-primary: #171717;
+  --work-primary-foreground: #fafafa;
+  --work-muted: #f5f5f5;
+  --work-muted-foreground: color-mix(in srgb, #000 59%, #fff);
+  --work-border: #e5e5e5;
+  --work-ring: #a3a3a3;
+  --work-destructive: #dc2626;
+  --work-status-success: #15803d;
+  --work-status-warning: #f59e0b;
+  --work-status-warning-text: #b45309;
+}
+:root.dark {
+  color-scheme: dark;
+  --work-background: #0a0a0a;
+  --work-foreground: #f5f5f5;
+  --work-card: #171717;
+  --work-primary: #e5e5e5;
+  --work-primary-foreground: #171717;
+  --work-muted: #262626;
+  --work-muted-foreground: #a3a3a3;
+  --work-accent: #404040;
+  --work-border: color-mix(in srgb, #fff 7%, transparent);
+  --work-input: color-mix(in srgb, #fff 15%, transparent);
+  --work-ring: #737373;
+  --work-destructive: #f87171;
+  --work-status-success: #4ade80;
+  --work-status-warning: #fbbf24;
+  --work-status-warning-text: #facc15;
+}

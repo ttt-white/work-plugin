@@ -1,0 +1,64 @@
+{
+  "name": "test-trial",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Work AI 测试助手，核对网页试跑、查看证据并复跑 Playwright 脚本。",
+  "type": "module",
+  "exports": "./src/sdk.ts",
+  "files": [
+    "README.md",
+    "AGENTS.md",
+    ".agents/skills/work-plugin-ui",
+    "src",
+    "ui",
+    "tests",
+    "build.mjs",
+    "styles.mjs",
+    "check-ui.mjs",
+    "ui-build.json",
+    "components.json",
+    "tsconfig.json",
+    "pnpm-lock.yaml"
+  ],
+  "scripts": {
+    "dev": "node --watch-path=./ui --watch-path=./src/sdk.ts --watch-path=./src/test-trial.svg --watch-path=./src/work-plugin.json --watch-path=./package.json styles.mjs",
+    "build": "node styles.mjs && node build.mjs",
+    "styles": "node styles.mjs",
+    "check:ui": "node check-ui.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs",
+    "preview": "node tests/preview/server.mjs",
+    "test:ui": "node --test tests/browser.mjs",
+    "test:runner": "node tests/integration/runner.mjs",
+    "preview:offline": "node tests/preview/server.mjs --offline",
+    "test:work": "node tests/integration/work.mjs",
+    "test:icon": "node --test tests/integration/icon.mjs",
+    "test:preview": "node tests/preview/server.mjs --offline && node --test tests/preview/browser.mjs",
+    "shots": "node tests/shots.mjs",
+    "test:contracts": "node --test tests/integration/contracts.mjs"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "5.3.1",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "lucide-react": "1.30.0",
+    "radix-ui": "1.9.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwind-merge": "3.7.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "playwright": "1.66.1",
+    "tailwindcss": "4.3.3",
+    "tw-animate-css": "1.4.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.5"
+  }
+}

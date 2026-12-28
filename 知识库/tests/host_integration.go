@@ -1,0 +1,90 @@
+// Loaded into Work's Go tests via a temporary overlay. No user project, registry
+// or trust decision is used. The isolated fixture contains only synthetic text.
+package backend
+
+import (
+	"encoding/json"
+	"os"
+	"testing"
+	"time"
+	"ttjl/work/internal/plugins"
+)
+
+func TestKnowledgeBaseInstalledWorker(t *testing.T) {
+	s := pluginTestService(t)
+	ctx := t.Context()
+	m := pluginInstallSource(t, s, plugins.Source{Kind: "folder", Path: os.Getenv("KB_PLUGIN_TEST_DIR")}).Manifest
+	ref := pluginTestRef(s, 7, m.Key)
+	if err := s.startWorker(ctx, 7, ref, "", nil); err == nil {
+		t.Fatal("worker started without trust")
+	}
+	request, err := s.reviewLocked(7, ref, PluginOperation{Kind: "worker"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.startWorker(ctx, 7, ref, request.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, surface := range []string{"leftSidebar", "panels"} {
+		s.mu.Lock()
+		_, err := s.methodsLocked(7, ref, surface, "knowledge", surface+"-instance")
+		s.mu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	scope := s.scope(7)
+	call := func(surface, method string, input any) (any, error) {
+		msg, _ := json.Marshal(map[string]any{"name": method, "input": input})
+		return s.host(ctx, scope, ref.Key, ref.Hash, surface, surface+"-instance", "plugin.request", msg, nil)
+	}
+	value := func(surface, method string, input any) map[string]any {
+		t.Helper()
+		raw, err := call(surface, method, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reply, _ := json.Marshal(raw)
+		var response struct {
+			Output struct {
+				Value map[string]any
+				Error string
+			}
+		}
+		if err = json.Unmarshal(reply, &response); err != nil || response.Output.Error != "" || response.Output.Value == nil {
+			t.Fatal("invalid worker response", method, err, response.Output.Error)
+		}
+		return response.Output.Value
+	}
+	snapshot := value("leftSidebar", "kb.status", map[string]any{})
+	for i := 0; i < 120 && snapshot["active"] == true; i++ {
+		time.Sleep(100 * time.Millisecond)
+		snapshot = value("leftSidebar", "kb.status", map[string]any{})
+	}
+	if snapshot["total"] != float64(5) {
+		t.Fatal("fixture mismatch", snapshot["total"])
+	}
+	found := value("panels", "kb.search", map[string]any{"query": "ops_work_assignment"})
+	hits := found["hits"].([]any)
+	if len(hits) != 1 {
+		t.Fatal("expected one exact match")
+	}
+	first := hits[0].(map[string]any)
+	doc := value("leftSidebar", "kb.document", map[string]any{"path": first["path"], "line": first["start"], "digest": first["digest"]})
+	if doc["focus"] != first["start"] {
+		t.Fatal("line mismatch")
+	}
+	s.mu.Lock()
+	err = s.manageLocked(m.Key, m.Hash, "untrust")
+	s.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = call("panels", "kb.status", map[string]any{}); err == nil {
+		t.Fatal("request succeeded after revocation")
+	}
+	if err = s.startWorker(ctx, 7, ref, "", nil); err == nil {
+		t.Fatal("worker restarted without a new trust decision")
+	}
+	t.Log("Verified folder install, native worker review, both frame routes, exact lookup, preview and revocation in a temporary registry")
+}

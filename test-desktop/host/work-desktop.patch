@@ -1,0 +1,4172 @@
+diff --git a/internal/backend/plugin_desktop.go b/internal/backend/plugin_desktop.go
+new file mode 100644
+index 0000000..279382b
+--- /dev/null
++++ b/internal/backend/plugin_desktop.go
+@@ -0,0 +1,132 @@
++package backend
++
++import (
++	"context"
++	"crypto/sha256"
++	"encoding/hex"
++	"encoding/json"
++	"errors"
++	"strings"
++	"sync/atomic"
++
++	"ttjl/work/internal/desktoptest"
++)
++
++const desktopTestCapability = "testing:desktop"
++
++// The Go workbench and iframe transport both limit the side panel to
++// read-only progress and stopping a batch. There is no per-control RPC.
++func desktopTestMethod(surface, method string) bool {
++	switch method {
++	case "testing.runs.get", "testing.runs.stop":
++		return isPanelSurface(surface)
++	case "testing.drafts.importSelection", "testing.desktop.status", "testing.desktop.select", "testing.desktop.read", "testing.desktop.close", "testing.desktop.retryRecord",
++		"testing.assets.list", "testing.assets.save", "testing.assets.delete", "testing.runs.preview", "testing.runs.start", "testing.reports.list", "testing.replay.list":
++		return surface == "leftSidebar"
++	}
++	return false
++}
++func (s *PluginService) desktopOwnerLocked(instance string, frame pluginFrame, i PluginInstall) (desktoptest.Owner, error) {
++	scope := frame.scope
++	if s.desktopTests == nil || scope.identity == "" || frame.react || frame.storageField != "" || !isPanelSurface(frame.surface) ||
++		i.Current.Manifest.Execution != "sandboxed-ui" || !i.has(desktopTestCapability) || !i.featureEnabled(frame.surface, frame.entry) ||
++		s.closed || s.scope(scope.window) != scope {
++		return desktoptest.Owner{}, errPluginChanged
++	}
++	// Updating a package keeps its records but invalidates sessions. Moving to a
++	// different installation source or project starts an independent library.
++	src := i.Current.Source
++	src.Commit = ""
++	raw, _ := json.Marshal([]any{scope.identity, scope.path, frame.key, src})
++	hash := sha256.Sum256(raw)
++	revision := s.revisions[frame.key]
++	if frame.desktopRevoked == nil {
++		frame.desktopRevoked = new(atomic.Bool)
++		s.frames[instance] = frame
++	}
++	owner := desktoptest.Owner{Scope: hex.EncodeToString(hash[:]), Frame: instance, Hash: frame.hash, Plugin: frame.key, Epoch: scope.epoch, Generation: frame.desktopEpoch, Granted: i.granted(scope, desktopTestCapability)}
++	owner.Revoked = frame.desktopRevoked.Load
++	owner.Valid = func() bool {
++		s.mu.Lock()
++		defer s.mu.Unlock()
++		f, ok := s.frames[instance]
++		active, err := s.currentLocked(frame.key, frame.hash, true)
++		return !s.closed && ok && err == nil && f.scope == scope && f.surface == frame.surface && f.key == frame.key && f.hash == frame.hash && f.entry == frame.entry &&
++			f.desktopEpoch == frame.desktopEpoch && s.revisions[frame.key] == revision && s.scope(scope.window) == scope && active.featureEnabled(f.surface, f.entry) && active.granted(scope, desktopTestCapability)
++	}
++	owner.Changed = func() {
++		s.mu.Lock()
++		defer s.mu.Unlock()
++		if s.closed {
++			return
++		}
++		for id, f := range s.frames {
++			if f.key == frame.key && f.hash == frame.hash && f.scope.path == scope.path && f.scope.identity == scope.identity && isPanelSurface(f.surface) && s.db.Installed[f.key].granted(f.scope, desktopTestCapability) {
++				s.sendFrameLocked(id, "testing.runs.changed", struct{}{})
++			}
++		}
++	}
++	return owner, nil
++}
++
++// ResolveDesktopReview is only reachable from the trusted Work renderer. The
++// frame bridge withholds the picker list and review ticket from the sandbox.
++func (s *PluginService) ResolveDesktopReview(ctx context.Context, instance, ticket, choice string, approved bool) (string, error) {
++	id, err := s.caller(ctx)
++	if err != nil {
++		return "", err
++	}
++	return s.resolveDesktopReview(id, instance, ticket, choice, approved)
++}
++func (s *PluginService) resolveDesktopReview(id int, instance, ticket, choice string, approved bool) (string, error) {
++	s.mu.Lock()
++	frame, ok := s.frames[instance]
++	if !ok || frame.surface != "leftSidebar" || frame.scope.window != id || strings.TrimSpace(ticket) == "" || len(ticket) > 128 || len(choice) > 128 {
++		s.mu.Unlock()
++		return "", errPluginChanged
++	}
++	install, err := s.currentLocked(frame.key, frame.hash, true)
++	if err != nil {
++		s.mu.Unlock()
++		return "", err
++	}
++	owner, err := s.desktopOwnerLocked(instance, frame, install)
++	s.mu.Unlock()
++	if err != nil {
++		return "", err
++	}
++	result, err := s.desktopTests.Resolve(owner, ticket, choice, approved)
++	if err != nil {
++		return "", err
++	}
++	b, err := json.Marshal(result)
++	return string(b), err
++}
++
++// Hiding a cached menu page invalidates in-flight requests even if the iframe
++// stops responding. The instance survives solely so the draft can be edited.
++func (s *PluginService) HideDesktopFrame(ctx context.Context, instance string) error {
++	id, err := s.caller(ctx)
++	if err != nil {
++		return err
++	}
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	if f, ok := s.frames[instance]; ok && f.scope.window == id && f.surface == "leftSidebar" {
++		s.invalidateDesktopLocked(instance, f)
++		return nil
++	}
++	return errors.New("本机测试页面已关闭")
++}
++func (s *PluginService) invalidateDesktopLocked(instance string, f pluginFrame) {
++	if s.desktopTests == nil {
++		return
++	}
++	f.desktopEpoch++
++	if f.desktopRevoked != nil {
++		f.desktopRevoked.Store(true)
++		f.desktopRevoked = nil
++	}
++	s.frames[instance] = f
++	s.desktopTests.Detach(instance)
++}
+diff --git a/internal/backend/plugin_desktop_browser_darwin_test.go b/internal/backend/plugin_desktop_browser_darwin_test.go
+new file mode 100644
+index 0000000..f8f5af0
+--- /dev/null
++++ b/internal/backend/plugin_desktop_browser_darwin_test.go
+@@ -0,0 +1,172 @@
++package backend
++
++import (
++	"bufio"
++	"context"
++	"encoding/json"
++	"errors"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"slices"
++	"testing"
++	"time"
++
++	"ttjl/work/internal/desktoptest"
++	"ttjl/work/internal/desktoptest/testdata/fixture"
++	"ttjl/work/internal/plugins"
++)
++
++// This opt-in integration test uses the production workbench, frame shell,
++// plugin loader and Accessibility driver. Only MyGo transport is simulated.
++// The subprocess has no generic Go RPC. Only the freshly created fixture is
++// offered in the picker, and the native test plan is an exact allowlist.
++func TestDesktopBrowserFixture(t *testing.T) {
++	dir := os.Getenv("WORK_DESKTOP_PLUGIN")
++	if dir == "" || os.Getenv("WORK_DESKTOP_TEST_FIXTURE") != "1" || os.Getenv("WORK_DESKTOP_BROWSER_TEST") != "1" {
++		t.Skip("requires desktop plugin, fixture and browser opt-in")
++	}
++	s := pluginTestService(t)
++	installed := pluginInstallSource(t, s, plugins.Source{Kind: "folder", Path: dir})
++	normalizeCachedManifest(&installed.Manifest)
++	if installed.Manifest.Key != "local.test-desktop" || installed.Manifest.Execution != "sandboxed-ui" || len(installed.Manifest.Problems) > 0 {
++		t.Fatal("invalid fixture plugin")
++	}
++	ref := pluginTestRef(s, 3, installed.Manifest.Key)
++	scope := s.scope(3)
++	for _, capability := range []string{desktopTestCapability, "chat:read"} {
++		if err := s.grantLocked(3, ref, capability, scope.path, true); err != nil {
++			t.Fatal(err)
++		}
++	}
++	_, tree, err := installed.Verify(s.versions)
++	if err != nil {
++		t.Fatal(err)
++	}
++	item, err := installed.Manifest.FindAsset("leftSidebar", "desktop")
++	if err != nil {
++		t.Fatal(err)
++	}
++	html, err := tree.Asset(item)
++	if err != nil {
++		t.Fatal(err)
++	}
++	status, err := s.desktopTests.Call(t.Context(), desktoptest.Owner{Scope: "fixture", Frame: "fixtureStatus"}, "testing.desktop.status", []byte(`{"kind":"desktop"}`))
++	if err != nil || status.(map[string]any)["authorized"] != true {
++		t.Skip("requires existing Accessibility permission")
++	}
++	name, _ := fixture.Open(t, "../desktoptest/testdata/computer.swift")
++	ctx, cancel := context.WithTimeout(t.Context(), 42*time.Second)
++	defer cancel()
++	cmd := exec.CommandContext(ctx, "node", filepath.Join("tests", "browser", "support", "desktop-window.mjs"))
++	cmd.Dir = "../.."
++	cmd.Stderr = os.Stderr
++	input, err := cmd.StdinPipe()
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer input.Close()
++	out, err := cmd.StdoutPipe()
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := cmd.Start(); err != nil {
++		t.Fatal(err)
++	}
++	encoder := json.NewEncoder(input)
++	if err := encoder.Encode(map[string]any{"release": installed, "html": html, "name": name}); err != nil {
++		t.Fatal(err)
++	}
++	var instance, eligible string
++	var approvals int
++	allowed := []desktoptest.Step{{Action: "fill", Name: "测试名称", Value: "样例", Line: 1}, {Action: "down", Name: "纵向滚动条", Line: 2}, {Action: "right", Name: "横向滚动条", Line: 3}, {Action: "press", Name: "提交测试", Line: 4}, {Action: "check", Name: "操作通过", Line: 5}}
++	type request struct {
++		Op, Instance, Method, Raw, Ticket, Choice string
++		Approved                                  bool
++	}
++	rpc := func(p request) (any, error) {
++		if p.Op == "methods" {
++			s.mu.Lock()
++			defer s.mu.Unlock()
++			instance = p.Instance
++			return s.methodsLocked(3, ref, "leftSidebar", "desktop", instance)
++		}
++		if instance == "" || p.Instance != instance {
++			return nil, errPluginChanged
++		}
++		switch p.Op {
++		case "hide", "detach":
++			s.mu.Lock()
++			defer s.mu.Unlock()
++			if f, ok := s.frames[instance]; ok {
++				s.invalidateDesktopLocked(instance, f)
++				if p.Op == "detach" {
++					delete(s.frames, instance)
++				}
++			}
++			return true, nil
++		case "resolve":
++			if p.Approved && p.Choice != "" && (eligible == "" || p.Choice != eligible) {
++				return nil, errPluginChanged
++			}
++			if p.Approved && p.Choice == "" {
++				approvals++
++				if approvals > 2 {
++					return nil, errPluginChanged
++				}
++			}
++			return s.resolveDesktopReview(3, instance, p.Ticket, p.Choice, p.Approved)
++		case "call":
++			if !desktopTestMethod("leftSidebar", p.Method) {
++				return nil, errPluginChanged
++			}
++			if p.Method == "testing.runs.preview" {
++				var v struct{ Steps []desktoptest.Step }
++				if json.Unmarshal([]byte(p.Raw), &v) != nil || !slices.Equal(v.Steps, allowed) {
++					return nil, errors.New("fixture only accepts the five sample steps")
++				}
++			}
++			result, e := s.host(ctx, scope, ref.Key, ref.Hash, "leftSidebar", instance, p.Method, []byte(p.Raw), nil)
++			if e != nil {
++				return nil, e
++			}
++			if p.Method == "testing.desktop.select" {
++				pick := result.(map[string]any)
++				choices := slices.DeleteFunc(pick["choices"].([]map[string]any), func(c map[string]any) bool { return c["name"] != name })
++				if len(choices) != 1 {
++					return nil, errors.New("专用测试窗口不存在或不唯一")
++				}
++				eligible = choices[0]["id"].(string)
++				pick["choices"] = choices
++			}
++			b, e := json.Marshal(result)
++			return string(b), e
++		}
++		return nil, errPluginChanged
++	}
++	scanner := bufio.NewScanner(out)
++	scanner.Buffer(nil, 256<<10)
++	for scanner.Scan() {
++		var p request
++		if json.Unmarshal(scanner.Bytes(), &p) != nil {
++			t.Fatal("invalid renderer test request")
++		}
++		result, e := rpc(p)
++		response := map[string]any{"result": result}
++		if e != nil {
++			response["error"] = e.Error()
++		}
++		if e := encoder.Encode(response); e != nil {
++			t.Fatal(e)
++		}
++	}
++	if err := scanner.Err(); err != nil {
++		t.Fatal(err)
++	}
++	if err := cmd.Wait(); err != nil {
++		t.Fatal(err)
++	}
++	if approvals != 2 {
++		t.Fatalf("unexpected number of approvals: %d", approvals)
++	}
++}
+diff --git a/internal/backend/plugin_desktop_native_darwin_test.go b/internal/backend/plugin_desktop_native_darwin_test.go
+new file mode 100644
+index 0000000..03188b8
+--- /dev/null
++++ b/internal/backend/plugin_desktop_native_darwin_test.go
+@@ -0,0 +1,122 @@
++//go:build plugin_native
++
++package backend
++
++import (
++	"context"
++	"encoding/json"
++	"os"
++	"path/filepath"
++	"testing"
++	"testing/fstest"
++	"time"
++
++	"github.com/egoist/mygo"
++	"ttjl/work/internal/desktoptest"
++	"ttjl/work/internal/desktoptest/testdata/fixture"
++)
++
++// TestDesktopNativeBridge complements the browser test with real MyGo calls
++// and a disposable project registry. The only plan is hardcoded below and
++// the only eligible app has the random name of this test's child process.
++func TestDesktopNativeBridge(t *testing.T) {
++	dir := os.Getenv("WORK_DESKTOP_PLUGIN")
++	if dir == "" || os.Getenv("WORK_DESKTOP_TEST_FIXTURE") != "1" {
++		t.Skip("requires desktop plugin and macOS fixture opt-in")
++	}
++	dir, err := filepath.Abs(dir)
++	if err != nil {
++		t.Fatal(err)
++	}
++	status, err := nativePlugins.desktopTests.Call(t.Context(), desktoptest.Owner{Scope: "fixture", Frame: "status"}, "testing.desktop.status", []byte(`{"kind":"desktop"}`))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if !status.(map[string]any)["authorized"].(bool) {
++		t.Skip("requires existing Accessibility permission")
++	}
++	name, _ := fixture.Open(t, "../desktoptest/testdata/computer.swift")
++	mygo.SetFrontend(fstest.MapFS{"index.html": {Data: []byte(`<!doctype html><meta charset="UTF-8"><title>Work fixture</title>`)}})
++	w := mygo.NewWindow(mygo.WindowOptions{Hidden: true, Title: "Work desktop test", Page: mygo.PageOptions{Session: mygo.NewEphemeralSession(), BackgroundThrottling: mygo.ThrottlingOff}})
++	defer w.Destroy()
++	w.OnClosed(func() { nativePlugins.closeWindow(w.ID()) })
++	ready := make(chan struct{}, 1)
++	w.Page().OnDidFinishLoad(func() {
++		select {
++		case ready <- struct{}{}:
++		default:
++		}
++	})
++	ctx, cancel := context.WithTimeout(t.Context(), 32*time.Second)
++	defer cancel()
++	if err := w.Page().LoadURL("/"); err != nil {
++		t.Fatal(err)
++	}
++	select {
++	case <-ready:
++	case <-ctx.Done():
++		t.Fatal(ctx.Err())
++	}
++	args, _ := json.Marshal([]string{dir, name})
++	result, err := w.Page().EvalContext(ctx, `(async ([dir,name])=>{
++ const check=(condition,message)=>{if(!condition)throw Error(message)};
++ const call=(method,...args)=>mygo.call('PluginService.'+method,...args);
++ const stage=await call('Inspect',{kind:'folder',path:dir},'','');
++ const {key,hash,execution,capabilities}=stage.release.manifest;
++ check(key==='local.test-desktop'&&execution==='sandboxed-ui'&&capabilities.includes('testing:desktop'),'fixture package');
++ await call('Install',stage.id,true);
++ const {project,identity,epoch}=await call('List');
++ const ref={key,hash,project,identity,epoch}, page='desktop-native-page', side='desktop-native-panel';
++ const methods=await call('Methods',ref,'leftSidebar','desktop',page);
++ const panel=await call('Methods',ref,'panels','desktop',side);
++ check(methods.includes('testing.runs.start') && panel.filter(m=>m.startsWith('testing.')).sort().join(',')==='testing.runs.get,testing.runs.stop','surface methods');
++ const host=async (method,params={},sidebar=false)=>JSON.parse(await call('FrameCall',ref,sidebar?'panels':'leftSidebar',sidebar?side:page,'testing.'+method,JSON.stringify({kind:'desktop',...params})));
++ check(!(await host('desktop.status')).granted,'unexpected initial grant');
++ await call('Grant',ref,'testing:desktop',project,true);
++ check((await host('desktop.status')).granted,'missing project grant');
++ const steps=[['fill','测试名称','样例'],['down','纵向滚动条'],['right','横向滚动条'],['press','提交测试'],['check','操作通过']].map(([action,name,value=''],i)=>({action,name,value,line:i+1}));
++ const saved=await host('assets.save',{name:'五步验证',steps:steps.map(({action,name})=>({action,name}))});
++ check(saved.revision===1&&!JSON.stringify(saved).includes('样例'),'saved input');
++ const choose=async()=>{
++   const picker=await host('desktop.select');
++   const found=picker.choices.filter(c=>c.name===name);
++   check(picker.review==='select'&&found.length===1,'missing dedicated window');
++   const {sessionId,app}=JSON.parse(await call('ResolveDesktopReview',page,picker.ticket,found[0].id,true));
++   check(app===name,'application mismatch');
++   const view=await host('desktop.read',{sessionId,cursor:0});
++   check(view.window==='工作台专用测试窗口'&&!view.truncated&&!/PRIVATE_CONTENT|DO_NOT_READ|NEVER_EXPOSE/.test(JSON.stringify(view)),'unsafe fixture');
++   return sessionId;
++ };
++ const prepare=async requestId=>{
++   const sessionId=await choose();
++   const {previewId}=await host('runs.preview',{sessionId,planId:saved.id,version:saved.revision,steps});
++   const review=await host('runs.start',{previewId,requestId});
++   check(review.app===name&&review.review==='run'&&review.window==='工作台专用测试窗口'&&review.steps.length===5&&review.version===1&&!review.modified&&!JSON.stringify(review).includes('样例'),'review mismatch');
++   return review.ticket;
++ };
++ const first=await prepare('native-cancel-01');
++ let cancelled=false;try{await call('ResolveDesktopReview',page,first,'',false)}catch{cancelled=true}
++ check(cancelled && !(await host('runs.get',{current:true},true)),'cancel started a run');
++ const ticket=await prepare('native-approve-01');
++ const {runId}=JSON.parse(await call('ResolveDesktopReview',page,ticket,'',true));
++ let run;
++ for(let i=0;i<120;i++){
++  run=await host('runs.get',{runId},true);
++  if(!['queued','running','stopping'].includes(run.status))break;
++  await new Promise(resolve=>setTimeout(resolve,80));
++ }
++ check(run.status==='passed'&&run.rows.length===5&&run.rows.every(r=>r.status==='passed')&&!run.unsaved,'five-step run');
++ const replay=await host('replay.list',{runId,rowId:runId});
++ check(replay.total===5&&!/样例|工作台专用测试窗口|测试名称|提交测试/.test(JSON.stringify({run,replay})),'unsafe history');
++ await call('HideDesktopFrame',page);
++ check((await host('runs.get',{requestId:'native-approve-01'})).runId===runId,'read-only recovery');
++ await call('Grant',ref,'testing:desktop',project,false);
++ let denied=false;try{await host('reports.list')}catch{denied=true}check(denied,'history after revocation');
++ await call('Manage',key,hash,'uninstall');
++ return true;
++})(`+string(args)+`)`)
++	if err != nil || result != true {
++		t.Fatalf("MyGo fixture failed: %v %v", result, err)
++	}
++	t.Log("MyGo folder install, project grant, cancel, five Accessibility actions, side panel, replay, revoke and uninstall passed")
++}
+diff --git a/internal/backend/plugin_desktop_test.go b/internal/backend/plugin_desktop_test.go
+new file mode 100644
+index 0000000..02a7844
+--- /dev/null
++++ b/internal/backend/plugin_desktop_test.go
+@@ -0,0 +1,152 @@
++package backend
++
++import (
++	"encoding/json"
++	"os"
++	"path/filepath"
++	"slices"
++	"strings"
++	"testing"
++
++	"ttjl/work/internal/plugins"
++)
++
++func TestDesktopSandboxGrant(t *testing.T) {
++	root := t.TempDir()
++	for file, source := range map[string]string{"work-plugin.json": `{"manifestVersion":2,"id":"test-desktop","publisher":"local","name":"本机应用测试","version":"0.1.0","execution":"sandboxed-ui","engines":{"work":">=1.7.0"},"capabilities":["testing:desktop","chat:read"],"contributes":{"panels":[{"id":"desktop","title":"侧栏","entry":"panel.html","frame":"iframe"}]},"leftSidebar":[{"panel":"desktop","title":"整页","entry":"page.html"}]}`, "panel.html": "<body>panel</body>", "page.html": "<body>page</body>"} {
++		if e := os.WriteFile(filepath.Join(root, file), []byte(source), 0600); e != nil {
++			t.Fatal(e)
++		}
++	}
++	s := pluginTestService(t)
++	release := pluginInstallSource(t, s, plugins.Source{Kind: "folder", Path: root})
++	ref := pluginTestRef(s, 3, release.Manifest.Key)
++	scope := s.scope(3)
++	const frame = "desktop-page-instance"
++	const panel = "desktop-panel-instance"
++	methods, err := s.methodsLocked(3, ref, "leftSidebar", "desktop", frame)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if !slices.Contains(methods, "testing.desktop.select") || !slices.Contains(methods, "testing.runs.start") {
++		t.Fatal(methods)
++	}
++	side, err := s.methodsLocked(3, ref, "panels", "desktop", panel)
++	if err != nil {
++		t.Fatal(err)
++	}
++	for _, method := range side {
++		if strings.HasPrefix(method, "testing.") && method != "testing.runs.get" && method != "testing.runs.stop" {
++			t.Fatal(method)
++		}
++	}
++	if !slices.Contains(side, "testing.runs.get") || !slices.Contains(side, "testing.runs.stop") {
++		t.Fatal(side)
++	}
++	for _, surface := range []string{"worker", "customEditors"} {
++		for _, method := range availableMethods(surface, s.db.Installed[ref.Key]) {
++			if strings.HasPrefix(method, "testing.") {
++				t.Fatalf("%s exposed to %s", method, surface)
++			}
++		}
++	}
++	call := func(instance, surface, method, raw string) (any, error) {
++		return s.host(t.Context(), scope, ref.Key, ref.Hash, surface, instance, "testing."+method, []byte(raw), nil)
++	}
++	const req = `{"kind":"desktop"}`
++	if v, err := call(frame, "leftSidebar", "desktop.status", req); err != nil || v.(map[string]any)["granted"] != false {
++		t.Fatal(v, err)
++	}
++	for _, method := range []string{"desktop.select", "desktop.read", "assets.list", "runs.start", "runs.get", "runs.stop", "reports.list"} {
++		if _, err := call(frame, "leftSidebar", method, req); err == nil {
++			t.Fatal("grant bypass: ", method)
++		}
++	}
++	if err = s.grantLocked(3, ref, desktopTestCapability, scope.path, true); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := call(frame, "leftSidebar", "drafts.importSelection", req); err == nil {
++		t.Fatal("draft without chat grant")
++	}
++	if err = s.grantLocked(3, ref, "chat:read", scope.path, true); err != nil {
++		t.Fatal(err)
++	}
++	if value, err := call(frame, "leftSidebar", "drafts.importSelection", req); err != nil || value != true {
++		t.Fatal("draft grant check", value, err)
++	}
++	if _, err := call(panel, "panels", "drafts.importSelection", req); err == nil {
++		t.Fatal("panel requested selected text")
++	}
++	if err = s.grantLocked(3, ref, "chat:read", scope.path, false); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := call(frame, "leftSidebar", "drafts.importSelection", req); err == nil {
++		t.Fatal("draft after grant revoked")
++	}
++	if _, err := call(panel, "panels", "desktop.select", req); err == nil {
++		t.Fatal("panel selected")
++	}
++	if _, err := call(panel, "leftSidebar", "desktop.select", req); err == nil {
++		t.Fatal("impersonated page")
++	}
++	if _, err := call(frame, "leftSidebar", "desktop.resolve", req); err == nil {
++		t.Fatal("self approval")
++	}
++	if _, err := call(frame, "leftSidebar", "assets.save", `{"kind":"desktop","name":"测试","steps":[{"action":"fill","name":"字段","value":"must not persist"}]}`); err == nil {
++		t.Fatal("retained an input")
++	}
++	if _, err := call(frame, "leftSidebar", "assets.save", `{"kind":"desktop","name":"测试","steps":[{"action":"fill","name":"字段"}]}`); err != nil {
++		t.Fatal(err)
++	}
++	value, err := call(frame, "leftSidebar", "assets.list", req)
++	if err != nil {
++		t.Fatal(err)
++	}
++	b, _ := json.Marshal(value)
++	if !strings.Contains(string(b), "字段") {
++		t.Fatal("plan not saved")
++	}
++	owner, err := s.desktopOwnerLocked(frame, s.frames[frame], s.db.Installed[ref.Key])
++	if err != nil || !owner.Valid() {
++		t.Fatal(err)
++	}
++	s.invalidateDesktopLocked(frame, s.frames[frame])
++	if owner.Valid() {
++		t.Fatal("cached page retained grant")
++	}
++	if err = s.grantLocked(3, ref, desktopTestCapability, scope.path, false); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := call(frame, "leftSidebar", "assets.list", req); err == nil {
++		t.Fatal("grant not revoked")
++	}
++}
++func TestDesktopInstalledBundle(t *testing.T) {
++	dir := os.Getenv("WORK_DESKTOP_PLUGIN")
++	if dir == "" {
++		t.Skip("set WORK_DESKTOP_PLUGIN to test the built iframe bundle")
++	}
++	for _, pair := range []struct {
++		path string
++		full bool
++	}{{dir, true}, {filepath.Join(filepath.Dir(dir), "editor", "test-desktop"), false}} {
++		s := pluginTestService(t)
++		r := pluginInstallSource(t, s, plugins.Source{Kind: "folder", Path: pair.path})
++		m := r.Manifest
++		if m.Execution != "sandboxed-ui" || len(m.Problems) != 0 || m.Main != "" || len(m.Tasks) != 1 || m.Tasks[0].Slash != "test-desktop" {
++			t.Fatalf("unexpected package %s: %v", m.Key, m.Problems)
++		}
++		if slices.Contains(m.Capabilities, desktopTestCapability) != pair.full {
++			t.Fatal("capability mismatch")
++		}
++		for _, surface := range []string{"panels", "leftSidebar"} {
++			item, err := m.FindAsset(surface, "desktop")
++			if err != nil || item.Frame != "iframe" {
++				t.Fatal(item.Frame, err)
++			}
++			if _, err := s.methodsLocked(3, pluginTestRef(s, 3, m.Key), surface, "desktop", "desktop-instance-"+surface); err != nil {
++				t.Fatal(err)
++			}
++		}
++	}
++}
+diff --git a/internal/backend/plugin_events.go b/internal/backend/plugin_events.go
+index d1d2a90..082335e 100644
+--- a/internal/backend/plugin_events.go
++++ b/internal/backend/plugin_events.go
+@@ -5,6 +5,7 @@ import (
+ 	"encoding/json"
+ 	"errors"
+ 	"slices"
++	"sync/atomic"
+ 	"time"
+ 	"unicode/utf8"
+ )
+@@ -12,6 +13,9 @@ import (
+ // A fresh port gets a new instance ID. Disposing the port also disposes its
+ // event subscriptions. No conversation, prompt or agent output is broadcast.
+ type pluginFrame struct {
++	desktopEpoch              uint64
++	desktopRevoked            *atomic.Bool
++	storageField              string // Frames restricted to a data field have no desktop access.
+ 	react                     bool
+ 	key, hash, entry, surface string
+ 	scope                     pluginScope
+@@ -27,6 +31,7 @@ var pluginEventGrants = map[string]string{"workspace.changed": "workspace:read",
+ func (s *PluginService) invalidateFramesLocked(invalid func(pluginFrame) bool) {
+ 	for instance, frame := range s.frames {
+ 		if invalid(frame) {
++			s.invalidateDesktopLocked(instance, frame)
+ 			delete(s.frames, instance)
+ 		}
+ 	}
+@@ -71,6 +76,7 @@ func (s *PluginService) DetachFrame(ctx context.Context, instance string) error
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
+ 	if s.frames[instance].scope.window == id {
++		s.invalidateDesktopLocked(instance, s.frames[instance])
+ 		delete(s.frames, instance)
+ 	}
+ 	return nil
+diff --git a/internal/backend/plugin_host.go b/internal/backend/plugin_host.go
+index 13f3c03..c5e0e63 100644
+--- a/internal/backend/plugin_host.go
++++ b/internal/backend/plugin_host.go
+@@ -41,6 +41,13 @@ func workerAction(name string) bool {
+ }
+ func availableMethods(surface string, i PluginInstall) []string {
+ 	methods := []string{}
++	if i.has(desktopTestCapability) && i.Current.Manifest.Execution == "sandboxed-ui" {
++		for _, method := range []string{"testing.drafts.importSelection", "testing.desktop.status", "testing.desktop.select", "testing.desktop.read", "testing.desktop.close", "testing.desktop.retryRecord", "testing.assets.list", "testing.assets.save", "testing.assets.delete", "testing.runs.preview", "testing.runs.start", "testing.runs.get", "testing.runs.stop", "testing.reports.list", "testing.replay.list"} {
++			if desktopTestMethod(surface, method) && (method != "testing.drafts.importSelection" || i.has("chat:read")) {
++				methods = append(methods, method)
++			}
++		}
++	}
+ 	for k, cap := range pluginHostCapabilities {
+ 		if cap == worklogCapability && (!isPanelSurface(surface) || i.WorklogSince <= 0 || i.Current.Manifest.Execution != "sandboxed-ui") {
+ 			continue
+@@ -117,6 +124,23 @@ func (s *PluginService) host(ctx context.Context, scope pluginScope, key, hash,
+ 			s.mu.Unlock()
+ 			return v, e
+ 		}
++		if desktopTestMethod(surface, method) && i.has(desktopTestCapability) {
++			owner, e := s.desktopOwnerLocked(instance, frame, i)
++			if method == "testing.drafts.importSelection" {
++				// This is just a live grant check. The renderer holds one explicitly
++				// selected reply fragment and passes no conversation data to Go.
++				defer s.mu.Unlock()
++				if e != nil || !owner.Granted || !i.granted(scope, "chat:read") {
++					return nil, errors.New("请先授权本项目的选中文字和本机测试权限")
++				}
++				return true, nil
++			}
++			s.mu.Unlock()
++			if e != nil {
++				return nil, e
++			}
++			return s.desktopTests.Call(ctx, owner, method, params)
++		}
+ 		entry = frame.entry
+ 	}
+ 	cap := pluginHostCapabilities[method]
+diff --git a/internal/backend/plugin_permissions.go b/internal/backend/plugin_permissions.go
+index ff279f7..0fc6841 100644
+--- a/internal/backend/plugin_permissions.go
++++ b/internal/backend/plugin_permissions.go
+@@ -90,7 +90,7 @@ func (s *PluginService) grantLocked(id int, ref PluginRef, capability, project s
+ 		db.Installed[ref.Key] = i
+ 		return s.commitLocked(db, ref.Key, message, !allow)
+ 	}
+-	if !slices.Contains([]string{"chat:read", "workspace:read", "agent:read"}, capability) || !i.has(capability) {
++	if !slices.Contains([]string{"chat:read", "workspace:read", "agent:read", desktopTestCapability}, capability) || !i.has(capability) {
+ 		return errors.New("不能永久授予此权限")
+ 	}
+ 	previous := len(i.Grants)
+diff --git a/internal/backend/plugin_service.go b/internal/backend/plugin_service.go
+index 51b4f6c..ab31672 100644
+--- a/internal/backend/plugin_service.go
++++ b/internal/backend/plugin_service.go
+@@ -16,6 +16,7 @@ import (
+ 	"time"
+ 
+ 	"github.com/egoist/mygo"
++	"ttjl/work/internal/desktoptest"
+ 	"ttjl/work/internal/plugins"
+ 	"ttjl/work/packages/plugin-sdk"
+ )
+@@ -129,6 +130,7 @@ type pluginStaging struct {
+ 	expires  time.Time
+ }
+ type PluginService struct {
++	desktopTests             *desktoptest.Manager
+ 	journal                  workJournal
+ 	app                      *AppService
+ 	mu                       sync.Mutex
+@@ -161,6 +163,7 @@ func NewPluginService(app *AppService) *PluginService {
+ 	if app.Projects.File != "" {
+ 		s.root = filepath.Join(filepath.Dir(app.Projects.File), "plugins")
+ 		s.versions = filepath.Join(s.root, "versions")
++		s.desktopTests = desktoptest.New(filepath.Join(s.root, "testing-desktop"), nil)
+ 	}
+ 	app.plugins = s
+ 	s.journal.init(filepath.Dir(app.Projects.File))
+@@ -226,6 +229,9 @@ func (s *PluginService) shutdown() {
+ 	s.flushLogsLocked()
+ 	clear(s.staged)
+ 	s.mu.Unlock()
++	if s.desktopTests != nil {
++		s.desktopTests.Close()
++	}
+ 	s.wg.Wait()
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
+@@ -441,6 +447,11 @@ func (s *PluginService) commitLocked(db pluginState, key, message string, invali
+ 	}
+ 	if invalidate {
+ 		s.revisions[key]++
++		for id, f := range s.frames {
++			if f.key == key {
++				s.invalidateDesktopLocked(id, f)
++			}
++		}
+ 		s.stopEditorsLocked(func(r pluginPending) bool { return r.key == key })
+ 		s.invalidateFramesLocked(func(f pluginFrame) bool {
+ 			item := db.Installed[key]
+@@ -765,6 +776,9 @@ func (s *PluginService) manageLocked(key, hash, action string) error {
+ 		return err
+ 	}
+ 	if action == "uninstall" {
++		if s.desktopTests != nil && s.desktopTests.Forget(key) != nil {
++			s.logLocked(key, "卸载后仍有本机测试数据未能清除，请检查存储权限")
++		}
+ 		s.releaseLocked(hash)
+ 		if item.Previous != nil {
+ 			s.releaseLocked(item.Previous.Manifest.Hash)
+diff --git a/internal/desktoptest/driver_darwin.go b/internal/desktoptest/driver_darwin.go
+new file mode 100644
+index 0000000..27ac261
+--- /dev/null
++++ b/internal/desktoptest/driver_darwin.go
+@@ -0,0 +1,423 @@
++// Adapted from Test’s macOS Accessibility driver. Only Work owns AX handles.
++package desktoptest
++
++import (
++	"context"
++	"errors"
++	"math"
++	"os"
++	"runtime"
++	"strings"
++	"sync"
++
++	"github.com/ebitengine/purego"
++	"github.com/ebitengine/purego/cstrings"
++	"github.com/ebitengine/purego/objc"
++	"golang.org/x/sys/unix"
++)
++
++// Public Accessibility APIs work with MyGo's CGO_ENABLED=0 desktop build.
++// AX objects must be released as CF objects, not Objective-C views.
++type accessibilityAPI struct {
++	trusted                                                  func() bool
++	app                                                      func(int32) objc.ID
++	pidOf                                                    func(objc.ID, *int32) int32
++	timeout                                                  func(objc.ID, float32) int32
++	copy                                                     func(objc.ID, objc.ID, *objc.ID) int32
++	set                                                      func(objc.ID, objc.ID, objc.ID) int32
++	writable                                                 func(objc.ID, objc.ID, *bool) int32
++	perform                                                  func(objc.ID, objc.ID) int32
++	retain                                                   func(objc.ID) objc.ID
++	release                                                  func(objc.ID)
++	equal                                                    func(objc.ID, objc.ID) bool
++	typeOf                                                   func(objc.ID) uintptr
++	stringType, numberType, boolType, arrayType, elementType func() uintptr
++}
++
++var macAccess = sync.OnceValues(func() (*accessibilityAPI, error) {
++	a := &accessibilityAPI{}
++	for framework, symbols := range map[string]map[string]any{
++		"AppKit": {},
++		"ApplicationServices": {
++			"AXIsProcessTrusted": &a.trusted, "AXUIElementCreateApplication": &a.app, "AXUIElementGetPid": &a.pidOf,
++			"AXUIElementSetMessagingTimeout": &a.timeout, "AXUIElementCopyAttributeValue": &a.copy,
++			"AXUIElementSetAttributeValue": &a.set, "AXUIElementIsAttributeSettable": &a.writable,
++			"AXUIElementPerformAction": &a.perform, "AXUIElementGetTypeID": &a.elementType,
++		},
++		"CoreFoundation": {
++			"CFRetain": &a.retain, "CFRelease": &a.release, "CFEqual": &a.equal, "CFGetTypeID": &a.typeOf,
++			"CFStringGetTypeID": &a.stringType, "CFNumberGetTypeID": &a.numberType, "CFBooleanGetTypeID": &a.boolType, "CFArrayGetTypeID": &a.arrayType,
++		},
++	} {
++		handle, err := purego.Dlopen("/System/Library/Frameworks/"+framework+".framework/"+framework, purego.RTLD_LAZY|purego.RTLD_GLOBAL)
++		if err != nil {
++			return nil, err
++		}
++		for name, destination := range symbols {
++			address, err := purego.Dlsym(handle, name)
++			if err != nil {
++				return nil, err
++			}
++			purego.RegisterFunc(destination, address)
++		}
++	}
++	return a, nil
++})
++
++func macPool() func() {
++	runtime.LockOSThread()
++	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(objc.RegisterName("new"))
++	return func() { pool.Send(objc.RegisterName("drain")); runtime.UnlockOSThread() }
++}
++func macString(s string) objc.ID {
++	return objc.ID(objc.GetClass("NSString")).Send(objc.RegisterName("stringWithUTF8String:"), s)
++}
++func (a *accessibilityAPI) attribute(el objc.ID, key string) objc.ID {
++	var result objc.ID
++	if el == 0 || a.copy(el, macString(key), &result) != 0 {
++		return 0
++	}
++	return result
++}
++func (a *accessibilityAPI) label(el objc.ID, key string) string {
++	v := a.attribute(el, key)
++	if v == 0 {
++		return ""
++	}
++	defer a.release(v)
++	if a.typeOf(v) != a.stringType() {
++		return ""
++	}
++	return strings.TrimSpace(cstrings.NSStringToString(v))
++}
++func (a *accessibilityAPI) flag(el objc.ID, key string, fallback bool) bool {
++	v := a.attribute(el, key)
++	if v == 0 {
++		return fallback
++	}
++	defer a.release(v)
++	if a.typeOf(v) != a.boolType() {
++		return fallback
++	}
++	return objc.Send[bool](v, objc.RegisterName("boolValue"))
++}
++func (a *accessibilityAPI) canFill(el objc.ID) bool {
++	var yes bool
++	return a.writable(el, macString("AXValue"), &yes) == 0 && yes
++}
++
++func authorized() bool {
++	a, err := macAccess()
++	return err == nil && a.trusted()
++}
++
++func computerChoices() ([]computerChoice, error) {
++	a, err := macAccess()
++	if err != nil {
++		return nil, errors.New("无法加载 macOS 辅助功能")
++	}
++	if !a.trusted() {
++		return nil, errors.New("请在系统设置 → 隐私与安全性 → 辅助功能中允许 Work 后刷新授权状态。")
++	}
++	defer macPool()()
++	workspace := objc.ID(objc.GetClass("NSWorkspace")).Send(objc.RegisterName("sharedWorkspace"))
++	apps := workspace.Send(objc.RegisterName("runningApplications"))
++	choices := []computerChoice{}
++	for i, n := 0, int(apps.Send(objc.RegisterName("count"))); i < n; i++ {
++		app := apps.Send(objc.RegisterName("objectAtIndex:"), i)
++		if app.Send(objc.RegisterName("activationPolicy")) != 0 {
++			continue
++		}
++		pid := int32(app.Send(objc.RegisterName("processIdentifier")))
++		name := cstrings.NSStringToString(app.Send(objc.RegisterName("localizedName")))
++		if choice, ok := a.choice(pid, name); ok {
++			choices = append(choices, choice)
++		}
++	}
++	return choices, nil
++}
++
++func (a *accessibilityAPI) choice(pid int32, name string) (computerChoice, bool) {
++	if pid <= 0 || int(pid) == os.Getpid() || name == "" {
++		return computerChoice{}, false
++	}
++	// NSRunningApplication.launchDate can be nil for a directly started
++	// binary. Bind the selected process to its kernel start time instead.
++	info, err := unix.SysctlKinfoProc("kern.proc.pid", int(pid))
++	if err != nil || info.Proc.P_pid != pid {
++		return computerChoice{}, false
++	}
++	start := info.Proc.P_starttime
++	return computerChoice{name: name, open: func() (computerWindow, error) {
++		defer macPool()()
++		current, err := unix.SysctlKinfoProc("kern.proc.pid", int(pid))
++		if err != nil || current.Proc.P_pid != pid || current.Proc.P_starttime != start || !a.trusted() {
++			return nil, errWindowChanged
++		}
++		app := a.app(pid)
++		if app == 0 {
++			return nil, errWindowChanged
++		}
++		a.timeout(app, 0.6)
++		win := a.focused(app)
++		if win == 0 {
++			a.release(app)
++			return nil, errors.New("没有可读取的窗口，请打开目标窗口并取消最小化")
++		}
++		a.timeout(win, 0.6)
++		return &macComputerWindow{accessibilityAPI: a, app: app, win: win, pid: pid, start: start}, nil
++	}}, true
++}
++
++func (a *accessibilityAPI) focused(app objc.ID) objc.ID {
++	w := a.attribute(app, "AXFocusedWindow")
++	if w == 0 {
++		w = a.attribute(app, "AXMainWindow")
++	}
++	if w != 0 && (a.typeOf(w) != a.elementType() || a.equal(w, app) || a.label(w, "AXRole") != "AXWindow" || a.flag(w, "AXMinimized", false)) {
++		a.release(w)
++		return 0
++	}
++	return w
++}
++
++type macComputerWindow struct {
++	*accessibilityAPI
++	app, win objc.ID
++	pid      int32
++	start    unix.Timeval
++	refs     []objc.ID
++	controls []ComputerControl
++}
++
++func (w *macComputerWindow) clearRefs() {
++	for _, el := range w.refs {
++		w.release(el)
++	}
++	w.refs = nil
++	w.controls = nil
++}
++func (w *macComputerWindow) close() {
++	w.clearRefs()
++	w.release(w.win)
++	w.release(w.app)
++}
++func (w *macComputerWindow) current() bool {
++	info, err := unix.SysctlKinfoProc("kern.proc.pid", int(w.pid))
++	if err != nil || info.Proc.P_pid != w.pid || info.Proc.P_starttime != w.start || !w.trusted() {
++		return false
++	}
++	win := w.focused(w.app)
++	if win == 0 {
++		return false
++	}
++	defer w.release(win)
++	return w.equal(win, w.win)
++}
++func (w *macComputerWindow) belongs(el objc.ID) bool {
++	var pid int32
++	return w.pidOf(el, &pid) == 0 && pid == w.pid
++}
++
++func (w *macComputerWindow) control(el objc.ID, role string) ComputerControl {
++	var c ComputerControl
++	switch role {
++	case "AXButton", "AXMenuButton", "AXPopUpButton":
++		c.Role, c.Kind = "按钮", "press"
++	case "AXCheckBox", "AXRadioButton", "AXSwitch":
++		c.Role, c.Kind = "选择控件", "press"
++	case "AXLink":
++		c.Role, c.Kind = "链接", "press"
++	case "AXTextField", "AXTextArea", "AXComboBox", "AXSearchField":
++		c.Role, c.Kind = "输入框", "fill"
++	case "AXScrollBar":
++		if w.label(el, "AXOrientation") == "AXHorizontalOrientation" {
++			c.Role, c.Kind = "横向滚动条", "horizontal"
++		} else {
++			c.Role, c.Kind = "纵向滚动条", "vertical"
++		}
++	case "AXStaticText", "AXHeading":
++		c.Role, c.Kind = "文字", "text"
++	default:
++		return c
++	}
++	sub := w.label(el, "AXSubrole")
++	if strings.Contains(sub, "Secure") || strings.Contains(sub, "CloseButton") || strings.Contains(sub, "ZoomButton") || strings.Contains(sub, "MinimizeButton") || strings.Contains(sub, "FullScreenButton") {
++		return ComputerControl{}
++	}
++	if c.Kind != "text" && !w.flag(el, "AXEnabled", true) {
++		return ComputerControl{}
++	}
++	if c.Kind == "fill" || c.Kind == "vertical" || c.Kind == "horizontal" {
++		if !w.canFill(el) {
++			return ComputerControl{}
++		}
++	}
++	// Never read the contents of an editable element, including search fields.
++	for _, key := range []string{"AXTitle", "AXDescription", "AXPlaceholderValue", "AXIdentifier"} {
++		if c.Name = w.label(el, key); c.Name != "" {
++			break
++		}
++	}
++	if c.Kind == "text" && role == "AXStaticText" {
++		if value := w.label(el, "AXValue"); value != "" {
++			c.Name = value
++		}
++	}
++	if c.Name == "" && c.Kind != "text" {
++		c.Name = c.Role
++	}
++	if len(c.Name) > 512 {
++		return ComputerControl{}
++	}
++	return c
++}
++
++func (w *macComputerWindow) read(ctx context.Context) (ComputerView, error) {
++	defer macPool()()
++	w.clearRefs()
++	if !w.current() {
++		return ComputerView{}, errWindowChanged
++	}
++	view := ComputerView{Window: w.label(w.win, "AXTitle"), Controls: []ComputerControl{}}
++	// AppKit can also expose window chrome as static text. Do not turn
++	// the private window title into a selector in a reusable scheme.
++	title := w.attribute(w.win, "AXTitleUIElement")
++	if title != 0 {
++		defer w.release(title)
++	}
++	const maxNodes = 720
++	visited := 0
++	var visit func(objc.ID, int)
++	visit = func(el objc.ID, depth int) {
++		if ctx.Err() != nil || visited >= maxNodes || depth > 24 || len(view.Controls) >= 240 {
++			view.Truncated = true
++			return
++		}
++		visited++
++		if !w.belongs(el) {
++			view.Truncated = true
++			return
++		}
++		w.timeout(el, 0.4)
++		role := w.label(el, "AXRole")
++		if role == "" {
++			view.Truncated = true
++			return
++		}
++		if title != 0 && w.equal(title, el) || w.flag(el, "AXHidden", false) || strings.Contains(w.label(el, "AXSubrole"), "Secure") {
++			return
++		}
++		if c := w.control(el, role); c.Name != "" && !(c.Kind == "text" && c.Name == view.Window) {
++			w.refs = append(w.refs, w.retain(el))
++			view.Controls = append(view.Controls, c)
++		}
++		switch role {
++		case "AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "AXSecureTextField", "AXStaticText", "AXScrollBar":
++			return
++		}
++		var children objc.ID
++		code := w.copy(el, macString("AXChildren"), &children)
++		// A leaf can legitimately have no AXChildren. Other AX errors, including
++		// kAXErrorCannotComplete, make this an incomplete observation.
++		if code != 0 && code != -25205 && code != -25212 {
++			view.Truncated = true
++		}
++		if children == 0 {
++			return
++		}
++		defer w.release(children)
++		if w.typeOf(children) != w.arrayType() {
++			view.Truncated = true
++			return
++		}
++		for i, n := 0, int(children.Send(objc.RegisterName("count"))); i < n; i++ {
++			if view.Truncated {
++				break
++			}
++			child := children.Send(objc.RegisterName("objectAtIndex:"), i)
++			if child != 0 && w.typeOf(child) == w.elementType() {
++				visit(child, depth+1)
++			}
++		}
++	}
++	visit(w.win, 0)
++	if ctx.Err() != nil {
++		w.clearRefs()
++		return ComputerView{}, context.DeadlineExceeded
++	}
++	if !w.current() {
++		w.clearRefs()
++		return ComputerView{}, errWindowChanged
++	}
++	w.controls = view.Controls
++	return view, nil
++}
++
++func (w *macComputerWindow) act(ctx context.Context, index int, action, value string) error {
++	defer macPool()()
++	defer w.clearRefs()
++	if !w.current() || index < 0 || index >= len(w.refs) || index >= len(w.controls) {
++		return errWindowChanged
++	}
++	el := w.refs[index]
++	parent := w.attribute(el, "AXWindow")
++	if parent == 0 {
++		return errControlChanged
++	}
++	defer w.release(parent)
++	if !w.equal(parent, w.win) || !w.belongs(el) || w.flag(el, "AXHidden", false) || w.control(el, w.label(el, "AXRole")) != w.controls[index] {
++		return errControlChanged
++	}
++	if !w.current() {
++		return errWindowChanged
++	}
++	if err := ctx.Err(); err != nil {
++		return err
++	}
++	if !matches(w.controls[index], Step{Action: action, Name: w.controls[index].Name}) {
++		return errControlChanged
++	}
++	var result int32
++	switch action {
++	case "check":
++		return nil
++	case "press":
++		result = w.perform(el, macString("AXPress"))
++	case "fill":
++		result = w.set(el, macString("AXValue"), macString(value))
++	case "up", "down", "left", "right":
++		previous := w.attribute(el, "AXValue")
++		if previous == 0 {
++			return errControlChanged
++		}
++		defer w.release(previous)
++		if w.typeOf(previous) != w.numberType() {
++			return errControlChanged
++		}
++		before := objc.Send[float64](previous, objc.RegisterName("doubleValue"))
++		delta := 0.18
++		if action == "up" || action == "left" {
++			delta = -delta
++		}
++		next := math.Min(1, math.Max(0, before+delta))
++		if next == before {
++			return errBoundary
++		}
++		number := objc.ID(objc.GetClass("NSNumber")).Send(objc.RegisterName("numberWithDouble:"), next)
++		if !w.current() {
++			return errWindowChanged
++		}
++		if err := ctx.Err(); err != nil {
++			return err
++		}
++		result = w.set(el, macString("AXValue"), number)
++	default:
++		return errors.New("未知操作")
++	}
++	if result != 0 {
++		return errUnconfirmed
++	}
++	return nil
++}
++func systemVersion() string { version, _ := unix.Sysctl("kern.osproductversion"); return version }
+diff --git a/internal/desktoptest/driver_other.go b/internal/desktoptest/driver_other.go
+new file mode 100644
+index 0000000..23d54db
+--- /dev/null
++++ b/internal/desktoptest/driver_other.go
+@@ -0,0 +1,12 @@
++//go:build !darwin
++
++package desktoptest
++
++import "errors"
++
++func computerChoices() ([]computerChoice, error) {
++	return nil, errors.New("本机应用控制目前支持 macOS 桌面端")
++}
++
++func authorized() bool      { return false }
++func systemVersion() string { return "" }
+diff --git a/internal/desktoptest/execute.go b/internal/desktoptest/execute.go
+new file mode 100644
+index 0000000..3b3c97f
+--- /dev/null
++++ b/internal/desktoptest/execute.go
+@@ -0,0 +1,299 @@
++package desktoptest
++
++import (
++	"context"
++	"crypto/rand"
++	"errors"
++	"slices"
++	"time"
++)
++
++func viewPage(s *session, start int) ComputerView {
++	v := s.view
++	end := min(len(v.Controls), start+48)
++	v.Controls = slices.Clone(v.Controls[start:end])
++	v.Next = 0
++	if v.Controls == nil {
++		v.Controls = []ComputerControl{}
++	}
++	if end < len(s.view.Controls) {
++		v.Next = end
++	}
++	s.next = v.Next
++	return v
++}
++func (m *Manager) read(ctx context.Context, o Owner, p params) (any, error) {
++	m.mu.Lock()
++	s := m.current
++	if m.closed || o.revoked() || s == nil || !s.owner.same(o) || s.id != p.SessionID || s.busy || s.ctx.Err() != nil || p.Cursor < 0 || p.Cursor != 0 && p.Cursor != s.next {
++		m.mu.Unlock()
++		return nil, errExpired
++	}
++	if !m.granted() {
++		m.cancelLocked(s, errDenied)
++		m.mu.Unlock()
++		return nil, errDenied
++	}
++	if p.Cursor != 0 {
++		page := viewPage(s, p.Cursor)
++		m.mu.Unlock()
++		return page, nil
++	}
++	s.busy = true
++	// Shutdown must wait for a live AX read as well as running batches.
++	m.wg.Add(1)
++	defer m.wg.Done()
++	s.plan = nil
++	s.view = ComputerView{}
++	s.next = 0
++	m.mu.Unlock()
++	// Never hold the manager's mutex while waiting on another application.
++	read, cancel := context.WithTimeout(s.ctx, 6*time.Second)
++	defer cancel()
++	stop := context.AfterFunc(ctx, cancel)
++	defer stop()
++	var err error
++	if s.window == nil {
++		s.window, err = s.app.open()
++	}
++	var view ComputerView
++	if err == nil {
++		view, err = s.window.read(read)
++	}
++	if err == nil {
++		err = read.Err()
++	}
++	if err == nil && !m.granted() {
++		err = errDenied
++	}
++	if err == nil && (!o.valid() || len(view.Controls) > 240 || len(view.Window) > 4096) {
++		err = errWindowChanged
++	}
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	s.busy = false
++	if s.ctx.Err() != nil || ctx.Err() != nil {
++		err = errExpired
++	}
++	if err != nil {
++		m.releaseLocked(s)
++		if errors.Is(err, context.DeadlineExceeded) {
++			return nil, errors.New("读取窗口超时，请缩小内容范围后重试")
++		}
++		return nil, err
++	}
++	s.view = view
++	m.expireLocked(s, 5*time.Minute)
++	return viewPage(s, 0), nil
++}
++func (m *Manager) startLocked(s *session, pv *preview, db *records) (any, error) {
++	r := &entry{Run: Run{ID: rand.Text(), Status: "queued", Started: time.Now().UnixMilli(), Total: len(pv.steps), Revision: pv.version, Modified: pv.modified}, RequestHash: digest(pv.request), PreviewHash: digest(pv.id)}
++	for i, step := range pv.steps {
++		r.Rows = append(r.Rows, Row{RowID: rand.Text(), Seq: i + 1, Line: step.Line, Action: step.Action, Status: "pending"})
++	}
++	// Persist a receipt before any native action. An interrupted process can
++	// surface uncertainty, but never replays this request on restart.
++	before := db.Runs
++	db.Runs = append([]*entry{r}, before[:min(len(before), 499)]...)
++	if err := m.saveRun(s.owner.Scope, db, r); err != nil {
++		db.Runs = before
++		m.releaseLocked(s)
++		return nil, errors.New("无法保存运行凭据，已取消执行")
++	}
++	s.timer.Stop()
++	s.run = r
++	s.busy = true
++	s.view = ComputerView{}
++	m.wg.Go(func() { m.execute(s, db, pv) })
++	return object{"runId": r.ID}, nil
++}
++func signal(o Owner) {
++	if o.Changed != nil {
++		o.Changed()
++	}
++}
++func pause(ctx context.Context, d time.Duration) error {
++	t := time.NewTimer(d)
++	defer t.Stop()
++	select {
++	case <-ctx.Done():
++		return context.Cause(ctx)
++	case <-t.C:
++		return nil
++	}
++}
++func (m *Manager) ready(ctx context.Context, s *session) error {
++	if cause := context.Cause(s.ctx); cause != nil {
++		return cause
++	}
++	if ctx.Err() != nil {
++		return errOffline
++	}
++	if !s.owner.valid() {
++		return errExpired
++	}
++	if !m.granted() {
++		return errDenied
++	}
++	return nil
++}
++func (m *Manager) step(ctx context.Context, s *session, step Step, db *records, revision *preview) error {
++	deadline := time.Now().Add(3 * time.Second)
++	for {
++		if err := m.ready(ctx, s); err != nil {
++			return err
++		}
++		read, cancel := context.WithTimeout(ctx, 6*time.Second)
++		v, err := s.window.read(read)
++		if err == nil {
++			err = read.Err()
++		}
++		cancel()
++		if stopped := m.ready(ctx, s); stopped != nil {
++			return stopped
++		}
++		if err != nil {
++			return err
++		}
++		index, err := controlIndex(v, step)
++		if err == errMissing && !v.Truncated && time.Now().Before(deadline) {
++			if err := pause(ctx, 200*time.Millisecond); err != nil {
++				if reason := m.ready(ctx, s); reason != nil {
++					return reason
++				}
++				return err
++			}
++			continue
++		}
++		if err != nil {
++			return err
++		}
++		m.mu.Lock()
++		valid := db.version(revision.planID, revision.version)
++		m.mu.Unlock()
++		if !valid {
++			return errConflict
++		}
++		if err = m.ready(ctx, s); err != nil {
++			return err
++		}
++		// Consume exactly this observation. The native driver rechecks owner,
++		// window, kind and name immediately before the single AX operation.
++		err = s.window.act(ctx, index, step.Action, step.Value)
++		if err != nil && step.Action != "check" && (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errUnconfirmed)) {
++			return errUnconfirmed
++		}
++		return err
++	}
++}
++func result(err error) (string, string) {
++	switch {
++	case err == nil:
++		return "passed", ""
++	case errors.Is(err, errUnconfirmed):
++		return "unknown", "unconfirmed"
++	case errors.Is(err, errDenied):
++		return "stopped", "denied"
++	case errors.Is(err, errOffline):
++		return "stopped", "offline"
++	case errors.Is(err, errConflict):
++		return "stopped", "revision"
++	case errors.Is(err, errExpired):
++		return "stopped", "hidden"
++	case errors.Is(err, errStopped), errors.Is(err, context.Canceled):
++		return "stopped", "stopped"
++	case errors.Is(err, errWindowChanged):
++		return "failed", "changed"
++	case errors.Is(err, errTruncated):
++		return "failed", "truncated"
++	case errors.Is(err, errAmbiguous):
++		return "failed", "ambiguous"
++	case errors.Is(err, errBoundary):
++		return "failed", "boundary"
++	case errors.Is(err, errMissing):
++		return "failed", "missing"
++	case errors.Is(err, context.DeadlineExceeded):
++		return "failed", "timeout"
++	default:
++		return "failed", "control"
++	}
++}
++func (m *Manager) execute(s *session, db *records, pv *preview) {
++	r := s.run
++	scope := s.owner.Scope
++	ctx := s.ctx
++	var failure error
++	defer func() {
++		m.mu.Lock()
++		r.Status, _ = result(failure)
++		reason := "previous"
++		if r.Status == "stopped" {
++			_, reason = result(failure)
++		}
++		r.skip(reason)
++		r.Duration = max(0, time.Now().UnixMilli()-r.Started)
++		_ = m.saveRun(scope, db, r)
++		m.releaseLocked(s)
++		m.mu.Unlock()
++		signal(s.owner)
++	}()
++	signal(s.owner)
++	if m.acquire != nil {
++		var release func()
++		ctx, release, failure = m.acquire(ctx, s.owner, r.ID)
++		if failure != nil {
++			if s.ctx.Err() != nil {
++				failure = context.Cause(s.ctx)
++			} else {
++				failure = errOffline
++			}
++			return
++		}
++		defer release()
++	}
++	for i, step := range pv.steps {
++		if failure = m.ready(ctx, s); failure != nil {
++			return
++		}
++		m.mu.Lock()
++		if s.ctx.Err() != nil || !db.version(pv.planID, pv.version) {
++			failure = context.Cause(s.ctx)
++			if failure == nil {
++				failure = errConflict
++			}
++			m.mu.Unlock()
++			return
++		}
++		r.Status = "running"
++		r.Current = i + 1
++		row := &r.Rows[i]
++		row.At = time.Now().UnixMilli()
++		row.Status = "running"
++		if err := m.saveRun(scope, db, r); err != nil {
++			row.Status = "stopped"
++			row.Category = "interrupted"
++			failure = errStopped
++			m.mu.Unlock()
++			return
++		}
++		m.mu.Unlock()
++		signal(s.owner)
++		failure = m.step(ctx, s, step, db, pv)
++		m.mu.Lock()
++		row.Duration = max(0, time.Now().UnixMilli()-row.At)
++		row.Status, row.Category = result(failure)
++		r.Duration = max(0, time.Now().UnixMilli()-r.Started)
++		m.mu.Unlock()
++		if failure != nil {
++			return
++		}
++		if i+1 < len(pv.steps) {
++			if failure = pause(ctx, 180*time.Millisecond); failure != nil {
++				if s.ctx.Err() == nil {
++					failure = errOffline
++				}
++				return
++			}
++		}
++	}
++}
+diff --git a/internal/desktoptest/lifecycle_test.go b/internal/desktoptest/lifecycle_test.go
+new file mode 100644
+index 0000000..d6e543c
+--- /dev/null
++++ b/internal/desktoptest/lifecycle_test.go
+@@ -0,0 +1,353 @@
++package desktoptest
++
++import (
++	"context"
++	"errors"
++	"os"
++	"path/filepath"
++	"strings"
++	"sync/atomic"
++	"testing"
++	"time"
++)
++
++func waitSignal(t *testing.T, ch <-chan struct{}) {
++	t.Helper()
++	select {
++	case <-ch:
++	case <-time.After(4 * time.Second):
++		t.Fatal("timed out waiting for native test driver")
++	}
++}
++
++// Cancellation before dispatch, while waiting for an observation, or while
++// a write is already in progress must have distinct, visible outcomes.
++func TestDesktopCancellation(t *testing.T) {
++	for _, kind := range []string{"queued", "stop", "hidden", "lostGrant", "lostProject", "lostLease", "slowReceipt", "lostReceipt", "switchWindow"} {
++		t.Run(kind, func(t *testing.T) {
++			m, o, w := setup(t)
++			var grant, project atomic.Bool
++			grant.Store(true)
++			project.Store(true)
++			o.Valid = project.Load
++			m.granted = grant.Load
++			id := observe(t, m, o)
++			entered, proceed := make(chan struct{}), make(chan struct{})
++			var released atomic.Int32
++			var cancelLease context.CancelFunc
++			m.acquire = func(ctx context.Context, owner Owner, run string) (context.Context, func(), error) {
++				if !owner.same(o) || run == "" {
++					t.Error("missing lease owner")
++				}
++				if kind == "queued" {
++					close(entered)
++					<-ctx.Done()
++					return nil, nil, ctx.Err()
++				}
++				var lease context.Context
++				lease, cancelLease = context.WithCancel(ctx)
++				return lease, func() { cancelLease(); released.Add(1) }, nil
++			}
++			if kind == "slowReceipt" || kind == "lostReceipt" {
++				w.beforeAct = func(ctx context.Context) error {
++					close(entered)
++					select {
++					case <-proceed:
++					case <-ctx.Done():
++					}
++					if kind == "lostReceipt" {
++						return context.DeadlineExceeded
++					}
++					return nil
++				}
++			} else {
++				w.beforeRead = func(ctx context.Context) {
++					close(entered)
++					select {
++					case <-proceed:
++					case <-ctx.Done():
++					}
++				}
++			}
++			ticket, _ := stage(t, m, o, id, sample)
++			run := accept(t, m, o, ticket)
++			waitSignal(t, entered)
++			panel := o
++			panel.Frame = "anotherPanel"
++			panel.Valid = func() bool { return true }
++			var calls, releases int
++			releases = 1
++			status, category := "stopped", "stopped"
++			switch kind {
++			case "queued":
++				releases = 0
++				must(t, m, panel, "runs.stop", object{"runId": run})
++			case "stop":
++				must(t, m, panel, "runs.stop", object{"runId": run})
++			case "hidden":
++				m.Detach(o.Frame)
++				category = "hidden"
++			case "lostGrant":
++				grant.Store(false)
++				category = "denied"
++			case "lostProject":
++				project.Store(false)
++				category = "hidden"
++			case "lostLease":
++				cancelLease()
++				category = "offline"
++			case "slowReceipt":
++				calls = 1
++				must(t, m, panel, "runs.stop", object{"runId": run})
++			case "lostReceipt":
++				calls = 1
++				status, category = "unknown", "unconfirmed"
++			case "switchWindow":
++				w.switched = true
++				status, category = "failed", "changed"
++			}
++			close(proceed)
++			r := done(t, m, panel, run)
++			if r.Status != status || len(w.calls) != calls || w.closed != 1 || int(released.Load()) != releases || m.current != nil {
++				t.Fatalf("%+v calls=%v closes=%d releases=%d", r, w.calls, w.closed, released.Load())
++			}
++			index := 0
++			if kind == "slowReceipt" {
++				index = 1
++				if r.Rows[0].Status != "passed" {
++					t.Fatal("lost known receipt")
++				}
++			}
++			if r.Rows[index].Category != category {
++				t.Fatalf("expected %s: %+v", category, r)
++			}
++			for _, row := range r.Rows[1:] {
++				if row.Status != "skipped" {
++					t.Fatal(row)
++				}
++			}
++			if retry := must(t, m, panel, "runs.get", object{"requestId": "request_0001"}).(Run); retry.ID != run || len(w.calls) != calls {
++				t.Fatal("replayed a write")
++			}
++		})
++	}
++}
++
++func TestDesktopSchemesAndRevision(t *testing.T) {
++	m, o, w := setup(t)
++	template := []Template{{"fill", "测试名称"}}
++	name := "检查输入"
++	p := must(t, m, o, "assets.save", object{"name": name, "steps": template}).(Scheme)
++	if p.Revision != 1 || p.ID == "" {
++		t.Fatal(p)
++	}
++	if _, err := invoke(m, o, "assets.save", object{"name": name, "steps": template}); err == nil {
++		t.Fatal("duplicate name allowed")
++	}
++	if _, err := invoke(m, o, "assets.save", object{"name": "新方案", "steps": sample}); err == nil {
++		t.Fatal("save accepted transient inputs")
++	}
++	other := o
++	other.Scope = "unrelated"
++	if len(must(t, m, other, "assets.list", nil).(object)["items"].([]Scheme)) != 0 {
++		t.Fatal("project leaked")
++	}
++	sid := observe(t, m, o)
++	args := object{"sessionId": sid, "steps": sample[:1], "planId": p.ID, "version": 1}
++	preview := must(t, m, o, "runs.preview", args).(object)
++	incoming := must(t, m, o, "runs.start", object{"requestId": "request_0001", "previewId": preview["previewId"]}).(object)
++	update := object{"id": p.ID, "revision": 1, "name": name, "steps": template}
++	q := must(t, m, o, "assets.save", update).(Scheme)
++	if q.Revision != 2 {
++		t.Fatal(q)
++	}
++	if _, err := m.Resolve(o, incoming["ticket"].(string), "", true); err == nil {
++		t.Fatal("stale review accepted")
++	}
++	for _, method := range []string{"assets.save", "assets.delete"} {
++		if _, err := invoke(m, o, method, update); !errors.Is(err, errConflict) {
++			t.Fatal(method, err)
++		}
++	}
++	if len(w.calls) != 0 {
++		t.Fatal("stale review wrote")
++	}
++	sid2 := observe(t, m, o)
++	must(t, m, o, "desktop.close", object{"sessionId": sid})
++	must(t, m, o, "desktop.read", object{"sessionId": sid2})
++	args["sessionId"] = sid2
++	if _, err := invoke(m, o, "runs.preview", args); !errors.Is(err, errConflict) {
++		t.Fatal(err)
++	}
++	must(t, m, o, "assets.delete", object{"id": p.ID, "revision": 2})
++	if len(must(t, m, o, "assets.list", nil).(object)["items"].([]Scheme)) != 0 {
++		t.Fatal("not removed")
++	}
++}
++
++func TestDesktopRecoverRecord(t *testing.T) {
++	m, o, w := setup(t)
++	ticket, _ := stage(t, m, o, observe(t, m, o), sample[:1])
++	dir := m.root
++	// Fail only the final write by moving the temporary test directory. A
++	// restarted reader has the durable pre-dispatch event, never a retry job.
++	w.beforeAct = func(ctx context.Context) error {
++		if err := os.Rename(dir, dir+"-saved"); err != nil {
++			t.Error(err)
++		}
++		if err := os.WriteFile(dir, nil, 0600); err != nil {
++			t.Error(err)
++		}
++		return nil
++	}
++	run := accept(t, m, o, ticket)
++	m.wg.Wait()
++	r := must(t, m, o, "runs.get", object{"runId": run}).(Run)
++	if !r.Unsaved || r.Status != "passed" {
++		t.Fatal(r)
++	}
++	if err := os.Remove(dir); err != nil {
++		t.Fatal(err)
++	}
++	if err := os.Rename(dir+"-saved", dir); err != nil {
++		t.Fatal(err)
++	}
++	restarted := New(dir, nil)
++	defer restarted.Close()
++	old := must(t, restarted, o, "runs.get", object{"runId": run}).(Run)
++	if old.Status != "unknown" || old.Rows[0].Category != "unconfirmed" {
++		t.Fatal(old)
++	}
++	must(t, m, o, "desktop.retryRecord", object{"runId": run})
++	if v := done(t, m, o, run); v.Status != "passed" || len(w.calls) != 1 {
++		t.Fatal(v, w.calls)
++	}
++	data, e := os.ReadFile(filepath.Join(dir, digest(o.Plugin), digest(o.Scope)+".json"))
++	if e != nil || strings.Contains(string(data), "样例") {
++		t.Fatal(e)
++	}
++}
++
++func TestDesktopPagedRead(t *testing.T) {
++	m, o, w := setup(t)
++	for len(w.controls) < 98 {
++		w.controls = append(w.controls, ComputerControl{"提示", "文字", "text"})
++	}
++	id := selectFixture(t, m, o)
++	page := func(cursor int) ComputerView {
++		return must(t, m, o, "desktop.read", object{"sessionId": id, "cursor": cursor}).(ComputerView)
++	}
++	first := page(0)
++	if first.Next != 48 || len(first.Controls) != 48 {
++		t.Fatal(first)
++	}
++	if _, e := invoke(m, o, "runs.preview", object{"sessionId": id, "steps": sample}); e == nil {
++		t.Fatal("preview before last page")
++	}
++	if _, e := invoke(m, o, "desktop.read", object{"sessionId": id, "cursor": 96}); e == nil {
++		t.Fatal("skipped a page")
++	}
++	if second := page(first.Next); second.Next != 96 || len(second.Controls) != 48 {
++		t.Fatal(second)
++	}
++	if last := page(96); last.Next != 0 || len(last.Controls) != 2 || w.reads != 1 {
++		t.Fatal(last, w.reads)
++	}
++	if _, e := invoke(m, o, "desktop.read", object{"sessionId": id, "cursor": 96}); e == nil {
++		t.Fatal("reused cursor")
++	}
++	must(t, m, o, "runs.preview", object{"sessionId": id, "steps": sample})
++}
++
++func TestDesktopActualReviewAndReplay(t *testing.T) {
++	m, o, _ := setup(t)
++	scheme := must(t, m, o, "assets.save", object{"name": "保存的方案", "steps": []Template{{Action: "fill", Name: "测试名称"}}}).(Scheme)
++	session := observe(t, m, o)
++	stagePlan := func(steps []Step) object {
++		pv := must(t, m, o, "runs.preview", object{"sessionId": session, "planId": scheme.ID, "version": scheme.Revision, "steps": steps}).(object)
++		return must(t, m, o, "runs.start", object{"previewId": pv["previewId"], "requestId": "first_req_1234"}).(object)
++	}
++	unchanged := stagePlan(sample[:1])
++	if unchanged["modified"] != false {
++		t.Fatal("input incorrectly marked as plan change")
++	}
++	changed := stagePlan(sample[:2])
++	if changed["modified"] != true {
++		t.Fatal("edit not shown in approval")
++	}
++	if _, err := m.Resolve(o, unchanged["ticket"].(string), "", true); err == nil {
++		t.Fatal("old preview stayed valid")
++	}
++	stale := o
++	stale.Generation++
++	if _, err := m.Resolve(stale, changed["ticket"].(string), "", true); err == nil {
++		t.Fatal("stale frame context accepted")
++	}
++	id := accept(t, m, o, changed["ticket"].(string))
++	r := done(t, m, o, id)
++	if r.Revision != 1 || !r.Modified || r.Status != "passed" {
++		t.Fatal(r)
++	}
++	first := must(t, m, o, "replay.list", object{"runId": id, "rowId": id, "size": 1}).(object)
++	if first["nextCursor"] != 1 || first["total"] != 2 || first["items"].([]object)[0]["seq"] != 1 {
++		t.Fatal(first)
++	}
++	last := must(t, m, o, "replay.list", object{"runId": id, "rowId": id, "size": 1, "cursor": 1}).(object)
++	if last["nextCursor"] != nil || last["items"].([]object)[0]["seq"] != 2 {
++		t.Fatal(last)
++	}
++	if _, e := invoke(m, o, "replay.list", object{"runId": id, "rowId": id, "cursor": 3}); e == nil {
++		t.Fatal("invalid cursor accepted")
++	}
++}
++
++func TestDesktopUninstallIsolation(t *testing.T) {
++	m, o, w := setup(t)
++	second := o
++	second.Scope, second.Plugin = "other-scope", "local.other-plugin"
++	save := func(owner Owner) {
++		must(t, m, owner, "assets.save", object{"name": "本机方案", "steps": []Template{{"press", "提交测试"}}})
++	}
++	save(o)
++	save(second)
++	entered, finish := make(chan struct{}), make(chan struct{})
++	w.beforeAct = func(context.Context) error { close(entered); <-finish; return nil }
++	ticket, _ := stage(t, m, o, observe(t, m, o), sample)
++	accept(t, m, o, ticket)
++	waitSignal(t, entered)
++	err := m.Forget(o.Plugin)
++	// The fresh installation can already read its own empty library, while
++	// completion of the old action is blocked in the disposable window.
++	_, loadErr := invoke(m, o, "assets.list", nil)
++	close(finish)
++	m.wg.Wait()
++	if err != nil || loadErr != nil {
++		t.Fatal(err, loadErr)
++	}
++	if _, e := os.Stat(filepath.Join(m.root, digest(o.Plugin))); !os.IsNotExist(e) {
++		t.Fatal("late receipt restored an uninstalled plugin")
++	}
++	restart := New(m.root, nil)
++	defer restart.Close()
++	for _, owner := range []Owner{o, second} {
++		n := must(t, restart, owner, "assets.list", nil).(object)["total"].(int)
++		if (owner.Plugin == o.Plugin && n != 0) || (owner.Plugin == second.Plugin && n != 1) {
++			t.Fatalf("wrong plan count: %s %d", owner.Plugin, n)
++		}
++	}
++	if len(w.calls) != 1 || m.current != nil {
++		t.Fatal("continued after uninstall")
++	}
++}
++func TestDesktopGrantChangeDuringRequest(t *testing.T) {
++	m, o, _ := setup(t)
++	var revoked atomic.Bool
++	o.Revoked = revoked.Load
++	o.Valid = func() bool { revoked.Store(true); return true }
++	if _, e := invoke(m, o, "assets.save", object{"name": "过期方案", "steps": []Template{{"press", "提交测试"}}}); !errors.Is(e, errExpired) {
++		t.Fatal(e)
++	}
++	if len(m.projects) != 0 {
++		t.Fatal("revoked request opened storage")
++	}
++}
+diff --git a/internal/desktoptest/manager.go b/internal/desktoptest/manager.go
+new file mode 100644
+index 0000000..b8c22a7
+--- /dev/null
++++ b/internal/desktoptest/manager.go
+@@ -0,0 +1,419 @@
++package desktoptest
++
++import (
++	"bytes"
++	"context"
++	"crypto/rand"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"io"
++	"runtime"
++	"slices"
++	"strings"
++	"sync"
++	"time"
++	"unicode/utf8"
++)
++
++type object = map[string]any
++
++// Owner is built exclusively from the trusted host frame, never the request.
++type Owner struct {
++	Scope, Frame, Plugin, Hash, Epoch string
++	Generation                        uint64
++	Granted                           bool
++	Valid                             func() bool
++	// Revoked is a lock-free check used after obtaining the manager lock.
++	// Valid takes the workbench lock and may only be called outside it.
++	Revoked func() bool
++	Changed func()
++}
++
++func (o Owner) same(other Owner) bool {
++	return o.Scope == other.Scope && o.Frame == other.Frame && o.Plugin == other.Plugin && o.Hash == other.Hash && o.Epoch == other.Epoch && o.Generation == other.Generation
++}
++func (o Owner) revoked() bool { return o.Revoked != nil && o.Revoked() }
++func (o Owner) valid() bool   { return o.Granted && !o.revoked() && o.Valid != nil && o.Valid() }
++
++type picker struct {
++	owner   Owner
++	ticket  string
++	until   time.Time
++	choices map[string]computerChoice
++}
++type preview struct {
++	id, planID, request, ticket string
++	version                     int
++	modified                    bool
++	until                       time.Time
++	steps                       []Step
++}
++type session struct {
++	owner  Owner
++	id     string
++	app    computerChoice
++	window computerWindow
++	view   ComputerView
++	next   int
++	plan   *preview
++	ctx    context.Context
++	cancel context.CancelCauseFunc
++	timer  *time.Timer
++	busy   bool
++	run    *entry
++}
++
++// Acquire reserves capacity in the shared scheduler, when installed. A service
++// disconnect must cancel the lease. The local controller is always exclusive.
++type Acquire func(ctx context.Context, owner Owner, id string) (lease context.Context, release func(), err error)
++type Manager struct {
++	mu       sync.Mutex
++	root     string
++	projects map[string]*records
++	picking  *picker
++	current  *session
++	granted  func() bool
++	choices  func() ([]computerChoice, error)
++	acquire  Acquire
++	wg       sync.WaitGroup
++	closed   bool
++}
++
++func New(root string, acquire Acquire) *Manager {
++	return &Manager{root: root, projects: map[string]*records{}, granted: authorized, choices: computerChoices, acquire: acquire}
++}
++func (m *Manager) Close() {
++	m.mu.Lock()
++	m.closed = true
++	m.picking = nil
++	m.cancelLocked(m.current, errExpired)
++	m.mu.Unlock()
++	m.wg.Wait()
++}
++func (m *Manager) Detach(frame string) {
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	if m.picking != nil && m.picking.owner.Frame == frame {
++		m.picking = nil
++	}
++	if s := m.current; s != nil && s.owner.Frame == frame {
++		m.cancelLocked(s, errExpired)
++	}
++}
++func (m *Manager) cancelLocked(s *session, cause error) {
++	if s == nil || m.current != s {
++		return
++	}
++	s.cancel(cause)
++	if s.run != nil && s.run.active() {
++		s.run.Status = "stopping"
++	}
++	if !s.busy {
++		m.releaseLocked(s)
++	}
++}
++func (m *Manager) releaseLocked(s *session) {
++	if s.timer != nil {
++		s.timer.Stop()
++	}
++	s.cancel(errExpired)
++	if s.window != nil {
++		s.window.close()
++		s.window = nil
++	}
++	s.plan = nil
++	s.view = ComputerView{}
++	if m.current == s {
++		m.current = nil
++	}
++}
++func (m *Manager) expireLocked(s *session, d time.Duration) {
++	if s.timer != nil {
++		s.timer.Stop()
++	}
++	var timer *time.Timer
++	timer = time.AfterFunc(d, func() {
++		m.mu.Lock()
++		defer m.mu.Unlock()
++		if s.timer == timer && s.run == nil {
++			m.cancelLocked(s, errExpired)
++		}
++	})
++	s.timer = timer
++}
++
++type params struct {
++	Kind, SessionID, PlanID, PreviewID, RequestID, RunID, RowID, ID, Name string
++	Version, Cursor, Size, Revision                                       int
++	Steps                                                                 json.RawMessage
++	Current                                                               bool
++}
++
++func decode(data []byte, dst any) error {
++	if !utf8.Valid(data) || len(data) > 128<<10 {
++		return errInvalid
++	}
++	d := json.NewDecoder(bytes.NewReader(data))
++	d.DisallowUnknownFields()
++	if d.Decode(dst) != nil || d.Decode(new(any)) != io.EOF {
++		return errInvalid
++	}
++	return nil
++}
++
++// Call is a fixed, schema-checked surface. Resolve is not an iframe method.
++func (m *Manager) Call(ctx context.Context, o Owner, method string, data []byte) (any, error) {
++	var p params
++	if o.Scope == "" || o.Frame == "" || ctx.Err() != nil || decode(data, &p) != nil || p.Kind != "desktop" {
++		return nil, errInvalid
++	}
++	if o.revoked() {
++		return nil, errExpired
++	}
++	if method == "testing.desktop.status" {
++		return object{"platform": runtime.GOOS, "version": systemVersion(), "supported": runtime.GOOS == "darwin", "authorized": m.granted(), "granted": o.Granted}, nil
++	}
++	if !o.valid() {
++		return nil, errDenied
++	}
++	if method == "testing.desktop.select" {
++		return m.selectApp(ctx, o)
++	}
++	if method == "testing.desktop.read" {
++		return m.read(ctx, o, p)
++	}
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	if m.closed || o.revoked() {
++		return nil, errExpired
++	}
++	s := m.current
++	if method == "testing.desktop.close" {
++		if s != nil && s.owner.same(o) && s.id == p.SessionID {
++			m.cancelLocked(s, errStopped)
++		}
++		return true, nil
++	}
++	db, err := m.load(o)
++	if err != nil {
++		return nil, err
++	}
++	switch method {
++	case "testing.assets.list":
++		return db.schemes(p.Cursor), nil
++	case "testing.assets.save", "testing.assets.delete":
++		in := Scheme{ID: p.ID, Name: p.Name, Revision: p.Revision}
++		if method == "testing.assets.save" && decode(p.Steps, &in.Steps) != nil {
++			return nil, errInvalid
++		}
++		return m.updatePlan(o.Scope, db, in, method == "testing.assets.delete")
++	case "testing.reports.list":
++		return db.list(p.Cursor, p.Size), nil
++	case "testing.runs.get":
++		if p.Current && p.RunID == "" && p.RequestID == "" {
++			if len(db.Runs) == 0 {
++				return nil, nil
++			}
++			return db.Runs[0].snapshot(), nil
++		}
++		if (p.RunID == "") == (p.RequestID == "") {
++			return nil, errInvalid
++		}
++		r := db.lookup(p.RunID, p.RequestID)
++		if r == nil {
++			return nil, errors.New("未找到本次运行，请核对运行记录")
++		}
++		return r.snapshot(), nil
++	case "testing.runs.stop":
++		r := db.lookup(p.RunID, "")
++		if r == nil {
++			return nil, errInvalid
++		}
++		if s != nil && s.owner.Scope == o.Scope && s.run == r {
++			m.cancelLocked(s, errStopped)
++		}
++		return true, nil
++	case "testing.desktop.retryRecord":
++		r := db.lookup(p.RunID, "")
++		if r == nil || r.active() {
++			return nil, errInvalid
++		}
++		return true, m.saveRun(o.Scope, db, r)
++	case "testing.replay.list":
++		r := db.lookup(p.RunID, "")
++		if r == nil || p.RowID != r.ID || p.Cursor < 0 || p.Cursor > len(r.Rows) || p.Size < 0 {
++			return nil, errInvalid
++		}
++		items := []object{}
++		end := len(r.Rows)
++		if p.Size > 0 && p.Size < end-p.Cursor {
++			end = p.Cursor + p.Size
++		}
++		for _, row := range r.Rows[p.Cursor:end] {
++			items = append(items, object{"seq": row.Seq, "source": "desktop", "title": verbs[row.Action], "duration": row.Duration, "at": row.At, "status": row.Status, "category": row.Category})
++		}
++		page := object{"items": items, "total": len(r.Rows)}
++		if end < len(r.Rows) {
++			page["nextCursor"] = end
++		}
++		return page, nil
++	case "testing.runs.preview":
++		if s == nil || !s.owner.same(o) || s.id != p.SessionID || s.busy || s.ctx.Err() != nil || s.window == nil || s.next != 0 || len(s.view.Controls) == 0 {
++			return nil, errExpired
++		}
++		s.plan = nil
++		var steps []Step
++		if decode(p.Steps, &steps) != nil {
++			return nil, errInvalid
++		}
++		if err := validate(steps); err != nil {
++			return nil, err
++		}
++		if !db.version(p.PlanID, p.Version) {
++			return nil, errConflict
++		}
++		for _, step := range steps {
++			_, problem := controlIndex(s.view, step)
++			if problem != nil && (problem != errMissing || step.Name == "") {
++				return nil, fmt.Errorf("第 %d 行 · %w", step.Line, problem)
++			}
++		}
++		pv := &preview{id: rand.Text(), planID: p.PlanID, version: p.Version, modified: db.modified(p.PlanID, steps), until: time.Now().Add(2 * time.Minute), steps: steps}
++		s.plan = pv
++		m.expireLocked(s, 2*time.Minute)
++		return object{"previewId": pv.id, "expires": pv.until.UnixMilli(), "total": len(steps)}, nil
++	case "testing.runs.start":
++		if !token.MatchString(p.RequestID) || !token.MatchString(p.PreviewID) {
++			return nil, errInvalid
++		}
++		if r := db.lookup("", p.RequestID); r != nil {
++			if r.PreviewHash != digest(p.PreviewID) {
++				return nil, errInvalid
++			}
++			return object{"runId": r.ID}, nil
++		}
++		if s == nil || !s.owner.same(o) || s.busy || s.ctx.Err() != nil || s.plan == nil || s.plan.id != p.PreviewID || time.Now().After(s.plan.until) {
++			return nil, errExpired
++		}
++		pv := s.plan
++		if pv.ticket != "" {
++			return nil, errors.New("本次预览正在确认，请勿重复提交")
++		}
++		if !db.version(pv.planID, pv.version) {
++			return nil, errConflict
++		}
++		if !m.granted() {
++			m.cancelLocked(s, errDenied)
++			return nil, errDenied
++		}
++		pv.ticket = rand.Text()
++		pv.request = p.RequestID
++		rows := []string{}
++		for i, step := range pv.steps {
++			text := fmt.Sprintf("%d. %s", i+1, verbs[step.Action])
++			if step.Name != "" {
++				text += "「" + step.Name + "」"
++			}
++			if step.Action == "fill" {
++				text += fmt.Sprintf(" · %d 字 · 覆盖原内容", utf8.RuneCountInString(step.Value))
++			}
++			rows = append(rows, text)
++		}
++		return object{"ticket": pv.ticket, "review": "run", "app": s.app.name, "window": s.view.Window, "steps": rows, "version": pv.version, "modified": pv.modified}, nil
++	}
++	return nil, errInvalid
++}
++func (m *Manager) selectApp(ctx context.Context, o Owner) (any, error) {
++	if !m.granted() {
++		return nil, errDenied
++	}
++	choices, err := m.choices()
++	if err != nil {
++		return nil, err
++	}
++	if !o.valid() || ctx.Err() != nil {
++		return nil, errExpired
++	}
++	slices.SortStableFunc(choices, func(a, b computerChoice) int { return strings.Compare(a.name, b.name) })
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	if m.closed || o.revoked() || !m.granted() {
++		return nil, errExpired
++	}
++	if s := m.current; s != nil {
++		if s.busy || !s.owner.same(o) {
++			return nil, errBusy
++		}
++		m.releaseLocked(s)
++	}
++	if m.picking != nil && time.Now().Before(m.picking.until) && !m.picking.owner.same(o) {
++		return nil, errBusy
++	}
++	pick := &picker{o, rand.Text(), time.Now().Add(90 * time.Second), map[string]computerChoice{}}
++	items := []object{}
++	for _, c := range choices {
++		if c.name == "" || len(c.name) > 512 || !clean(c.name) {
++			continue
++		}
++		key := rand.Text()
++		pick.choices[key] = c
++		items = append(items, object{"id": key, "name": c.name})
++	}
++	if len(items) == 0 {
++		return nil, errors.New("没有可选的应用，请先打开测试应用")
++	}
++	m.picking = pick
++	time.AfterFunc(time.Until(pick.until), func() {
++		m.mu.Lock()
++		defer m.mu.Unlock()
++		if m.picking == pick {
++			m.picking = nil
++		}
++	})
++	return object{"ticket": pick.ticket, "review": "select", "choices": items}, nil
++}
++
++// Resolve consumes a trusted workbench decision. Both the ticket and the
++// unselected application list stay outside the plugin's message channel.
++func (m *Manager) Resolve(o Owner, ticket, choice string, approved bool) (any, error) {
++	if !o.valid() || ticket == "" {
++		return nil, errExpired
++	}
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	if m.closed || o.revoked() {
++		return nil, errExpired
++	}
++	if p := m.picking; p != nil && p.ticket == ticket && p.owner.same(o) {
++		m.picking = nil
++		if !approved {
++			return nil, nil
++		}
++		c, ok := p.choices[choice]
++		if !ok || time.Now().After(p.until) || m.current != nil || !m.granted() {
++			return nil, errExpired
++		}
++		ctx, cancel := context.WithCancelCause(context.Background())
++		s := &session{owner: o, id: rand.Text(), app: c, ctx: ctx, cancel: cancel}
++		m.current = s
++		m.expireLocked(s, 5*time.Minute)
++		return object{"sessionId": s.id, "app": c.name}, nil
++	}
++	s := m.current
++	if s == nil || s.busy || !s.owner.same(o) || s.plan == nil || s.plan.ticket != ticket || s.ctx.Err() != nil {
++		return nil, errExpired
++	}
++	pv := s.plan
++	s.plan = nil
++	if !approved {
++		m.releaseLocked(s)
++		return nil, errors.New("已取消执行")
++	}
++	db := m.projects[o.Scope]
++	if choice != "" || time.Now().After(pv.until) || !m.granted() || db == nil || !db.version(pv.planID, pv.version) || db.lookup("", pv.request) != nil {
++		m.releaseLocked(s)
++		return nil, errExpired
++	}
++	return m.startLocked(s, pv, db)
++}
+diff --git a/internal/desktoptest/manager_darwin_test.go b/internal/desktoptest/manager_darwin_test.go
+new file mode 100644
+index 0000000..1e6e894
+--- /dev/null
++++ b/internal/desktoptest/manager_darwin_test.go
+@@ -0,0 +1,69 @@
++package desktoptest
++
++import (
++	"os"
++	"strings"
++	"testing"
++
++	"ttjl/work/internal/desktoptest/testdata/fixture"
++)
++
++// Only the disposable Swift app created in this test is eligible for selection.
++func startComputerFixture(t *testing.T) computerChoice {
++	t.Helper()
++	if os.Getenv("WORK_DESKTOP_TEST_FIXTURE") != "1" {
++		t.Skip("opt-in macOS window")
++	}
++	a, err := macAccess()
++	if err != nil {
++		t.Fatal(err)
++	}
++	if !a.trusted() {
++		t.Skip("requires existing accessibility permission")
++	}
++	// Pin this exact subprocess. The command-line test has no AppKit main
++	// loop to refresh NSWorkspace between repeated runs. The separate
++	// workbench integration test covers the application picker.
++	name, pid := fixture.Open(t, "testdata/computer.swift")
++	c, ok := a.choice(pid, name)
++	if !ok {
++		t.Fatal("fixture process is unavailable")
++	}
++	return c
++}
++
++func TestDesktopApplicationFixture(t *testing.T) {
++	app := startComputerFixture(t)
++	m := New(t.TempDir(), nil)
++	defer m.Close()
++	o := testOwner()
++	m.choices = func() ([]computerChoice, error) {
++		return []computerChoice{app}, nil
++	}
++	session := selectFixture(t, m, o)
++	view := must(t, m, o, "desktop.read", object{"sessionId": session}).(ComputerView)
++	if view.Window != "工作台专用测试窗口" || len(view.Controls) == 0 || view.Truncated {
++		t.Fatalf("incomplete fixture, %d controls, truncated=%t", len(view.Controls), view.Truncated)
++	}
++	for _, c := range view.Controls {
++		for _, bad := range []string{"PRIVATE_CONTENT", "NEVER_EXPOSE", "DO_NOT_READ", view.Window} {
++			if strings.Contains(c.Name, bad) {
++				t.Fatal("sensitive control exposed")
++			}
++		}
++	}
++	ticket, _ := stage(t, m, o, session, sample)
++	r := done(t, m, o, accept(t, m, o, ticket))
++	if r.Status != "passed" || r.Total != 5 {
++		t.Fatalf("five actions: %+v", r)
++	}
++	t.Logf("fixture %d controls, five steps passed, %d ms", len(view.Controls), r.Duration)
++	session = observe(t, m, o)
++	pv := must(t, m, o, "runs.preview", object{"sessionId": session, "steps": []Step{{"press", "切换窗口", "", 1}, {"press", "提交测试", "", 2}, {"check", "操作通过", "", 3}}}).(object)
++	req := must(t, m, o, "runs.start", object{"previewId": pv["previewId"], "requestId": "switch_window_2"}).(object)
++	r = done(t, m, o, accept(t, m, o, req["ticket"].(string)))
++	if r.Status != "failed" || r.Rows[0].Status != "passed" || r.Rows[1].Category != "changed" || r.Rows[2].Status != "skipped" {
++		t.Fatalf("followed changed window: %+v", r)
++	}
++	t.Log("window switched, remaining write blocked, final check skipped")
++}
+diff --git a/internal/desktoptest/manager_test.go b/internal/desktoptest/manager_test.go
+new file mode 100644
+index 0000000..1a89945
+--- /dev/null
++++ b/internal/desktoptest/manager_test.go
+@@ -0,0 +1,279 @@
++package desktoptest
++
++import (
++	"context"
++	"encoding/json"
++	"errors"
++	"os"
++	"path/filepath"
++	"slices"
++	"strings"
++	"sync"
++	"sync/atomic"
++	"testing"
++	"time"
++)
++
++var sample = []Step{{"fill", "测试名称", "样例", 1}, {"down", "纵向滚动条", "", 2}, {"right", "横向滚动条", "", 3}, {"press", "提交测试", "", 4}, {"check", "操作通过", "", 5}}
++
++type memoryWindow struct {
++	controls            []ComputerControl
++	truncated, switched bool
++	calls               []string
++	beforeRead          func(context.Context)
++	beforeAct           func(context.Context) error
++	reads, closed       int
++}
++
++func (w *memoryWindow) read(ctx context.Context) (ComputerView, error) {
++	w.reads++
++	if w.beforeRead != nil {
++		w.beforeRead(ctx)
++	}
++	if w.switched {
++		return ComputerView{}, errWindowChanged
++	}
++	return ComputerView{Window: "窗口标题不得落盘", Controls: slices.Clone(w.controls), Truncated: w.truncated}, ctx.Err()
++}
++func (w *memoryWindow) act(ctx context.Context, i int, action, value string) error {
++	if i < 0 || i >= len(w.controls) || w.switched {
++		return errControlChanged
++	}
++	w.calls = append(w.calls, action)
++	if w.beforeAct != nil {
++		if err := w.beforeAct(ctx); err != nil {
++			return err
++		}
++	}
++	if action == "press" && slices.Equal(w.calls, []string{"fill", "down", "right", "press"}) {
++		w.controls = append(w.controls, ComputerControl{"操作通过", "文字", "text"})
++	}
++	return nil
++}
++func (w *memoryWindow) close() { w.closed++ }
++func testOwner() Owner {
++	return Owner{Scope: "scope", Frame: "primaryView1", Plugin: "local.test-desktop", Hash: "first", Epoch: "1", Granted: true, Valid: func() bool { return true }}
++}
++func setup(t *testing.T) (*Manager, Owner, *memoryWindow) {
++	t.Helper()
++	w := &memoryWindow{controls: []ComputerControl{{"测试名称", "输入框", "fill"}, {"纵向滚动条", "纵向滚动条", "vertical"}, {"横向滚动条", "横向滚动条", "horizontal"}, {"提交测试", "按钮", "press"}}}
++	m := New(t.TempDir(), nil)
++	m.granted = func() bool { return true }
++	m.choices = func() ([]computerChoice, error) {
++		return []computerChoice{{"示例应用", func() (computerWindow, error) { return w, nil }}}, nil
++	}
++	t.Cleanup(m.Close)
++	return m, testOwner(), w
++}
++func invoke(m *Manager, o Owner, method string, args object) (any, error) {
++	if args == nil {
++		args = object{}
++	}
++	args["kind"] = "desktop"
++	data, _ := json.Marshal(args)
++	return m.Call(context.Background(), o, "testing."+method, data)
++}
++func must(t *testing.T, m *Manager, o Owner, method string, args object) any {
++	t.Helper()
++	v, e := invoke(m, o, method, args)
++	if e != nil {
++		t.Fatalf("%s: %v", method, e)
++	}
++	return v
++}
++func selectFixture(t *testing.T, m *Manager, o Owner) string {
++	t.Helper()
++	p := must(t, m, o, "desktop.select", nil).(object)
++	selection, e := m.Resolve(o, p["ticket"].(string), p["choices"].([]object)[0]["id"].(string), true)
++	if e != nil {
++		t.Fatal(e)
++	}
++	return selection.(object)["sessionId"].(string)
++}
++func observe(t *testing.T, m *Manager, o Owner) string {
++	t.Helper()
++	id := selectFixture(t, m, o)
++	must(t, m, o, "desktop.read", object{"sessionId": id})
++	return id
++}
++func stage(t *testing.T, m *Manager, o Owner, session string, steps []Step) (string, string) {
++	t.Helper()
++	pv := must(t, m, o, "runs.preview", object{"sessionId": session, "steps": steps}).(object)["previewId"].(string)
++	request := must(t, m, o, "runs.start", object{"previewId": pv, "requestId": "request_0001"}).(object)
++	if data, _ := json.Marshal(request); strings.Contains(string(data), "样例") {
++		t.Fatal("review leaked input")
++	}
++	return request["ticket"].(string), pv
++}
++func accept(t *testing.T, m *Manager, o Owner, ticket string) string {
++	t.Helper()
++	v, e := m.Resolve(o, ticket, "", true)
++	if e != nil {
++		t.Fatal(e)
++	}
++	return v.(object)["runId"].(string)
++}
++func done(t *testing.T, m *Manager, o Owner, id string) Run {
++	t.Helper()
++	m.wg.Wait()
++	r := must(t, m, o, "runs.get", object{"runId": id}).(Run)
++	if r.Unsaved {
++		t.Fatal("record was not saved")
++	}
++	return r
++}
++func TestExecuteAndReplay(t *testing.T) {
++	m, o, w := setup(t)
++	if w.reads != 0 {
++		t.Fatal("auto read")
++	}
++	ticket, pv := stage(t, m, o, observe(t, m, o), sample)
++	id := accept(t, m, o, ticket)
++	r := done(t, m, o, id)
++	if r.Status != "passed" || r.Total != 5 || len(w.calls) != 5 || w.reads != 6 || w.closed != 1 {
++		t.Fatalf("%+v %+v", r, w)
++	}
++	result := must(t, m, o, "runs.start", object{"previewId": pv, "requestId": "request_0001"}).(object)
++	if result["runId"] != id || len(w.calls) != 5 {
++		t.Fatal("replayed")
++	}
++	if _, e := m.Resolve(o, ticket, "", true); e == nil {
++		t.Fatal("ticket reused")
++	}
++	data, e := os.ReadFile(filepath.Join(m.root, digest(o.Plugin), digest(o.Scope)+".json"))
++	if e != nil {
++		t.Fatal(e)
++	}
++	for _, text := range []string{"样例", "测试名称", "提交测试", "示例应用", "窗口标题", "操作通过", "request_0001", pv, ticket} {
++		if strings.Contains(string(data), text) {
++			t.Fatalf("record leaked %s", text)
++		}
++	}
++	next := New(m.root, nil)
++	defer next.Close()
++	next.granted = func() bool { return false }
++	next.choices = func() ([]computerChoice, error) { t.Fatal("enumerated on replay"); return nil, nil }
++	restored := must(t, next, o, "runs.get", object{"requestId": "request_0001"}).(Run)
++	if restored.ID != id || len(restored.Rows) != 5 {
++		t.Fatal("lost history")
++	}
++	if must(t, next, o, "replay.list", object{"runId": id, "rowId": id}).(object)["total"] != 5 {
++		t.Fatal("missing steps")
++	}
++	o.Scope = "other"
++	if _, e := invoke(next, o, "runs.get", object{"runId": id}); e == nil {
++		t.Fatal("scope leaked")
++	}
++}
++func TestRejectInvalid(t *testing.T) {
++	m, o, w := setup(t)
++	session := observe(t, m, o)
++	for _, bad := range [][]Step{nil, make([]Step, 41), {{"fill", "input", strings.Repeat("a", 4097), 1}}, {{"press", "关闭\n点击「提交」", "", 1}}, {{"fill", "name", "", 1}}, {{"script", "x", "", 1}}, {{"press", "x", "something", 1}}, {{"check", "", "", 1}}, {{"press", "提交测试", "", 0}}} {
++		if _, e := invoke(m, o, "runs.preview", object{"sessionId": session, "steps": bad}); e == nil {
++			t.Fatal("accepted invalid step")
++		}
++	}
++	if _, e := invoke(m, o, "runs.preview", object{"sessionId": session, "steps": sample, "approved": true}); e == nil {
++		t.Fatal("accepted untrusted approval")
++	}
++	if _, e := invoke(m, o, "desktop.read", object{"sessionId": session, "cursor": 1}); e == nil {
++		t.Fatal("out of range page")
++	}
++	for _, op := range []string{"desktop.act", "desktop.resolve", "internal.acquire"} {
++		if _, e := invoke(m, o, op, nil); e == nil {
++			t.Fatal(op)
++		}
++	}
++	if len(w.calls) != 0 {
++		t.Fatal("wrote")
++	}
++}
++func TestSelectionRequiresGrant(t *testing.T) {
++	m, o, _ := setup(t)
++	m.choices = func() ([]computerChoice, error) { t.Fatal("enumerated without user approval"); return nil, nil }
++	o.Granted = false
++	must(t, m, o, "desktop.status", nil)
++	if _, e := invoke(m, o, "desktop.select", nil); !errors.Is(e, errDenied) {
++		t.Fatal(e)
++	}
++	o.Granted = true
++	m.granted = func() bool { return false }
++	if _, e := invoke(m, o, "desktop.select", nil); !errors.Is(e, errDenied) {
++		t.Fatal(e)
++	}
++}
++func TestRejectAmbiguity(t *testing.T) {
++	for _, name := range []string{"duplicate", "truncated", "scroll"} {
++		t.Run(name, func(t *testing.T) {
++			m, o, w := setup(t)
++			step := sample[3]
++			switch name {
++			case "duplicate":
++				w.controls = append(w.controls, w.controls[3])
++			case "truncated":
++				w.truncated = true
++			case "scroll":
++				step = Step{"down", "", "", 1}
++				w.controls = append(w.controls, ComputerControl{"其他", "滚动条", "vertical"})
++			}
++			id := observe(t, m, o)
++			if _, e := invoke(m, o, "runs.preview", object{"sessionId": id, "steps": []Step{step}}); e == nil {
++				t.Fatal("accepted ambiguous write")
++			}
++			if len(w.calls) != 0 {
++				t.Fatal("wrote")
++			}
++		})
++	}
++}
++func TestApprovalAndExpiry(t *testing.T) {
++	for _, kind := range []string{"cancel", "expired", "frame", "scope", "hash", "epoch", "hidden", "denied", "reread"} {
++		t.Run(kind, func(t *testing.T) {
++			m, o, w := setup(t)
++			session := observe(t, m, o)
++			ticket, _ := stage(t, m, o, session, sample)
++			switch kind {
++			case "expired":
++				m.current.plan.until = time.Now().Add(-time.Minute)
++			case "frame":
++				o.Frame = "other"
++			case "scope":
++				o.Scope = "other"
++			case "hash":
++				o.Hash = "changed"
++			case "epoch":
++				o.Epoch = "3"
++			case "hidden":
++				m.Detach(o.Frame)
++			case "denied":
++				m.granted = func() bool { return false }
++			case "reread":
++				must(t, m, o, "desktop.read", object{"sessionId": session})
++			}
++			if _, e := m.Resolve(o, ticket, "", kind != "cancel"); e == nil {
++				t.Fatal("accepted")
++			}
++			if len(w.calls) > 0 {
++				t.Fatal("wrote")
++			}
++		})
++	}
++}
++func TestConcurrentDecision(t *testing.T) {
++	m, o, w := setup(t)
++	ticket, _ := stage(t, m, o, observe(t, m, o), sample[:1])
++	var accepted atomic.Int32
++	var wg sync.WaitGroup
++	for range 8 {
++		wg.Go(func() {
++			if _, e := m.Resolve(o, ticket, "", true); e == nil {
++				accepted.Add(1)
++			}
++		})
++	}
++	wg.Wait()
++	m.wg.Wait()
++	if accepted.Load() != 1 || len(w.calls) != 1 {
++		t.Fatal(accepted.Load(), w.calls)
++	}
++}
+diff --git a/internal/desktoptest/records.go b/internal/desktoptest/records.go
+new file mode 100644
+index 0000000..3130e9e
+--- /dev/null
++++ b/internal/desktoptest/records.go
+@@ -0,0 +1,281 @@
++package desktoptest
++
++import (
++	"crypto/rand"
++	"crypto/sha256"
++	"encoding/hex"
++	"encoding/json"
++	"errors"
++	"os"
++	"path/filepath"
++	"slices"
++	"strings"
++	"time"
++	"unicode/utf8"
++)
++
++// Records are keyed by the installation source and verified project identity.
++// The native application name, title, selector text and inputs belong only to
++// the transient session. No free-form error text is written to the timeline.
++type Scheme struct {
++	ID       string     `json:"id"`
++	Name     string     `json:"name"`
++	Revision int        `json:"revision"`
++	Updated  int64      `json:"updated"`
++	Steps    []Template `json:"steps"`
++}
++type Row struct {
++	RowID    string `json:"rowId"`
++	Seq      int    `json:"seq"`
++	Line     int    `json:"line"`
++	Action   string `json:"action"`
++	Status   string `json:"status"`
++	At       int64  `json:"at"`
++	Duration int64  `json:"duration"`
++	Category string `json:"category,omitempty"`
++}
++type Run struct {
++	ID       string `json:"runId"`
++	Status   string `json:"status"`
++	Started  int64  `json:"started"`
++	Duration int64  `json:"duration"`
++	Total    int    `json:"total"`
++	Current  int    `json:"current"`
++	Revision int    `json:"revision,omitempty"`
++	Modified bool   `json:"modified,omitempty"`
++	Rows     []Row  `json:"rows"`
++	Unsaved  bool   `json:"unsaved,omitempty"`
++}
++type entry struct {
++	Run
++	RequestHash string `json:"requestHash"`
++	PreviewHash string `json:"previewHash"`
++}
++type records struct {
++	plugin string
++	Plans  []Scheme `json:"plans"`
++	Runs   []*entry `json:"runs"`
++}
++
++var errStorage = errors.New("无法读写本机测试记录，请检查存储空间后重试")
++var errConflict = errors.New("方案已在其他窗口更改，请刷新方案库或另存为新方案")
++
++func digest(text string) string {
++	sum := sha256.Sum256([]byte(text))
++	return hex.EncodeToString(sum[:])
++}
++func (r *entry) active() bool {
++	return r.Status == "queued" || r.Status == "running" || r.Status == "stopping"
++}
++func (r *entry) snapshot() Run { v := r.Run; v.Rows = slices.Clone(r.Rows); return v }
++func (r *entry) skip(reason string) {
++	for i := range r.Rows {
++		row := &r.Rows[i]
++		switch row.Status {
++		case "pending":
++			row.Status = "skipped"
++			row.Category = reason
++		case "running":
++			row.Status = "unknown"
++			row.Category = "unconfirmed"
++			r.Status = "unknown"
++		}
++	}
++}
++func (db *records) lookup(id, request string) *entry {
++	hash := digest(request)
++	for _, r := range db.Runs {
++		if request != "" && r.RequestHash == hash || id != "" && r.ID == id {
++			return r
++		}
++	}
++	return nil
++}
++func (db *records) version(id string, version int) bool {
++	if id == "" {
++		return version == 0
++	}
++	return slices.ContainsFunc(db.Plans, func(p Scheme) bool { return p.ID == id && p.Revision == version })
++}
++
++// Compare only the saved template. Filling in a blank is expected and
++// never changes the saved revision or sends a value to the review dialog.
++func (db *records) modified(id string, steps []Step) bool {
++	if id == "" {
++		return false
++	}
++	for _, plan := range db.Plans {
++		if plan.ID == id {
++			return !slices.EqualFunc(plan.Steps, steps, func(a Template, b Step) bool { return a.Action == b.Action && a.Name == b.Name })
++		}
++	}
++	return true
++}
++
++// Forget is called after the workbench has committed an uninstall. The only
++// directory touched is this plugin's hashed namespace. A late run receipt
++// retains its old database pointer and cannot write into a new installation.
++func (m *Manager) Forget(plugin string) error {
++	if plugin == "" || m.root == "" {
++		return errStorage
++	}
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	if m.picking != nil && m.picking.owner.Plugin == plugin {
++		m.picking = nil
++	}
++	if s := m.current; s != nil && s.owner.Plugin == plugin {
++		m.cancelLocked(s, errExpired)
++	}
++	for scope, db := range m.projects {
++		if db.plugin == plugin {
++			delete(m.projects, scope)
++		}
++	}
++	if os.RemoveAll(filepath.Join(m.root, digest(plugin))) != nil {
++		return errStorage
++	}
++	return nil
++}
++
++func (m *Manager) load(owner Owner) (*records, error) {
++	scope := owner.Scope
++	if db := m.projects[scope]; db != nil {
++		if db.plugin != owner.Plugin {
++			return nil, errDenied
++		}
++		return db, nil
++	}
++	db := &records{plugin: owner.Plugin, Plans: []Scheme{}, Runs: []*entry{}}
++	path := filepath.Join(m.root, digest(owner.Plugin), digest(scope)+".json")
++	data, err := os.ReadFile(path)
++	if err == nil {
++		if len(data) > 16<<20 || json.Unmarshal(data, db) != nil {
++			return nil, errStorage
++		}
++		for _, r := range db.Runs {
++			if r == nil || len(r.Rows) > 40 || !token.MatchString(r.ID) {
++				return nil, errStorage
++			}
++			if r.active() {
++				r.Status = "stopped"
++				r.skip("interrupted")
++			}
++		}
++	} else if !os.IsNotExist(err) {
++		return nil, errStorage
++	}
++	m.projects[scope] = db
++	return db, nil
++}
++func (m *Manager) persist(scope string, db *records) error {
++	dir := filepath.Join(m.root, digest(db.plugin))
++	if m.root == "" || m.projects[scope] != db || os.MkdirAll(dir, 0700) != nil {
++		return errStorage
++	}
++	data, err := json.Marshal(db)
++	if err != nil || len(data) > 16<<20 {
++		return errStorage
++	}
++	f, err := os.CreateTemp(dir, ".desktop-*")
++	if err != nil {
++		return errStorage
++	}
++	defer os.Remove(f.Name())
++	_, err = f.Write(data)
++	if err == nil {
++		err = f.Sync()
++	}
++	closed := f.Close()
++	if err != nil || closed != nil || os.Rename(f.Name(), filepath.Join(dir, digest(scope)+".json")) != nil {
++		return errStorage
++	}
++	return nil
++}
++func (m *Manager) updatePlan(scope string, db *records, in Scheme, remove bool) (any, error) {
++	if !db.version(in.ID, in.Revision) {
++		return nil, errConflict
++	}
++	next := make([]Scheme, 0, len(db.Plans)+1)
++	if !remove {
++		if in.Name == "" || strings.TrimSpace(in.Name) != in.Name || !clean(in.Name) || utf8.RuneCountInString(in.Name) > 80 || len(in.Steps) < 1 || len(in.Steps) > 40 {
++			return nil, errInvalid
++		}
++		for _, s := range in.Steps {
++			if !validStep(s.Action, s.Name) {
++				return nil, errInvalid
++			}
++		}
++		for _, p := range db.Plans {
++			if p.ID != in.ID && p.Name == in.Name {
++				return nil, errors.New("已存在同名方案，请更换名称")
++			}
++		}
++		if in.ID == "" {
++			in.ID = rand.Text()
++		}
++		in.Revision++
++		in.Updated = time.Now().UnixMilli()
++		next = append(next, in)
++	} else if in.ID == "" {
++		return nil, errInvalid
++	}
++	for _, p := range db.Plans {
++		if p.ID != in.ID {
++			next = append(next, p)
++		}
++	}
++	before := db.Plans
++	db.Plans = next
++	if err := m.persist(scope, db); err != nil {
++		db.Plans = before
++		return nil, err
++	}
++	if remove {
++		return true, nil
++	}
++	return in, nil
++}
++func (m *Manager) saveRun(scope string, db *records, r *entry) error {
++	r.Unsaved = false
++	err := m.persist(scope, db)
++	if err != nil {
++		r.Unsaved = true
++	}
++	return err
++}
++func (db *records) list(cursor, size int) any {
++	if size < 1 || size > 50 {
++		size = 30
++	}
++	start := min(max(0, cursor), len(db.Runs))
++	items := []Run{}
++	for _, r := range db.Runs[start:min(start+size, len(db.Runs))] {
++		item := r.Run
++		item.Rows = nil
++		items = append(items, item)
++	}
++	return object{"items": items, "total": len(db.Runs)}
++}
++
++// Remain below the normal host envelope, including escaped selector names.
++// The next cursor is always a forward offset, never an application handle.
++func (db *records) schemes(cursor int) object {
++	start := min(max(0, cursor), len(db.Plans))
++	items := []Scheme{}
++	size := 0
++	for _, scheme := range db.Plans[start:] {
++		encoded, _ := json.Marshal(scheme)
++		if len(items) > 0 && (size+len(encoded) > 120<<10 || len(items) == 50) {
++			break
++		}
++		size += len(encoded) + 1
++		scheme.Steps = slices.Clone(scheme.Steps)
++		items = append(items, scheme)
++	}
++	result := object{"items": items, "total": len(db.Plans)}
++	if next := start + len(items); next < len(db.Plans) {
++		result["next"] = next
++	}
++	return result
++}
+diff --git a/internal/desktoptest/testdata/computer.swift b/internal/desktoptest/testdata/computer.swift
+new file mode 100644
+index 0000000..b46cb32
+--- /dev/null
++++ b/internal/desktoptest/testdata/computer.swift
+@@ -0,0 +1,56 @@
++// An opt-in, disposable window for testing the desktop Accessibility driver.
++import AppKit
++
++class Fixture: NSObject {
++    let field = NSTextField(frame: NSRect(x: 24, y: 312, width: 300, height: 28))
++    let password = NSSecureTextField(frame: NSRect(x: 24, y: 274, width: 300, height: 28))
++    let result = NSTextField(labelWithString: "等待提交")
++    let scroll = NSScrollView(frame: NSRect(x: 24, y: 24, width: 300, height: 170))
++    let window = NSWindow(contentRect: NSRect(x: 28, y: 60, width: 380, height: 390), styleMask: [.titled], backing: .buffered, defer: false)
++    let other = NSWindow(contentRect: NSRect(x: 40, y: 70, width: 340, height: 230), styleMask: [.titled], backing: .buffered, defer: false)
++    override init() {
++        super.init()
++        field.placeholderString = "测试名称"
++        field.stringValue = "PRIVATE_CONTENT"
++        password.placeholderString = "NEVER_EXPOSE"
++        password.stringValue = "DO_NOT_READ"
++        let button = NSButton(title: "提交测试", target: self, action: #selector(submit))
++        button.frame = NSRect(x: 20, y: 226, width: 118, height: 32)
++        let change = NSButton(title: "切换窗口", target: self, action: #selector(switchWindow))
++        change.frame = NSRect(x: 142, y: 226, width: 118, height: 32)
++        result.frame = NSRect(x: 24, y: 198, width: 330, height: 24)
++        scroll.scrollerStyle = .legacy
++        scroll.hasVerticalScroller = true
++        scroll.hasHorizontalScroller = true
++        scroll.documentView = NSView(frame: NSRect(x: 0, y: 0, width: 1200, height: 1200))
++        window.title = "工作台专用测试窗口"
++        for control in [field, password, button, change, result, scroll] as [NSView] {
++            window.contentView!.addSubview(control)
++        }
++        window.setAccessibilityElement(true)
++        window.setAccessibilityRole(.window)
++        window.setAccessibilityTitle(window.title)
++        window.makeKeyAndOrderFront(nil)
++        scroll.contentView.scroll(to: NSPoint(x: 0, y: 900))
++        scroll.reflectScrolledClipView(scroll.contentView)
++    }
++    @objc func submit() {
++        result.stringValue = field.stringValue == "样例" && scroll.contentView.bounds.origin.y < 895 && scroll.contentView.bounds.origin.x > 0 ? "操作通过" : "操作缺失"
++    }
++    @objc func switchWindow() {
++        other.title = "新窗口"
++        other.setAccessibilityElement(true)
++        other.setAccessibilityRole(.window)
++        other.makeKeyAndOrderFront(nil)
++        window.orderOut(nil)
++    }
++}
++let app = NSApplication.shared
++app.setActivationPolicy(.regular)
++var fixture: Fixture?
++DispatchQueue.main.asyncAfter(deadline: .now()+0.1) {
++    fixture = Fixture()
++    DispatchQueue.main.async { FileHandle.standardOutput.write(Data("ready\n".utf8)) }
++}
++DispatchQueue.main.asyncAfter(deadline: .now() + 45) { app.terminate(nil) }
++app.run()
+diff --git a/internal/desktoptest/testdata/fixture/open_darwin.go b/internal/desktoptest/testdata/fixture/open_darwin.go
+new file mode 100644
+index 0000000..6e3736f
+--- /dev/null
++++ b/internal/desktoptest/testdata/fixture/open_darwin.go
+@@ -0,0 +1,53 @@
++// Package fixture creates a disposable, randomly named window for opt-in tests.
++package fixture
++
++import (
++	"bufio"
++	"crypto/rand"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"testing"
++	"time"
++)
++
++func Open(t *testing.T, source string) (string, int32) {
++	t.Helper()
++	if os.Getenv("WORK_DESKTOP_TEST_FIXTURE") != "1" {
++		t.Skip("requires opt-in dedicated macOS fixture")
++	}
++	appName := "WorkDesktopFixture" + rand.Text()
++	bin := filepath.Join(t.TempDir(), appName+".app", "Contents", "MacOS", appName)
++	if err := os.MkdirAll(filepath.Dir(bin), 0700); err != nil {
++		t.Fatal(err)
++	}
++	if out, err := exec.CommandContext(t.Context(), "xcrun", "swiftc", source, "-o", bin).CombinedOutput(); err != nil {
++		t.Fatalf("build %s: %v", out, err)
++	}
++	info := "<plist version=\"1.0\"><dict><key>CFBundleName</key><string>" + appName + "</string><key>CFBundleExecutable</key><string>" + appName + "</string><key>CFBundleIdentifier</key><string>test.workbench." + appName + "</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>"
++	if err := os.WriteFile(filepath.Join(filepath.Dir(bin), "..", "Info.plist"), []byte(info), 0600); err != nil {
++		t.Fatal(err)
++	}
++	cmd := exec.CommandContext(t.Context(), bin)
++	cmd.Stderr = os.Stderr
++	pipe, err := cmd.StdoutPipe()
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := cmd.Start(); err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
++	ready := make(chan bool, 1)
++	go func() { line, err := bufio.NewReader(pipe).ReadString('\n'); ready <- err == nil && line == "ready\n" }()
++	select {
++	case ok := <-ready:
++		if !ok {
++			t.Fatal("fixture exited before opening the window")
++		}
++	case <-time.After(6 * time.Second):
++		t.Fatal("fixture window did not open")
++	}
++
++	return appName, int32(cmd.Process.Pid)
++}
+diff --git a/internal/desktoptest/types.go b/internal/desktoptest/types.go
+new file mode 100644
+index 0000000..a6c1e5e
+--- /dev/null
++++ b/internal/desktoptest/types.go
+@@ -0,0 +1,127 @@
++// Package desktoptest implements Work's supervised, single-window desktop tests.
++// The browser and CLI never receive an AX reference or an individual write API.
++package desktoptest
++
++import (
++	"context"
++	"errors"
++	"fmt"
++	"regexp"
++	"strings"
++	"unicode"
++	"unicode/utf8"
++)
++
++type ComputerControl struct {
++	Name string `json:"name"`
++	Role string `json:"role"`
++	Kind string `json:"kind"`
++}
++type ComputerView struct {
++	Window    string            `json:"window"`
++	Controls  []ComputerControl `json:"controls"`
++	Truncated bool              `json:"truncated"`
++	Next      int               `json:"next,omitempty"`
++}
++type computerChoice struct {
++	name string
++	open func() (computerWindow, error)
++}
++type computerWindow interface {
++	read(context.Context) (ComputerView, error)
++	act(context.Context, int, string, string) error
++	close()
++}
++
++var (
++	errWindowChanged  = errors.New("应用或窗口已变化，请重新选择")
++	errControlChanged = errors.New("控件已变化，请重新读取并核对")
++	errUnconfirmed    = errors.New("应用未确认操作，请手动核对")
++	errBoundary       = errors.New("滚动条已到边界")
++	errAmbiguous      = errors.New("存在多个匹配的控件，请缩小范围")
++	errTruncated      = errors.New("窗口读取不完整，无法确认写入目标唯一")
++	errMissing        = errors.New("找不到匹配的控件")
++	errInvalid        = errors.New("本机测试参数无效")
++	errExpired        = errors.New("窗口授权或预览已失效，请重新选择并核对")
++	errBusy           = errors.New("已有本机测试正在占用窗口，请先停止或解除绑定")
++	errDenied         = errors.New("本机测试未授权，请检查项目权限和辅助功能")
++	errStopped        = errors.New("已停止")
++	errOffline        = errors.New("测试调度服务已断开")
++	token             = regexp.MustCompile(`^[a-zA-Z0-9_-]{12,128}$`)
++	verbs             = map[string]string{"fill": "填写", "press": "点击", "check": "检查", "left": "向左滚动", "right": "向右滚动", "up": "向上滚动", "down": "向下滚动"}
++)
++
++// Input and storable fields are deliberately different types.
++type Template struct {
++	Action string `json:"action"`
++	Name   string `json:"name"`
++}
++type Step struct {
++	Action string `json:"action"`
++	Name   string `json:"name"`
++	Value  string `json:"value"`
++	Line   int    `json:"line"`
++}
++
++func clean(s string) bool {
++	return utf8.ValidString(s) && !strings.ContainsFunc(s, func(r rune) bool {
++		return r == '「' || r == '」' || r == '\u2028' || r == '\u2029' || r == utf8.RuneError || unicode.IsControl(r) || unicode.Is(unicode.Cf, r)
++	})
++}
++func validStep(action, name string) bool {
++	if verbs[action] == "" || strings.TrimSpace(name) != name || len(name) > 512 || !clean(name) {
++		return false
++	}
++	return name != "" || action == "left" || action == "right" || action == "up" || action == "down"
++}
++func validate(steps []Step) error {
++	if len(steps) == 0 || len(steps) > 40 {
++		return errors.New("每次允许 1 至 40 步")
++	}
++	prev := 0
++	for _, s := range steps {
++		if s.Line <= prev || s.Line > 1<<20 || !validStep(s.Action, s.Name) || len(s.Value) > 4096 || !clean(s.Value) || (s.Action == "fill") != (s.Value != "") {
++			return fmt.Errorf("第 %d 行的操作或内容无效，填写上限为 4096 字节", s.Line)
++		}
++		prev = s.Line
++	}
++	return nil
++}
++func matches(c ComputerControl, s Step) bool {
++	if s.Name != "" && s.Name != c.Name {
++		return false
++	}
++	switch s.Action {
++	case "check":
++		return true
++	case "press", "fill":
++		return s.Action == c.Kind
++	case "up", "down":
++		return c.Kind == "vertical"
++	case "left", "right":
++		return c.Kind == "horizontal"
++	}
++	return false
++}
++func controlIndex(view ComputerView, step Step) (int, error) {
++	if step.Action != "check" && view.Truncated {
++		return -1, errTruncated
++	}
++	index := -1
++	for i, c := range view.Controls {
++		if !matches(c, step) {
++			continue
++		}
++		if step.Action == "check" {
++			return i, nil
++		}
++		if index != -1 {
++			return -1, errAmbiguous
++		}
++		index = i
++	}
++	if index < 0 {
++		return -1, errMissing
++	}
++	return index, nil
++}
+diff --git a/internal/plugins/manifest.go b/internal/plugins/manifest.go
+index c8a938b..dcbada7 100644
+--- a/internal/plugins/manifest.go
++++ b/internal/plugins/manifest.go
+@@ -13,7 +13,7 @@ import (
+ 	"golang.org/x/mod/semver"
+ )
+ 
+-const supportedWorkVersion = "v1.6.0" // Plugin interface, independent of the desktop app version.
++const supportedWorkVersion = "v1.7.0" // Plugin interface, independent of the desktop app version.
+ 
+ var ErrUnsupportedManifest = errors.New("仅支持 work-plugin.json v2，请使用 Work 插件公共包重新构建插件")
+ 
+@@ -270,6 +270,13 @@ func Parse(t *Tree, owner string) (Manifest, error) {
+ 	}
+ 	for _, capability := range m.Capabilities {
+ 		switch capability {
++		case "testing:desktop":
++			if semver.Compare("v"+strings.TrimPrefix(m.Engine, ">="), "v1.7.0") < 0 {
++				return m, errors.New("本机应用测试需要 Work 插件接口 >=1.7.0")
++			}
++			if m.Execution != "sandboxed-ui" {
++				return m, errors.New("本机应用测试仅可由沙箱面板使用")
++			}
+ 		case "worklog:manage":
+ 			if m.Execution != "sandboxed-ui" {
+ 				return m, errors.New("工作日志仅可由沙箱面板使用")
+diff --git a/packages/plugin-sdk/build.mjs b/packages/plugin-sdk/build.mjs
+index 8c07852..119ef1d 100644
+--- a/packages/plugin-sdk/build.mjs
++++ b/packages/plugin-sdk/build.mjs
+@@ -133,7 +133,7 @@ async function build() {
+     }
+   }
+   let files = readSource(join(root, 'src'));
+-  const { id, name, contributes, main, leftSidebar = [], execution, capabilities = [] } = manifest(files);
++  const { id, name, contributes, main, leftSidebar = [], execution, capabilities = [], engines } = manifest(files);
+   if (
+     typeof id !== 'string' ||
+     id.length > 64 ||
+@@ -146,6 +146,11 @@ async function build() {
+   if (typeof name !== 'string' || !name.trim() || Buffer.byteLength(name) > 1024 || /[\p{Cc}\p{Cf}]/u.test(name)) {
+     throw new Error('请输入有效的插件名称');
+   }
++  if (capabilities.includes('testing:desktop')) {
++    const [major, minor] = engines.work.slice(2).split('.').map(Number);
++    if (major < 1 || (major === 1 && minor < 7) || execution !== 'sandboxed-ui' || main)
++      throw new Error('本机应用测试仅支持 Work 插件接口 >=1.7.0 的沙箱面板');
++  }
+   function validateView(label, entry, frame = 'iframe') {
+     if (frame === 'react') {
+       if (!['trusted-ui', 'trusted-worker'].includes(execution))
+diff --git a/packages/plugin-sdk/package.json b/packages/plugin-sdk/package.json
+index 47d541d..b692bb9 100644
+--- a/packages/plugin-sdk/package.json
++++ b/packages/plugin-sdk/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "work-plugin",
+-  "version": "1.6.0",
++  "version": "1.7.0",
+   "description": "Work 插件开发公共包，含独立开关的侧栏面板、菜单页面与任务示例、shadcn/ui 组件、开发 Skill 和 TypeScript 接口",
+   "type": "module",
+   "exports": "./src/sdk.ts",
+diff --git a/packages/plugin-sdk/src/sdk.ts b/packages/plugin-sdk/src/sdk.ts
+index 1903db0..a71fdc3 100644
+--- a/packages/plugin-sdk/src/sdk.ts
++++ b/packages/plugin-sdk/src/sdk.ts
+@@ -67,6 +67,46 @@ export function getWorklogAPI(panel = getPanelAPI()) {
+   };
+ }
+ 
++/** Work 1.7 · testing:desktop 仅限 sandboxed-ui 的 iframe。侧栏只能查询和停止。 */
++export type DesktopAction = 'press' | 'fill' | 'check' | 'up' | 'down' | 'left' | 'right';
++export type DesktopTemplate = { action: DesktopAction; name: string };
++export type DesktopStep = DesktopTemplate & { line: number; value: string };
++export type DesktopScheme = { id: string; name: string; revision: number; updated: number; steps: DesktopTemplate[] };
++export type DesktopRunStatus = 'queued' | 'running' | 'stopping' | 'passed' | 'failed' | 'stopped' | 'unknown';
++export type DesktopTimelineRow = {
++  rowId: string; seq: number; line: number; action: DesktopAction; at: number; duration: number;
++  status: DesktopRunStatus | 'pending' | 'skipped'; category?: string;
++};
++export type DesktopRun = {
++  runId: string; status: DesktopRunStatus; started: number; duration: number; total: number;
++  current: number; revision?: number; modified?: boolean; rows: DesktopTimelineRow[]; unsaved?: boolean;
++};
++export type DesktopControl = { name: string; role: string; kind: 'press' | 'fill' | 'text' | 'vertical' | 'horizontal' };
++/** 只返回所选应用和本次授权。未选应用、原生引用和确认凭据不进入插件。 */
++export type DesktopMethods = {
++  'testing.desktop.status': [{}, { platform: string; version: string; supported: boolean; granted: boolean; authorized: boolean }];
++  'testing.desktop.select': [{}, { sessionId: string; app: string } | null];
++  'testing.desktop.read': [{ sessionId: string; cursor?: number }, { window: string; controls: DesktopControl[]; truncated: boolean; next?: number }];
++  'testing.desktop.close': [{ sessionId: string }, boolean];
++  'testing.desktop.retryRecord': [{ runId: string }, boolean];
++  'testing.assets.list': [{ cursor?: number }, { items: DesktopScheme[]; total: number; next?: number }];
++  'testing.assets.save': [Omit<DesktopScheme, 'updated'>, DesktopScheme];
++  'testing.assets.delete': [{ id: string; revision: number }, boolean];
++  'testing.runs.preview': [
++    { sessionId: string; planId?: string; version?: number; steps: DesktopStep[] },
++    { previewId: string; expires: number; total: number },
++  ];
++  'testing.runs.start': [{ previewId: string; requestId: string }, { runId: string }];
++  'testing.runs.get': [{ runId: string } | { requestId: string } | { current: true }, DesktopRun | null];
++  'testing.runs.stop': [{ runId: string }, boolean];
++  'testing.reports.list': [{ cursor?: number; size?: number }, { items: (Omit<DesktopRun, 'rows'> & { rows: null })[]; total: number }];
++  'testing.replay.list': [{ runId: string; rowId: string; cursor?: number; size?: number }, {
++    items: { seq: number; source: 'desktop'; title: string; status: string; category: string; at: number; duration: number }[];
++    total: number; nextCursor?: number;
++  }];
++  'testing.drafts.importSelection': [{}, { text: string }];
++};
++
+ type DataChanges = { onDidChange(listener: Listener<{ key: string }>): Disposable };
+ export interface PluginAPI {
+   readonly api: { readonly major: 1; readonly minor: number };
+@@ -93,6 +133,8 @@ export interface PanelAPI extends PluginAPI {
+   /** 右侧面板、左侧菜单整页或自定义编辑器。 */
+   readonly surface: PanelSurface;
+   readonly host: PluginAPI['host'] & {
++    /** 先通过 host.has 检查能力。start 超时后仅按原 requestId 查询，禁止自动重发。 */
++    call<M extends keyof DesktopMethods>(method: M, params: { kind: 'desktop' } & DesktopMethods[M][0]): Promise<DesktopMethods[M][1]>;
+     /** 仅限可见右侧面板的用户操作，打开同一面板已声明的左侧菜单整页。 */
+     call(method: 'work.openPage'): Promise<{ opened: true }>;
+     /** Opens the native task review. Launching and scheduling still require explicit approval. */
+@@ -108,6 +150,8 @@ export interface PanelAPI extends PluginAPI {
+   on(event: 'host.methodsChanged', listener: () => void): Disposable;
+   /** 缓存的菜单页切换时触发。隐藏时暂停轮询，恢复时按需同步数据。 */
+   on(event: 'visibility.changed', listener: Listener<{ visible: boolean }>): Disposable;
++  /** 无窗口正文，收到通知后仍须按项目和批次重新查询。 */
++  on(event: 'testing.runs.changed', listener: () => void): Disposable;
+   on(event: 'theme', listener: Listener<{ colorScheme: 'light' | 'dark' }>): Disposable;
+   on(event: string, listener: Listener<unknown>): Disposable;
+   readonly plugin: {
+diff --git a/packages/plugin-sdk/ui-build.json b/packages/plugin-sdk/ui-build.json
+index 975d1cb..38618d8 100644
+--- a/packages/plugin-sdk/ui-build.json
++++ b/packages/plugin-sdk/ui-build.json
+@@ -1 +1 @@
+-{"fingerprint":"c20f2e6a071549bf67cd670df59a88c069d11049693e7e8edfe46eba072b8d6e"}
++{"fingerprint":"c466838fedc187d718c97202947406408d9a55fe2de3b62ede377db4b68af346"}
+diff --git a/src/chat/components/transcript.tsx b/src/chat/components/transcript.tsx
+index a293f1d..57fe581 100644
+--- a/src/chat/components/transcript.tsx
++++ b/src/chat/components/transcript.tsx
+@@ -1,5 +1,6 @@
+ import { focusChatComposer } from '@/chat/lib/message-reveal';
+-import { requestPlugin, usePlugins } from '../plugins/client';
++import { getPlugins, requestPlugin, usePlugins } from '../plugins/client';
++import { desktopDraft, desktopDraftTargets } from '../plugins/desktop-draft';
+ import { chatCommands } from '../plugins/model';
+ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+ import { createPortal } from 'react-dom';
+@@ -346,6 +347,21 @@ export function Transcript() {
+       pluginSnapshot?.project === state.workspace.path &&
+       (!message?.sourceWorkspacePath || message.sourceWorkspacePath === state.workspace.path)
+     ) {
++      if (quotable && selection?.rangeCount === 1 && message?.role === 'assistant' &&
++          quoteSource?.closest('[data-native-chat-message-id]') === messageRow && new TextEncoder().encode(quotable).length <= 120 * 1024) {
++        for (const target of desktopDraftTargets(pluginSnapshot)) {
++          items.push({
++            id: 'desktop-draft:' + target.scope.key + ':' + target.panel,
++            label: '作为测试草稿',
++            description: target.name + ' · ' + target.scope.key,
++            icon: <Puzzle className="size-3.5" />,
++            onSelect: () => {
++              const page = desktopDraft.stage(getPlugins(), target, quotable);
++              if (page) requestPlugin({ kind: 'page', ...page });
++            },
++          });
++        }
++      }
+       for (const { manifest, task } of chatCommands(pluginSnapshot)) {
+         if (!task.messageAction) continue;
+         items.push({
+diff --git a/src/chat/icons/test-desktop.svg b/src/chat/icons/test-desktop.svg
+new file mode 100644
+index 0000000..2e5cce0
+--- /dev/null
++++ b/src/chat/icons/test-desktop.svg
+@@ -0,0 +1,16 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" fill="none">
++  <defs>
++    <linearGradient id="screen" x1="5" y1="3" x2="25" y2="24" gradientUnits="userSpaceOnUse">
++      <stop stop-color="#4998FF"/>
++      <stop offset="1" stop-color="#394DE0"/>
++    </linearGradient>
++    <linearGradient id="cursor" x1="20" y1="17" x2="30" y2="29" gradientUnits="userSpaceOnUse">
++      <stop stop-color="#1DCDAF"/>
++      <stop offset="1" stop-color="#008BAE"/>
++    </linearGradient>
++  </defs>
++  <path fill="#4564E8" d="M12 21h5.6v5h1.6a1.6 1.6 0 0 1 0 3.2H9.6a1.6 1.6 0 0 1 0-3.2H12Z"/>
++  <path fill="url(#screen)" d="M5.5 3H26a4.5 4.5 0 0 1 4.5 4.5v10.6l-8-2.62a3.4 3.4 0 0 0-4.29 4.29L19.27 23H5.5A4.5 4.5 0 0 1 1 18.5v-11A4.5 4.5 0 0 1 5.5 3Z"/>
++  <path d="m7.8 13 3.9 3.9 7.8-7.8" stroke="#FFF" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
++  <path fill="url(#cursor)" d="M20.05 19.2a1.43 1.43 0 0 1 1.8-1.8l8.57 2.8a1.3 1.3 0 0 1-.02 2.46l-1.96.65 2.66 2.66a1.754 1.754 0 0 1-2.48 2.48l-2.66-2.66-.65 1.96a1.3 1.3 0 0 1-2.46.02Z"/>
++</svg>
+diff --git a/src/chat/plugins/brand-icon.tsx b/src/chat/plugins/brand-icon.tsx
+index d25d337..e978338 100644
+--- a/src/chat/plugins/brand-icon.tsx
++++ b/src/chat/plugins/brand-icon.tsx
+@@ -3,6 +3,7 @@ import type { LucideProps } from 'lucide-react';
+ import dingTalk from '../icons/dingtalk.png';
+ import jenkins from '../icons/jenkins.png';
+ import tapd from '../icons/tapd.svg';
++import testDesktop from '../icons/test-desktop.svg';
+ 
+ // Only local, bundled images are eligible. A panel can name a brand but
+ // cannot supply a URL or markup to the trusted WebView.
+@@ -32,4 +33,5 @@ export const brandIcons: Readonly<Record<string, typeof DingTalkIcon>> = {
+   jenkins: brandIcon('jenkins', jenkins),
+   // Vector rendering of the bundled TAPD favicon (https://www.tapd.cn/favicon_new.png).
+   tapd: brandIcon('tapd', tapd),
++  'test-desktop': brandIcon('test-desktop', testDesktop),
+ };
+diff --git a/src/chat/plugins/client.ts b/src/chat/plugins/client.ts
+index e1b3317..2f1b6bf 100644
+--- a/src/chat/plugins/client.ts
++++ b/src/chat/plugins/client.ts
+@@ -1,4 +1,5 @@
+ import { useSyncExternalStore } from 'react';
++import { desktopDraft } from './desktop-draft';
+ import { isMyGo } from 'mygo-runtime';
+ import {
+   PluginService,
+@@ -94,7 +95,10 @@ async function loadPlugins(current: number): Promise<PluginSnapshot | null> {
+     return current === generation ? null : latestRefresh;
+   } finally {
+     clearTimeout(timeout);
+-    if (current === generation) listeners.forEach((fn) => fn());
++    if (current === generation) {
++      desktopDraft.invalidate(state.snapshot);
++      listeners.forEach((fn) => fn());
++    }
+   }
+ }
+ // A page and a side panel can share a Worker, but a new installation or workspace cannot.
+diff --git a/src/chat/plugins/desktop-draft.ts b/src/chat/plugins/desktop-draft.ts
+new file mode 100644
+index 0000000..3ec9ccd
+--- /dev/null
++++ b/src/chat/plugins/desktop-draft.ts
+@@ -0,0 +1,63 @@
++import type { PluginSnapshot } from '../../mygo.ts';
++import { activePlugins, contributions, hasGrant, pluginRef, resolvePluginPage, type PluginPageTarget } from './model.ts';
++
++// Window-local, explicit handoff only. Never observe selectionchange or keep
++// references to transcript nodes, message IDs, other replies or the clipboard.
++export function desktopDraftTargets(snapshot: PluginSnapshot | null) {
++  if (!snapshot) return [];
++  return contributions(snapshot, 'leftSidebar').flatMap(({ manifest, item }) => {
++    const scope = pluginRef(snapshot, manifest);
++    const install = activePlugins(snapshot).find(i => i.current.manifest === manifest);
++    if (!install || manifest.execution !== 'sandboxed-ui' || (item.leftSidebarFrame || item.frame) !== 'iframe' ||
++        !['testing:desktop', 'chat:read'].every(cap => manifest.capabilities.includes(cap) && hasGrant(install, scope, cap))) return [];
++    return [{ scope, panel: item.id, name: manifest.name }];
++  });
++}
++function same(a: PluginPageTarget, b: PluginPageTarget) {
++  return (
++    a.panel === b.panel &&
++    a.scope.key === b.scope.key &&
++    a.scope.hash === b.scope.hash &&
++    a.scope.project === b.scope.project &&
++    a.scope.identity === b.scope.identity &&
++    a.scope.epoch === b.scope.epoch
++  );
++}
++export function createDesktopDraft() {
++  let staged: { target: PluginPageTarget; text: string; expires: number } | undefined;
++  let timer: ReturnType<typeof setTimeout> | undefined;
++  function clear() {
++    clearTimeout(timer);
++    staged = undefined;
++  }
++  function invalidate(snapshot: PluginSnapshot | null) {
++    const value = staged;
++    if (value && (value.expires <= Date.now() || !desktopDraftTargets(snapshot).some((t) => same(t, value.target)))) clear();
++  }
++  return {
++    invalidate,
++    stage(snapshot: PluginSnapshot | null, target: PluginPageTarget, text: string) {
++      clear();
++      if (
++        !text.trim() ||
++        text.includes('\0') ||
++        new TextEncoder().encode(text).length > 120 * 1024 ||
++        !desktopDraftTargets(snapshot).some((t) => same(t, target))
++      )
++        return;
++      const page = resolvePluginPage(snapshot, target);
++      if (!page) return;
++      staged = { target, text, expires: Date.now() + 120000 };
++      timer = setTimeout(clear, 120000);
++      return page;
++    },
++    take(snapshot: PluginSnapshot | null, target: PluginPageTarget) {
++      invalidate(snapshot);
++      if (!staged || !same(staged.target, target)) throw Error('请在回复中选中文字，右键选择「作为测试草稿」');
++      const { text } = staged;
++      clear();
++      return { text };
++    },
++  };
++}
++export const desktopDraft = createDesktopDraft();
+diff --git a/src/chat/plugins/desktop-review.tsx b/src/chat/plugins/desktop-review.tsx
+new file mode 100644
+index 0000000..3ede92d
+--- /dev/null
++++ b/src/chat/plugins/desktop-review.tsx
+@@ -0,0 +1,174 @@
++import { useCallback, useEffect, useRef, useState } from 'react';
++import { AppWindow, Check, Search, ShieldCheck } from 'lucide-react';
++import { PluginService, type Manifest, type PluginRef } from '../../mygo';
++import { Button } from '../ui/button';
++import { Input } from '../ui/input';
++import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
++import { activePlugins, hasGrant } from './model';
++import { usePlugins } from './client';
++
++// Supplied by Go only. Do not post this object, the ticket, or the unselected
++// applications back to the opaque-origin sandbox.
++type Review = { ticket: string } & (
++  | { review: 'select'; choices: { id: string; name: string }[] }
++  | { review: 'run'; app: string; window: string; version: number; modified: boolean; steps: string[] }
++);
++type Pending = { data: Review; finish: (choice?: string) => void };
++function DesktopReview({
++  pending: { data, finish },
++  manifest,
++  scope,
++}: {
++  pending: Pending;
++  manifest: Manifest;
++  scope: PluginRef;
++}) {
++  const [query, filter] = useState('');
++  const [picked, select] = useState('');
++  const choices =
++    data.review === 'select' ? data.choices.filter((c) => c.name.toLowerCase().includes(query.toLowerCase().trim())) : [];
++  return (
++    <Dialog
++      open
++      onOpenChange={(open) => {
++        if (!open) finish();
++      }}
++    >
++      <DialogContent
++        className="plugin-security-chrome scrollbar-sleek max-h-[90dvh] max-w-lg gap-4 overflow-y-auto"
++        data-plugin-review={'desktop.' + data.review}
++      >
++        <DialogHeader>
++          <DialogTitle className="flex items-center gap-2 pr-6 text-base font-semibold">
++            <ShieldCheck className="size-4" />
++            {data.review === 'select' ? '选择测试应用' : '允许 Work 操作这个窗口？'}
++          </DialogTitle>
++          <DialogDescription className="text-muted-foreground text-xs leading-5 wrap-anywhere">
++            {manifest.name} · {manifest.key} · {manifest.version}
++            <br />
++            {scope.project}
++          </DialogDescription>
++        </DialogHeader>
++        {data.review === 'select' ? (
++          <>
++            <div className="relative">
++              <Search className="text-muted-foreground absolute top-2.5 left-2.5 size-4" aria-hidden />
++              <Input
++                aria-label="搜索运行中的应用"
++                className="pl-9"
++                placeholder="搜索运行中的应用"
++                value={query}
++                onChange={(e) => {
++                  filter(e.target.value);
++                  select('');
++                }}
++              />
++            </div>
++            <div className="scrollbar-sleek max-h-[40dvh] space-y-1 overflow-y-auto">
++              {choices.map((c) => (
++                <Button
++                  key={c.id}
++                  variant={picked === c.id ? 'secondary' : 'ghost'}
++                  className="h-auto w-full justify-start gap-2 py-2 text-left whitespace-normal"
++                  aria-pressed={picked === c.id}
++                  onClick={() => select(c.id)}
++                >
++                  <AppWindow className="size-4" />
++                  <span className="min-w-0 flex-1 wrap-anywhere">{c.name}</span>
++                  {picked === c.id && <Check className="size-4" />}
++                </Button>
++              ))}
++              {!choices.length && <p className="text-muted-foreground p-4 text-center text-xs">没有匹配的应用</p>}
++            </div>
++            <p className="text-muted-foreground text-xs leading-5">
++              仅向插件提供选中的应用。点击读取后，插件可以看到当前窗口的标题、控件名称和静态文字。
++            </p>
++          </>
++        ) : (
++          <>
++            <div className="space-y-1 text-sm wrap-anywhere">
++              <p className="font-semibold">
++                <bdi>{data.app}</bdi>
++              </p>
++              <p>
++                <bdi>{data.window || '未命名窗口'}</bdi>
++              </p>
++            </div>
++            <div className="bg-muted scrollbar-sleek max-h-[40dvh] space-y-2 overflow-y-auto rounded-lg p-3 text-sm leading-6 wrap-anywhere">
++              <p className="text-muted-foreground text-xs">
++                {data.version ? '方案版本 ' + data.version : '本次草稿'}
++                {data.modified && ' · 含未保存修改'} · 共 {data.steps.length} 步
++              </p>
++              {data.steps.map((step, i) => (
++                <p key={i}>
++                  <bdi>{step}</bdi>
++                </p>
++              ))}
++            </div>
++            <p className="text-status-warning-text text-xs leading-5">
++              填写会覆盖内容，点击可能提交数据。复测会从头执行，停止不会撤销已完成的操作。仅本次有效，不采集截图或视频。
++            </p>
++          </>
++        )}
++        <DialogFooter>
++          <Button variant="outline" size="sm" onClick={() => finish()}>
++            取消
++          </Button>
++          <Button size="sm" disabled={data.review === 'select' && !picked} onClick={() => finish(picked)}>
++            {data.review === 'select' ? '选择此应用' : '确认执行一次'}
++          </Button>
++        </DialogFooter>
++      </DialogContent>
++    </Dialog>
++  );
++}
++export function useDesktopGrant(scope: PluginRef) {
++  const { snapshot } = usePlugins();
++  const install = activePlugins(snapshot).find(
++    (i) => i.current.manifest.key === scope.key && i.current.manifest.hash === scope.hash,
++  );
++  const granted =
++    !!install &&
++    snapshot?.epoch === scope.epoch &&
++    snapshot.identity === scope.identity &&
++    hasGrant(install, scope, 'testing:desktop');
++  return granted;
++}
++export function useDesktopReview(visible: boolean, scope: PluginRef, manifest: Manifest) {
++  const [pending, setPending] = useState<Pending>();
++  const active = useRef<Pending | undefined>(undefined);
++  const granted = useDesktopGrant(scope);
++  const dismiss = useCallback(() => active.current?.finish(), []);
++  useEffect(() => () => dismiss(), [dismiss]);
++  useEffect(() => {
++    if (!pending) return;
++    if (!visible || !granted) dismiss();
++    const timer = window.setTimeout(dismiss, 90000);
++    return () => window.clearTimeout(timer);
++  }, [visible, pending, granted, dismiss]);
++  const review = useCallback(async (nonce: string, value: unknown, current: () => boolean) => {
++    const data = value as Review;
++    if (!data?.ticket || (data.review !== 'select' && data.review !== 'run') || active.current || !current())
++      throw Error('本机测试审阅已失效');
++    const choice = await new Promise<string | undefined>((resolve) => {
++      const request: Pending = {
++        data,
++        finish: (answer) => {
++          if (active.current !== request) return;
++          active.current = undefined;
++          setPending(undefined);
++          resolve(answer);
++        },
++      };
++      active.current = request;
++      setPending(request);
++    });
++    const ok = choice !== undefined && current() && !document.hidden;
++    return JSON.parse(await PluginService.resolveDesktopReview(nonce, data.ticket, ok ? choice : '', ok)) as unknown;
++  }, []);
++  return {
++    review,
++    dismiss,
++    dialog: pending && <DesktopReview key={pending.data.ticket} pending={pending} manifest={manifest} scope={scope} />,
++  };
++}
+diff --git a/src/chat/plugins/frame-shell.ts b/src/chat/plugins/frame-shell.ts
+index 37506f4..666c5c5 100644
+--- a/src/chat/plugins/frame-shell.ts
++++ b/src/chat/plugins/frame-shell.ts
+@@ -35,7 +35,7 @@ const bridge = String.raw`
+     const id=++seq;
+     return new Promise((ok,fail)=>{
+       const stop=()=>done({error:'Cancelled'});
+-      const timeout=setTimeout(()=>done({error:'Host timed out'}),method==='worklog.generate'||method==='worklog.export'?300000:method==='plugin.request'?125000:30000);
++      const timeout=setTimeout(()=>done({error:'Host timed out'}),method==='worklog.generate'||method==='worklog.export'||method==='testing.desktop.select'||method==='testing.runs.start'?300000:method==='plugin.request'?125000:30000);
+       function done(reply){
+         pending.delete(id);clearTimeout(timeout);opts?.signal?.removeEventListener('abort',stop);
+         if(reply.error)fail(new Error(reply.error));else ok(reply.result);
+diff --git a/src/chat/plugins/frame.tsx b/src/chat/plugins/frame.tsx
+index 97fb3f4..9e7956b 100644
+--- a/src/chat/plugins/frame.tsx
++++ b/src/chat/plugins/frame.tsx
+@@ -6,10 +6,12 @@ import { Button } from '../ui/button';
+ import { usePageRetention, type PageLifecycle } from './page-lifecycle';
+ import { usePluginAppearance } from './appearance';
+ import { frameHTML } from './frame-shell';
+-import { pluginError } from './client';
++import { getPlugins, pluginError } from './client';
+ import type { Extension } from './model';
+ import { designTokens, usePanelEvents, usePanelMethods, subscribePanel, callPanel, panelAction } from './panel-host';
+ import { useApproval } from './review';
++import { useDesktopGrant, useDesktopReview } from './desktop-review';
++import { desktopDraft } from './desktop-draft';
+ 
+ export type FrameActions = { flush: () => Promise<void> };
+ type Handlers = { edit?: (data: string) => void; save?: () => void };
+@@ -70,6 +72,19 @@ export default function PluginFrame({
+   const visible = usePageRetention(lifecycle, ready && !error);
+   const isVisible = useEffectEvent(() => visible);
+   const { approve, dialog } = useApproval(visible);
++  const { review: reviewDesktop, dismiss: dismissDesktop, dialog: desktopDialog } = useDesktopReview(visible, scope, manifest);
++  const desktopInstance = useRef('');
++  useLayoutEffect(() => {
++    const hide = () => {
++      if (desktopInstance.current && (!visible || document.hidden)) {
++        dismissDesktop();
++        void PluginService.hideDesktopFrame(desktopInstance.current).catch(() => {});
++      }
++    };
++    hide();
++    document.addEventListener('visibilitychange', hide);
++    return () => document.removeEventListener('visibilitychange', hide);
++  }, [visible, dismissDesktop]);
+   const reviewWorklog = useEffectEvent((request: PluginRequest) => {
+     if (!request.id || request.operation.kind !== 'worklog.generate' || !request.operation.worklog)
+       throw new Error('工作日志确认已失效，请重新打开插件');
+@@ -118,6 +133,13 @@ export default function PluginFrame({
+   const extraMethods = usePanelMethods({ manifest, item }, page);
+   const panelMethods = useEffectEvent(() => extraMethods);
+   const emit = usePanelEvents(visible, (event, payload) => channel.current?.postMessage({ kind: 'evt', event, payload }));
++  const desktopGranted = useDesktopGrant(scope);
++  const previousDesktopGrant = useRef(desktopGranted);
++  useLayoutEffect(() => {
++    if (previousDesktopGrant.current === desktopGranted) return;
++    previousDesktopGrant.current = desktopGranted;
++    if (ready && manifest.capabilities.includes('testing:desktop')) emit('host.methodsChanged', {});
++  }, [desktopGranted, ready, manifest, emit]);
+   useEffect(() => {
+     if (ready && kind === 'panels') channel.current?.postMessage({ kind: 'panelMethods', methods: extraMethods });
+   }, [extraMethods, ready, kind]);
+@@ -139,6 +161,7 @@ export default function PluginFrame({
+       if (ctrl.signal.aborted) return;
+       clearTimeout(watchdog);
+       ctrl.abort();
++      if (desktopInstance.current===nonce) {desktopInstance.current=''; dismissDesktop();}
+       channel.current?.close();
+       channel.current = null;
+       flushing.current?.finish('插件页面已关闭');
+@@ -190,7 +213,25 @@ export default function PluginFrame({
+             (!node || document.hidden || document.activeElement !== node || !node.getClientRects().length)
+           )
+             throw new Error('请在可见的工作日志面板中操作');
++          const desktop = desktopInstance.current === nonce;
++          if (['testing.drafts.importSelection','testing.desktop.select','testing.desktop.read','testing.runs.preview','testing.runs.start'].includes(method)) {
++            if (!desktop) throw new Error('请从本机测试整页操作');
++            if (!node || document.hidden || document.activeElement!==node || !node.getClientRects().length || previewTheme ||
++              (method!=='testing.desktop.read' || !(params as {cursor?:number})?.cursor) && !navigator.userActivation?.isActive)
++              throw new Error('请在可见的本机测试整页中点击操作');
++          }
+           result = await callPanel(current, surface, nonce, method, params, ctrl.signal);
++          if (method === 'testing.drafts.importSelection') {
++            if (result !== true || channel.current !== port || !isVisible() || document.hidden || ctrl.signal.aborted)
++              throw new Error('本机测试页面已失效');
++            result = desktopDraft.take(getPlugins(), { scope: current, panel: id });
++          }
++          if (desktop && (method==='testing.desktop.select' || method==='testing.runs.start')) {
++            // A duplicate start may return only the already-issued batch ID.
++            const prior = (result as {runId?:unknown})?.runId;
++            if (method==='testing.runs.start' && typeof prior==='string') result={runId:prior};
++            else result=await reviewDesktop(nonce,result,()=>channel.current===port && isVisible() && !document.hidden && !ctrl.signal.aborted);
++          }
+           if (method === 'worklog.generate') {
+             // Never pass the one-use review to the iframe. Only the trusted
+             // Work dialog can confirm the model, date and task count.
+@@ -258,6 +299,7 @@ export default function PluginFrame({
+           return;
+         }
+         methods = list;
++        if (page && list.includes('testing.desktop.select')) desktopInstance.current=nonce;
+         node.srcdoc = frameHTML(html, methods, nonce, doc ? 'editor' : page ? 'page' : 'panel', panelMethods());
+       })
+       .catch((e) => stop(pluginError(e)));
+@@ -265,10 +307,11 @@ export default function PluginFrame({
+       off();
+       stop();
+     };
+-  }, [key, hash, project, epoch, identity, surface, id, extensions, doc, page, actions, previewTheme, emit, attempt]);
++  }, [key, hash, project, epoch, identity, surface, id, extensions, doc, page, actions, previewTheme, emit, attempt, reviewDesktop, dismissDesktop]);
+   return (
+     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-plugin-surface={surface} data-plugin-renderer="iframe">
+       {dialog}
++      {desktopDialog}
+       {!ready && !error && (
+         <p className="text-muted-foreground absolute inset-0 grid place-items-center p-4 text-xs" role="status">
+           正在连接插件…
+diff --git a/src/chat/plugins/model.ts b/src/chat/plugins/model.ts
+index 224ae47..048ea19 100644
+--- a/src/chat/plugins/model.ts
++++ b/src/chat/plugins/model.ts
+@@ -34,6 +34,7 @@ export const pluginKinds: Record<string, string> = {
+   vmRecipes: '虚拟机配方',
+ };
+ export const permissions: Record<string, string> = {
++  'testing:desktop': '管理本项目的本机测试方案和脱敏记录，读取选定窗口，经逐次确认后控制该窗口',
+   'worklog:manage': '记录本机所有现有和新增项目的工作，读写该插件的工作日志',
+   'chat:read': '读取你选中的消息或文字',
+   'workspace:read': '读取当前项目、分支与工作区信息',
+@@ -46,7 +47,7 @@ export const permissions: Record<string, string> = {
+   'notifications:show': '显示本机通知',
+   'workspace:write': '操作工作区',
+ };
+-export const isRead = (name: string) => ['chat:read', 'workspace:read', 'agent:read'].includes(name);
++export const isRead = (name: string) => ['chat:read', 'workspace:read', 'agent:read', 'testing:desktop'].includes(name);
+ export const sourceName = (s: Source) => {
+   if (s.kind === 'builtin') return '内置';
+   if (s.kind === 'folder') return '本地目录';
+diff --git a/src/chat/plugins/panel-host.ts b/src/chat/plugins/panel-host.ts
+index 4394bd2..066371a 100644
+--- a/src/chat/plugins/panel-host.ts
++++ b/src/chat/plugins/panel-host.ts
+@@ -5,7 +5,7 @@ import { tracePlugin } from './debug-events';
+ import { enabledTasks, featureEnabled, resolvePluginPage, type Extension } from './model';
+ import { openDraftMethod, panelDraft, panelTask, panelTaskMethods, supportsPanelTask } from './panel-task';
+ 
+-export const panelAPIVersion = Object.freeze({ major: 1, minor: 6 } as const);
++export const panelAPIVersion = Object.freeze({ major: 1, minor: 7 } as const);
+ 
+ // Feature changes update the live API without replacing the view or its draft.
+ export function usePanelMethods({ manifest, item }: Extension, page: boolean) {
+@@ -107,6 +107,7 @@ export function subscribePanel(scope: PluginRef, id: string, nonce: string, emit
+         'storage.changed',
+         'settings.changed',
+         'worklog.changed',
++        'testing.runs.changed',
+         'workspace.changed',
+         'agent.status.changed',
+         'editor.typography.changed',
+diff --git a/src/mygo.ts b/src/mygo.ts
+index 93dd6d5..509397f 100644
+--- a/src/mygo.ts
++++ b/src/mygo.ts
+@@ -2671,6 +2671,11 @@ export const PluginService = {
+    */
+   generateWorklog: bind<[string], string>("PluginService.GenerateWorklog", (token: string) => [token]),
+   grant: bind<[PluginRef, string, string, boolean], void>("PluginService.Grant", (ref: PluginRef, capability: string, project: string, allow: boolean) => [ref, capability, project, allow]),
++  /**
++   * Hiding a cached menu page invalidates in-flight requests even if the iframe
++   * stops responding. The instance survives solely so the draft can be edited.
++   */
++  hideDesktopFrame: bind<[string], void>("PluginService.HideDesktopFrame", (instance: string) => [instance]),
+   inspect: bind<[Source, string, string], PluginReview>("PluginService.Inspect", (source: Source, key: string, hash: string) => [source, key, hash]),
+   install: bind<[string, boolean], void>("PluginService.Install", (request: string, confirm: boolean) => [request, confirm]),
+   list: bind<[], PluginSnapshot>("PluginService.List", () => []),
+@@ -2685,6 +2690,11 @@ export const PluginService = {
+   reactPanel: bind<[PluginRef, string, string, string], ReactPanelModule>("PluginService.ReactPanel", (ref: PluginRef, surface: string, entry: string, instance: string) => [ref, surface, entry, instance]),
+   /** A refresh from a source row never inspects an unrelated folder or Git install. */
+   refreshCatalog: bind<[string], void>("PluginService.RefreshCatalog", (url: string) => [url]),
++  /**
++   * ResolveDesktopReview is only reachable from the trusted Work renderer. The
++   * frame bridge withholds the picker list and review ticket from the sandbox.
++   */
++  resolveDesktopReview: bind<[string, string, string, boolean], string>("PluginService.ResolveDesktopReview", (instance: string, ticket: string, choice: string, approved: boolean) => [instance, ticket, choice, approved]),
+   review: bind<[PluginRef, PluginOperation], PluginRequest>("PluginService.Review", (ref: PluginRef, op: PluginOperation) => [ref, op]),
+   runTask: bind<[string, string, Channel<TurnUpdate>], TurnResult>("PluginService.RunTask", (token: string, tab: string, output: Channel<TurnUpdate>) => [token, tab, output]),
+   runTerminal: bind<[string], TerminalStartResult>("PluginService.RunTerminal", (token: string) => [token]),
+diff --git a/tests/browser/support/desktop-window.mjs b/tests/browser/support/desktop-window.mjs
+new file mode 100644
+index 0000000..042fb8a
+--- /dev/null
++++ b/tests/browser/support/desktop-window.mjs
+@@ -0,0 +1,205 @@
++// Invoked by TestDesktopBrowserFixture. JSON travels over private pipes to a
++// disposable Go test process, never through a network service.
++import assert from 'node:assert/strict';
++import { createInterface } from 'node:readline';
++import { preview } from 'vite';
++import { chromium, webkit } from 'playwright';
++import { desktop } from './desktop.mjs';
++
++const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
++const replies = lines[Symbol.asyncIterator]();
++const receive = async () => JSON.parse((await replies.next()).value);
++const fixture = await receive();
++const server = await preview({
++  configFile: false,
++  logLevel: 'silent',
++  build: { outDir: process.env.WORK_DESKTOP_SITE || 'dist' },
++  preview: { host: '127.0.0.1', port: 0, open: false },
++});
++const engine = process.env.WORK_PREVIEW_BROWSER === 'chromium' ? chromium : webkit;
++const browser = await engine.launch();
++const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1370, height: 870 } });
++page.setDefaultTimeout(5000);
++const errors = [];
++page.on('pageerror', (e) => errors.push(e.message));
++const url = server.resolvedUrls.local[0];
++await page.route(/^https?:/, (route) =>
++  new URL(route.request().url()).origin === new URL(url).origin ? route.continue() : route.abort(),
++);
++let pending = Promise.resolve();
++const methods = [];
++await page.exposeBinding('desktopFixture', ({ frame }, request) => {
++  if (frame !== page.mainFrame()) throw Error('trusted renderer only');
++  methods.push(request.method || request.op);
++  const next = pending.then(async () => {
++    process.stdout.write(JSON.stringify(request) + '\n');
++    const { result, error } = await receive();
++    if (error) throw Error(error);
++    return result;
++  });
++  pending = next.catch(() => {});
++  return next;
++});
++function init({ release, html }) {
++  const other = window.mygo.callWith;
++  const grants = ['testing:desktop', 'chat:read'].map((capability) => ({ capability, project: '/alpha', identity: 'alpha' }));
++  const state = {
++    project: '/alpha',
++    identity: 'alpha',
++    epoch: '1',
++    installed: [{ current: release, enabled: true, grants, settings: {} }],
++    bundles: [],
++    logs: [],
++    catalogs: [],
++    selected: {},
++    checked: 0,
++    checking: false,
++    autoCheck: false,
++  };
++  window.mygo.callWith = async (name, args, opts) => {
++    const [a, b, c, d, e] = args;
++    switch (name) {
++      case 'AppService.Chat':
++        // Local transcript only. There is no model or external request.
++        b.listener({ delta: '前缀检查「操作通过」后缀' });
++        return { usage: { tokens: 20, window: 32000 } };
++      case 'PluginService.List':
++        return structuredClone(state);
++      case 'PluginService.Asset':
++        return html;
++      case 'PluginService.Methods':
++        return window.desktopFixture({ op: 'methods', instance: d });
++      case 'PluginService.FrameCall':
++        return window.desktopFixture({ op: 'call', instance: c, method: d, raw: e });
++      case 'PluginService.ResolveDesktopReview':
++        return window.desktopFixture({ op: 'resolve', instance: a, ticket: b, choice: c, approved: d });
++      case 'PluginService.HideDesktopFrame':
++        return window.desktopFixture({ op: 'hide', instance: a });
++      case 'PluginService.DetachFrame':
++        return window.desktopFixture({ op: 'detach', instance: a });
++      default:
++        return name.startsWith('PluginService.') ? '' : other(name, args, opts);
++    }
++  };
++}
++try {
++  await page.addInitScript({
++    content:
++      'if (window===window.top) { (' +
++      desktop.toString() +
++      ')(' +
++      JSON.stringify({ theme: 'light', agent: 'codex', leftSidebarView: 'workspaces' }) +
++      '); (' +
++      init.toString() +
++      ')(' +
++      JSON.stringify(fixture) +
++      ') }',
++  });
++  await page.goto(url);
++  const tab = page.locator('[data-app-rail-item="panel:local.test-desktop/desktop"]');
++  await tab.waitFor();
++  const mark = tab.locator('svg[data-brand="test-desktop"] image');
++  await mark.waitFor({ state: 'attached' });
++  assert.match(await mark.evaluate((node) => node.href.baseVal), /^data:image\/svg\+xml/);
++  const composer = page.locator('[data-native-chat-dock-pinned] [data-native-chat-prompt-editor]');
++  await composer.fill('仅用于本机测试的草稿片段');
++  await composer.press('Enter');
++  const reply = page.locator('[data-native-chat-quote-source]').getByText('前缀检查「操作通过」后缀', { exact: true }).first();
++  await reply.evaluate((el) => {
++    const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
++    const range = document.createRange();
++    range.setStart(text, 2);
++    range.setEnd(text, text.length - 2);
++    window.getSelection().removeAllRanges();
++    window.getSelection().addRange(range);
++    const box = range.getBoundingClientRect();
++    el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, button: 2, clientX: box.left + 4, clientY: box.top + 3 }));
++  });
++  await page.getByRole('menuitem').filter({ hasText: '作为测试草稿' }).click();
++  const plugin = page.frameLocator('#plugin-page iframe');
++  const button = (name) => plugin.getByRole('button', { name, exact: true });
++  const target = page.locator('[data-plugin-review="desktop.select"]');
++  const review = page.locator('[data-plugin-review="desktop.run"]');
++  const shot = async (name) => {
++    if (process.env.WORK_PLUGIN_SHOTS)
++      await page.screenshot({ path: process.env.WORK_PLUGIN_SHOTS + '/' + name + '.png', animations: 'disabled' });
++  };
++  await button('选择应用').waitFor();
++  const iconWidth = await plugin.locator('h1 img[alt=""]').evaluate(async (icon) => {
++    await icon.decode();
++    return icon.naturalWidth;
++  });
++  assert.equal(iconWidth, 32);
++  await button('导入草稿').click();
++  await button('读取选中文字').click();
++  await button('追加步骤').click();
++  assert.equal(await plugin.getByRole('textbox', { name: '中文步骤' }).inputValue(), '检查「操作通过」');
++  await button('撤回').click();
++  assert.equal(methods.includes('testing.desktop.select'), false);
++  await button('插入示例').click();
++  async function prepare(capture = false) {
++    await button('选择应用').click();
++    await target.getByRole('button', { name: fixture.name, exact: true }).click();
++    if (capture) await shot('work-picker');
++    await target.getByRole('button', { name: '选择此应用' }).click();
++    await button('读取窗口').click();
++    await plugin.getByText('工作台专用测试窗口', { exact: true }).first().waitFor();
++    const body = await plugin.getByRole('main').innerText();
++    assert.doesNotMatch(body, /PRIVATE_CONTENT|DO_NOT_READ|NEVER_EXPOSE/);
++    if (capture) {
++      if ((await plugin.getByRole('list', { name: '窗口控件' }).getByRole('listitem').count()) > 6) await button('仅可操作').click();
++      await shot('work-editor');
++    }
++    await button('审阅运行').click();
++    await button('交给 Work 确认').click();
++    await review.waitFor();
++    assert.doesNotMatch(await review.innerText(), /样例/);
++    assert.match(await review.innerText(), /2 字/);
++    if (capture) await shot('work-confirmation');
++  }
++  await prepare(true);
++  await review.getByRole('button', { name: '取消', exact: true }).click();
++  await button('选择应用').waitFor();
++  await prepare();
++  await review.getByRole('button', { name: '确认执行一次' }).click();
++  await plugin.getByText('5 / 5 通过').waitFor();
++  await shot('work-passed');
++  await button('运行记录').click();
++  await plugin.getByText('步骤时间轴').waitFor();
++  await shot('work-history');
++  assert.doesNotMatch(await plugin.getByRole('main').innerText(), /测试名称|样例|工作台专用测试窗口/);
++  await button('步骤编排').click();
++  await prepare();
++  await review.getByRole('button', { name: '确认执行一次' }).click();
++  await plugin.getByText('执行中', { exact: true }).first().waitFor();
++  await page.getByRole('button', { name: '关闭 本机应用测试', exact: true }).click();
++  await page.waitForTimeout(400);
++  assert.ok(methods.includes('hide') || methods.includes('detach'));
++  await tab.click();
++  await button('运行记录').click();
++  await plugin.getByText('已停止', { exact: true }).first().waitFor();
++  await plugin.getByText('已跳过', { exact: true }).first().waitFor();
++  assert.equal(methods.filter((m) => m === 'testing.runs.start').length, 3);
++  assert.deepEqual(errors, []);
++  console.error(engine.name(), 'Work selected reply, picker, review cancellation, 5 native steps, replay and hide passed');
++} catch (err) {
++  console.error('Desktop fixture error', err, errors, methods.slice(-14));
++  console.error('Renderer:', (await page.locator('body').innerText()).slice(-380));
++  for (const frame of page.frames().slice(1))
++    console.error(
++      'Fixture:',
++      (
++        await frame
++          .locator('body')
++          .innerText()
++          .catch(() => '')
++      ).slice(-320),
++    );
++  process.exitCode = 1;
++} finally {
++  await browser.close();
++  await pending;
++  await server.close();
++  lines.close();
++  process.stdin.unref();
++}
+diff --git a/tests/desktop-draft.test.mts b/tests/desktop-draft.test.mts
+new file mode 100644
+index 0000000..ed1ba22
+--- /dev/null
++++ b/tests/desktop-draft.test.mts
+@@ -0,0 +1,88 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import type { PluginSnapshot } from '../src/mygo.ts';
++import { createDesktopDraft, desktopDraftTargets } from '../src/chat/plugins/desktop-draft.ts';
++
++function project() {
++  const manifest = {
++    key: 'local.test-desktop',
++    name: '本机应用测试',
++    hash: 'fixture-v1',
++    execution: 'sandboxed-ui',
++    problems: [],
++    capabilities: ['testing:desktop', 'chat:read'],
++    items: [{ id: 'desktop', kind: 'panels', frame: 'iframe', leftSidebarTitle: '本机应用测试' }],
++  };
++  const grants = manifest.capabilities.map((capability) => ({ capability, identity: 'local1', project: '/example' }));
++  return {
++    installed: [{ enabled: true, current: { manifest }, grants }],
++    identity: 'local1',
++    project: '/example',
++    epoch: '1',
++  } as unknown as PluginSnapshot;
++}
++test('只有当前项目指定的整页可以取回一次选中文字', () => {
++  const state = project();
++  const [target] = desktopDraftTargets(state);
++  assert.ok(target);
++  const transfer = createDesktopDraft();
++  const steps = '点击「提交」\n检查「完成」';
++  assert.equal(transfer.stage(state, target, steps)?.item.id, 'desktop');
++  assert.throws(() => transfer.take(state, { ...target, panel: 'other' }));
++  assert.throws(() => transfer.take(state, { ...target, scope: { ...target.scope, hash: 'stale' } }));
++  assert.deepEqual(transfer.take(state, target), { text: steps });
++  assert.throws(() => transfer.take(state, target));
++  for (const text of ['', '  ', '0\0x', '汉'.repeat(40961)]) assert.equal(transfer.stage(state, target, text), undefined);
++});
++test('切换项目、撤权、更新或停用时丢弃选区，返回后不可恢复', () => {
++  const state = project();
++  const [target] = desktopDraftTargets(state);
++  assert.ok(target);
++  for (const invalidate of [
++    (s: PluginSnapshot) => {
++      s.epoch = '2';
++    },
++    (s: PluginSnapshot) => {
++      s.project = '/other';
++    },
++    (s: PluginSnapshot) => {
++      s.identity = 'other';
++    },
++    (s: PluginSnapshot) => {
++      s.installed[0]!.enabled = false;
++    },
++    (s: PluginSnapshot) => {
++      s.installed[0]!.grants.pop();
++    },
++    (s: PluginSnapshot) => {
++      s.installed[0]!.grants.shift();
++    },
++    (s: PluginSnapshot) => {
++      s.installed[0]!.current.manifest.hash = 'changed';
++    },
++    (s: PluginSnapshot) => {
++      s.installed[0]!.disabledFeatures = { 'leftSidebar/desktop': true };
++    },
++    (s: PluginSnapshot) => {
++      s.installed[0]!.current.manifest.items[0]!.leftSidebarFrame = 'react';
++    },
++  ]) {
++    const transfer = createDesktopDraft();
++    const changed = structuredClone(state);
++    invalidate(changed);
++    assert.ok(transfer.stage(state, target, '检查「完成」'));
++    transfer.invalidate(changed);
++    assert.throws(() => transfer.take(state, target));
++    assert.equal(transfer.stage(changed, target, '点击「确定」'), undefined);
++  }
++});
++test('选中文字过期后不再可读', (t) => {
++  const state = project();
++  const [target] = desktopDraftTargets(state);
++  assert.ok(target);
++  const transfer = createDesktopDraft();
++  assert.ok(transfer.stage(state, target, '检查「完成」'));
++  const expired = Date.now() + 120001;
++  t.mock.method(Date, 'now', () => expired);
++  assert.throws(() => transfer.take(state, target));
++});
