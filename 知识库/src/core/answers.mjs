@@ -27,13 +27,14 @@ export function searchQuestion(query, history) {
 
 // Do not trust excerpt text, paths or line numbers coming back from an iframe.
 // Resolve the original chunk by ID and digest, then verify the on-disk bytes again.
-export function evidence(db,root,refs) {
+export function evidence(db,root,refs,projects) {
   const get=db.prepare(`SELECT c.id,c.path,c.start,c.end,c.heading,c.body,c.kind,c.tag,c.caption,c.sources,d.module,d.system,d.title,d.layer,d.digest,d.revision
      FROM chunks c JOIN docs d USING(path) WHERE c.id=? AND d.digest=? AND d.layer IN ('current','scan')`);
   const files=new Map(),used=new Set();
   return refs.map(({id,digest})=>{
-    if(!Number.isSafeInteger(id)||id<1||typeof digest!=='string'||!/^[0-9a-f]{64}$/.test(digest)||used.has(id))throw Error('请选择有效且不重复的证据');
+    if(!Number.isSafeInteger(id)||!id||(id<0&&!projects)||typeof digest!=='string'||!/^[0-9a-f]{64}$/.test(digest)||used.has(id))throw Error('请选择有效且不重复的证据');
     used.add(id);
+    if(id<0)return projects.evidence(id,digest);
     const row=get.get(id,digest);
     if(!row)throw Error('证据已失效，请重新检索后选择');
     if(!files.has(row.path)) {
@@ -45,10 +46,10 @@ export function evidence(db,root,refs) {
     return {...row,raw:files.get(row.path).slice(row.start-1,row.end).join('\n')};
   });
 }
-export function taskEvidence(db,root,selection) {
+export function taskEvidence(db,root,selection,projects) {
   if(!Array.isArray(selection)||!selection.length||selection.length>12)throw Error('请选择 1 到 12 条证据');
-  const parts=evidence(db,root,selection).map((row,index)=>{
-    const label={scan:'全量扫描',current:'当前正文'}[row.layer];
+  const parts=evidence(db,root,selection,projects).map((row,index)=>{
+    const label={scan:'全量扫描',current:'当前正文',code:'项目源码'}[row.layer];
     const where=row.path+' L'+row.start+'–'+row.end+' · '+label+(row.revision?' · '+row.revision.slice(0,12):'');
     const quoted=row.raw.split('\n').map(line=>'> '+line).join('\n');
     return '['+(index+1)+'] '+row.heading+'\n'+where+'\n'+quoted;
@@ -71,6 +72,14 @@ export function answerProof(rows,question) {
     if(r.system==='CPS' && !modules.has(r.title))modules.set(r.title,r.module);
   }
   const matching=rows.flatMap((r,i)=>{
+    if(r.layer==='code'){
+      const lines=r.raw.split('\n');
+      const focus=r.focus-r.start;
+      const excerpt=lines[focus]?.slice(0,350)||'';
+      const before=lines.slice(0,focus).filter(s=>s.trim()&&!s.includes('已隐藏敏感行')).join('\n').slice(-120);
+      const after=lines.slice(focus+1).filter(s=>s.trim()&&!s.includes('已隐藏敏感行')).join('\n');
+      return [{编号:i+1,出处:'项目源码 / '+r.title,片段:[before,excerpt,after].filter(Boolean).join('\n').slice(0,480)}];
+    }
     if(!a.technical && i>0){
       if(isolate && dominant && r.system!==anchor.system)return [];
       if(isolate && focused && r.system!==anchor.system && !['跨系统标识','两跳关联'].includes(r.reason))return [];

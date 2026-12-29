@@ -1,7 +1,7 @@
 import { getPanelAPI, type JSONValue, type PanelAPI } from '../../src/sdk.ts';
 export const systems=['CPS','DMP','FMS'] as const;
-export const layers={current:'当前知识',primary:'仅主文档',scan:'全量扫描'};
-export const layerName=(layer:string)=>layer==='scan'?'扫描明细':'当前正文';
+export const layers={current:'当前知识',primary:'仅主文档',scan:'全量扫描',code:'仅项目源码'};
+export const layerName=(layer:string)=>layer==='code'?'项目源码':layer==='scan'?'扫描明细':'当前正文';
 export type Scope={system:string;layer:keyof typeof layers};
 export type Preference={source:'local'}|{source:'work';agent:string;model:string};
 export const local:Preference={source:'local'};
@@ -14,14 +14,16 @@ export type Preview=Doc & {first:number;last:number;focus:number;content:string[
 export type Progress={phase:string;done?:number;total?:number;path?:string};
 export type SyncLog={at:string;source:string;changed?:number;removed?:number;total?:number;error?:string};
 export type Status={
-  preference:Preference;
+  preference:Preference;projects:{name:string;system:string}[];projectRevision:string;
   total:number;groups:{system:string;layer:string;n:number;revision:string}[];chunks:number;profiles:number;generation:string;synced:string;
   ready:boolean;watching:boolean;embedding:string;available:boolean;active:boolean;root:string;gpu:string;runtime:boolean;progress?:Progress;
   models:{id:string;file:string;present:boolean;loaded:boolean}[];logs:SyncLog[];warnings:string[];
 };
 export type Quote={ref:number;text:string};
-export type Result={hits:Hit[];answer?:string;quote?:Quote;note?:string;warnings:string[];terms:string[];supported?:boolean;engine?:string;timing?:{total:number;first:number;answer?:number}};
-export type Phase='working'|'first'|'review'|'ranked'|'answer'|'done'|'stopped'|'error';
+export type ProcedureItem={kind:'intro'|'check'|'step'|'example'|'note'|'state'|'finish';ref:number;text:string;title?:string;variant?:string;requires?:string};
+export type Procedure={title:string;guide?:number;items:ProcedureItem[]};
+export type Result={hits:Hit[];answer?:string;procedure?:Procedure;elapsed?:number;quote?:Quote;note?:string;warnings:string[];terms:string[];supported?:boolean;engine?:string;timing?:{total:number;first:number;answer?:number}};
+export type Phase='working'|'first'|'model'|'ranked'|'answer'|'done'|'stopped'|'error';
 export type Turn=Result & {requestId:string;question:string;mode:'ask'|'retrieve'|'search';phase:Phase;problem?:string;scope:Scope;preference:Preference};
 export type EventMessage={requestId:string}&({kind:'first';hits:Hit[];ms:number}|{kind:'ranked';result:Result}|{kind:'answer';text:string}|{kind:'quote';quote:Quote});
 export const empty:Result={hits:[],terms:[],warnings:[]};

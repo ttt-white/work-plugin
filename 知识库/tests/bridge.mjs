@@ -9,8 +9,8 @@ const host=process.env.WORK_SOURCE||join(homedir(),'Desktop/应用/chat');
 const read=p=>readFileSync(join(host,p),'utf8');
 const guard=new URL('./offline.mjs',import.meta.url).href;
 const output=process.env.KB_SCREENSHOTS;
-export async function prepare({real=false}={}){
-  const fixtureDir=fixture();
+export async function prepare({real=false,setup}={}){
+  const fixtureDir=fixture();setup?.(fixtureDir);
   const html=join(fixtureDir.root,'frames');mkdirSync(html);
   const audit=join(fixtureDir.root,'net.log');
   const previous=process.env.KB_HTML_OUTPUT;

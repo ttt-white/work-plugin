@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 export const home = resolve(process.env.KB_HOME || join(homedir(), 'Library/Application Support/work-knowledge-base'));
 export const models = JSON.parse(readFileSync(new URL('./models.json', import.meta.url), 'utf8'));
 export const systems = ['CPS', 'DMP', 'FMS'];
-export const layers = ['current', 'primary', 'scan'];
+export const layers = ['current', 'primary', 'scan', 'code'];
 export const hash = (input) => createHash('sha256').update(input).digest('hex');
 export const makeDir = (dir) => {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -64,11 +64,12 @@ export function settings(overrides = {}) {
     depth: [4, 6, 8, 10, 12, 16].includes(config.candidates) ? config.candidates : 8,
   };
 }
+export const isGuide = name => /^[^./\\\x00-\x1f][^/\\\x00-\x1f]*操作指南\.md$/i.test(name);
 export function safeFile(root, relative) {
   if (
     !relative ||
     typeof relative !== 'string' ||
-    !systems.includes(relative.split('/')[0]) ||
+    (!systems.includes(relative.split('/')[0]) && !isGuide(relative)) ||
     !relative.toLowerCase().endsWith('.md') ||
     relative.split('/').some((s) => !s || s.startsWith('.') || /[\\\u0000-\u001f]/.test(s))
   )

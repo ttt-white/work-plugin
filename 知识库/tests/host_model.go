@@ -15,10 +15,15 @@ import (
 	"ttjl/work/internal/plugins"
 )
 
-// Loaded by Go overlay. Exercise the compiled renderer and real Go reviews,
+// Loaded by Go overlay. Exercise the compiled renderer and real Go model service,
 // native Worker and restricted model process with synthetic content only.
 func TestKnowledgeWindowModel(t *testing.T) {
 	s := pluginTestService(t)
+	for i, name := range []string{"DemoEntry.java", "DemoEntry.ts"} {
+		if err := os.WriteFile(filepath.Join(s.app.Projects.Paths[i], name), []byte("class LinkedDemoEntry {} // "+name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	dir := os.Getenv("KB_PLUGIN_TEST_DIR")
 	if dir == "" || os.Getenv("KB_HOME") == "" {
 		t.Fatal("missing temporary knowledge fixture")
@@ -84,7 +89,7 @@ func TestKnowledgeWindowModel(t *testing.T) {
 	}
 	var callsWG sync.WaitGroup
 	active := map[string]context.CancelFunc{}
-	approvals, denials := 0, 0
+	submissions, denials := 0, 0
 	rpc := func(p packet) (any, error) {
 		switch p.Op {
 		case "methods":
@@ -93,13 +98,21 @@ func TestKnowledgeWindowModel(t *testing.T) {
 			return s.methodsLocked(7, ref, "leftSidebar", "knowledge", p.Instance)
 		case "call":
 			switch p.Method {
-			case pluginModelGenerate, pluginModelList, "plugin.request", "storage.get", "storage.set":
+			case "work.projectLinks":
+				return s.projectLinks(7, ref, "leftSidebar", p.Instance, p.Raw)
+			case pluginModelGenerate, pluginModelList, pluginModelBegin, "plugin.request", "storage.get", "storage.set":
 			default:
 				return nil, errors.New("unexpected fixture method")
 			}
 			v, e := s.host(ctx, scope, ref.Key, ref.Hash, "leftSidebar", p.Instance, p.Method, []byte(p.Raw), nil)
 			if e != nil {
 				return nil, e
+			}
+			if p.Method == pluginModelGenerate {
+				linked, ok := v.(Frame)
+				if !ok || linked["linked"] != true || linked["id"] == "" || len(linked) != 2 {
+					return nil, errors.New("expected only a linked execution ID")
+				}
 			}
 			b, e := json.Marshal(v)
 			return string(b), e
@@ -133,7 +146,7 @@ func TestKnowledgeWindowModel(t *testing.T) {
 		// A real Worker may recheck the first citation while the model is
 		// waiting for the rest of its reply. Keep the transport bidirectional.
 		if p.Op == "generate" {
-			approvals++
+			submissions++
 			op, stop := context.WithCancel(ctx)
 			active[p.Token] = stop
 			callsWG.Go(func() {
@@ -164,7 +177,7 @@ func TestKnowledgeWindowModel(t *testing.T) {
 	}
 	calls, _ := os.ReadFile(filepath.Join(bin, "calls"))
 	prompt, _ := os.ReadFile(filepath.Join(bin, "prompt"))
-	if approvals != 8 || denials != 2 || string(calls) != strings.Repeat("call\n", approvals) || !strings.Contains(string(prompt), "工位可用才能开工") || strings.Contains(string(prompt), ".md") {
-		t.Fatal("unexpected model submissions", approvals, denials)
+	if submissions != 12 || denials != 0 || string(calls) != strings.Repeat("call\n", submissions) || !strings.Contains(string(prompt), "通行管理") || strings.Contains(string(prompt), ".md") {
+		t.Fatal("unexpected model submissions", submissions, denials)
 	}
 }

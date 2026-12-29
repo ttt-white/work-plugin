@@ -1,18 +1,26 @@
-import { memo,useEffect,useRef,useState } from 'react';
-import { ArrowUpRight, BookOpen, Check, ChevronDown, Copy, FileSearch, RotateCcw, Search, TextQuote } from 'lucide-react';
+import { memo,useState } from 'react';
+import { ArrowUpRight, BookOpen, ChevronDown, FileCode2, FileSearch, FileText, ListChecks, RotateCcw, Search, TextQuote } from 'lucide-react';
+import { ProcedureAnswer } from './procedure-answer';
+import { CopyAnswer } from './copy-answer';
 import brandMark from '../src/knowledge-base.svg?inline';
 import { Alert,AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Empty,EmptyDescription,EmptyHeader,EmptyMedia,EmptyTitle } from '@/components/ui/empty';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/class-names';
-import { focusHit,keyOf,layerName,layers,modelName,type Hit,type Focus,type Turn } from '@/lib/kb';
-import { Marked } from './library';
+import { focusHit,keyOf,layers,modelName,type Hit,type Focus,type Turn } from '@/lib/kb';
 
 type Reading=(focus:Focus,terms:string[])=>void;
 function Answer({turn,read}:{turn:Turn;read:Reading}){
+  const cite=(id:number)=>{
+    const h=turn.hits[id-1];
+    if(!h)return null;
+    return <Button variant="secondary" size="icon-xs" key={id} className="mx-0.5 size-[18px] rounded-full align-[1px] text-[11px] font-medium tabular-nums text-muted-foreground hover:text-foreground" aria-label={'引用 '+id+' '+h.title} title={h.path+' · L'+h.start} onClick={()=>read(focusHit(h),turn.terms)}>{id}</Button>;
+  };
+  if(turn.procedure)return <ProcedureAnswer procedure={turn.procedure} cite={cite} openGuide={id=>{
+    const h=turn.hits[id-1];if(h)read({...focusHit(h),line:1,until:1},turn.terms);
+  }}/>;
   const lines=turn.answer?.split('\n')??[];
   return <div data-testid="answer" className="space-y-2 text-sm leading-6 whitespace-pre-wrap select-text [overflow-wrap:anywhere] sm:text-[15px] sm:leading-7">
     {lines.map((line,i)=>{
@@ -27,66 +35,40 @@ function Answer({turn,read}:{turn:Turn;read:Reading}){
   </div>;
 }
 
-function CopyAnswer({text}:{text:string}) {
-  const [state,setState]=useState('');
-  const timer=useRef<number | undefined>(undefined);
-  useEffect(()=>()=>clearTimeout(timer.current),[]);
-  async function copy(){
-    let copied=false;
-    try {await navigator.clipboard.writeText(text);copied=true;}
-    catch {
-      // Sandboxed Work frames may expose only the user-initiated copy event.
-      const put=(event:ClipboardEvent)=>{
-        if(!event.clipboardData)return;
-        event.preventDefault();event.clipboardData.setData('text/plain',text);copied=true;
-      };
-      document.addEventListener('copy',put,{once:true});
-      try {document.execCommand('copy');}catch { /* Show the manual alternative below. */ }
-      finally {document.removeEventListener('copy',put);}
-    }
-    setState(copied?'已复制':'请选中回答后复制');
-    clearTimeout(timer.current);timer.current=window.setTimeout(()=>setState(''),2000);
-  }
-  return <><Button size="icon-toolbar" variant="chat-tool" title="复制回答" aria-label="复制回答" onClick={()=>void copy()}>
-    {state==='已复制'?<Check data-icon="inline-start"/>:<Copy data-icon="inline-start"/>}
-  </Button>{state&&<span role="status" className="text-xs text-muted-foreground">{state}</span>}</>;
+function SourceFile({hit,terms,read,selecting,checked,pick,index}:{hit:Hit;terms:string[];read:Reading;selecting:boolean;checked:boolean;pick:(h:Hit)=>void;index:number}){
+  const name=hit.path.split('/').at(-1)||hit.title;
+  const Icon=hit.layer==='code'?FileCode2:FileText;
+  const lines='L'+hit.start+(hit.end>hit.start?'–'+hit.end:'');
+  return <div className="flex min-w-0 items-center gap-1" data-testid="evidence">
+    {selecting&&<Checkbox className="ml-2" aria-label={'选择第 '+index+' 条证据'} checked={checked} onCheckedChange={()=>pick(hit)}/>}
+    <Button size="toolbar" variant="ghost" className="min-w-0 max-w-full shrink justify-start text-left text-[13px] font-normal"
+      title={hit.path+' · '+lines} onClick={()=>read(focusHit(hit),terms)}>
+      <Icon data-icon="inline-start" className="size-3.5 text-muted-foreground"/><span className="truncate">{name}</span>
+      {selecting&&<span className="font-mono text-[11px] text-muted-foreground">{lines}</span>}
+    </Button>
+  </div>;
 }
-function Evidence({hit:h,index,terms,read,checked,pick,disabled}:{hit:Hit;index:number;terms:string[];read:Reading;checked:boolean;pick:(h:Hit)=>void;disabled:boolean}){
-  const heading=h.heading.split(' › ').slice(1).join(' / ');
-  return <article className={cn('flex min-w-0 gap-3 border-b py-3 last:border-none',checked&&'bg-muted/40')} data-testid="evidence">
-    <Checkbox className="mt-1.5 ml-0.5" aria-label={'选择第 '+index+' 条证据'} checked={checked} disabled={disabled} onCheckedChange={()=>pick(h)}/>
-    <div className="min-w-0 flex-1 space-y-1.5">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="font-mono text-xs tabular-nums text-muted-foreground">[{index}]</span>
-        <Badge variant="outline" className="rounded-md px-1.5 text-[11px]">{h.system}</Badge>
-        <Button size="inline" variant="link" className="h-auto min-w-0 max-w-full shrink justify-start whitespace-normal text-left text-[13px] font-semibold text-foreground [overflow-wrap:anywhere]" title={h.path} onClick={()=>read(focusHit(h),terms)}>{h.title}<ArrowUpRight data-icon="inline-end" className="ml-1 size-3.5 text-muted-foreground"/></Button>
-        {h.layer!=='current'&&<Badge variant="secondary" className="text-[11px]">{layerName(h.layer)}</Badge>}
-        <Button variant="ghost-muted" size="xs" className="ml-auto font-mono text-[11px]" onClick={()=>read(focusHit(h),terms)} aria-label={'打开原文 '+index+' 第 '+h.start+' 行'}>L{h.start}{h.end>h.start?'–'+h.end:''}</Button>
-      </div>
-      <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"><span className="shrink-0">{h.reason}</span><span>·</span><span className="truncate" title={h.path+' · '+h.heading}>{h.system==='FMS'?(h.module==='plugin'?'宿主插件':h.layer==='scan'?'扫描':h.module==='fms'?'业务专题':'独立 Web'):h.module.replace(/^DMP\.Core\.Cps\./i,'').replace(/\.dll$/i,'')}{heading?' / '+heading:''}</span></div>
-      <p className="line-clamp-3 text-[13px] leading-[1.7] text-foreground/85 [overflow-wrap:anywhere]"><Marked text={h.excerpt} terms={terms}/></p>
-      {h.sources.length>0&&<p className="truncate font-mono text-[11px] text-muted-foreground" title={h.sources.join('\n')}>{h.sources.join(' · ')}</p>}
-    </div>
-  </article>;
-}
-export const Reply=memo(function Reply({turn,latest,selected,pick,read,retry}:{turn:Turn;latest:boolean;selected:Hit[];pick:(h:Hit)=>void;read:Reading;retry?:()=>void}){
-  const [open,setOpen]=useState<boolean>(),[more,setMore]=useState(false);
+export const Reply=memo(function Reply({turn,latest,canTask,selected,pick,read,retry}:{turn:Turn;latest:boolean;canTask:boolean;selected:Hit[];pick:(h:Hit)=>void;read:Reading;retry?:()=>void}){
+  const [open,setOpen]=useState<boolean>(),[choosing,setChoosing]=useState(false);
   const ask=turn.mode==='ask';
-  const pending=['working','first','review','ranked','answer'].includes(turn.phase);
-  const first=turn.phase==='first'||turn.phase==='review';
+  const pending=['working','first','model','ranked','answer'].includes(turn.phase);
+  const first=turn.phase==='first'||turn.phase==='model';
   const work=turn.mode!=='search'&&turn.preference.source==='work';
   const cited=!!turn.answer && /\[\d+\]/.test(turn.answer);
   const expanded=open??(latest && (!ask || (!pending&&!cited&&turn.phase==='done')));
-  const visible=more?turn.hits:turn.hits.slice(0,5);
+  const selecting=choosing&&canTask&&!pending;
+  // A preview starts at the best hit. Task selection preserves individual ranges.
+  const files=turn.hits.filter((h,i,hits)=>hits.findIndex(x=>x.path===h.path)===i);
+  const visible=selecting?turn.hits:files;
   const excerpt=turn.quote,source=excerpt&&turn.hits[excerpt.ref-1];
   const title=ask?'知识库':turn.mode==='search'?'全文搜索':'智能检索';
-  const status=turn.phase==='working'?'正在检索':turn.phase==='review'?'等待 Work 确认和检索':first?'正在筛选原文':turn.phase==='answer'?'正在回答':'正在核对依据';
+  const status=turn.phase==='working'?'正在检索':turn.phase==='model'?'Work 正在筛选原文':first?'正在筛选原文':turn.phase==='answer'?'正在回答':'正在核对依据';
   const retryable=turn.phase==='error'||turn.phase==='stopped'||(work && turn.phase==='done' && turn.engine!=='work');
   const scope=(turn.scope.system||'全部系统')+' · '+layers[turn.scope.layer];
   const details=[scope,turn.timing&&'检索 '+Math.round(turn.timing.total)+' ms',turn.timing?.answer&&'回答 '+(turn.timing.answer/1000).toFixed(1)+' s',turn.engine==='work'&&modelName(turn.preference)].filter(Boolean).join(' · ');
   return <section className="min-w-0 space-y-5" data-testid="turn" data-phase={turn.phase}>
     <div className="flex justify-end" data-author="user">
-      <div className="max-w-[85%] min-w-0 rounded-xl border border-border/60 bg-muted px-3 py-2 text-sm leading-6 whitespace-pre-wrap select-text [overflow-wrap:anywhere] sm:max-w-[80%]" title={scope}>{turn.question}</div>
+      <div className="max-w-[90%] min-w-0 rounded-[20px] bg-muted px-4 py-2 text-sm leading-6 whitespace-pre-wrap select-text [overflow-wrap:anywhere] sm:max-w-[80%]" title={scope}>{turn.question}</div>
     </div>
     <div data-author="assistant" aria-live="polite" aria-busy={pending} className="min-w-0 space-y-2.5">
       <div className="flex min-h-5 items-center gap-2 text-xs text-muted-foreground">
@@ -94,6 +76,7 @@ export const Reply=memo(function Reply({turn,latest,selected,pick,read,retry}:{t
         <span className="shrink-0 text-[13px] font-semibold text-foreground" title={details}>{title}</span>
         {pending&&<span className="flex items-center gap-1.5" role="status"><Spinner className="size-3"/>{status}</span>}
         {turn.phase==='stopped'&&<span role="status">已停止</span>}
+        {!pending&&ask&&turn.elapsed!==undefined&&<span title={details}>用时 {turn.elapsed<1000?'不到 1 秒':Math.floor(turn.elapsed/60000)?Math.floor(turn.elapsed/60000)+' 分 '+Math.floor((turn.elapsed%60000)/1000)+' 秒':(turn.elapsed/1000).toFixed(1)+' 秒'}</span>}
         {!pending&&!ask&&<span className="truncate" title={details}>{scope}</span>}
       </div>
       {turn.problem&&<Alert variant="destructive"><AlertDescription>{turn.problem}</AlertDescription></Alert>}
@@ -108,18 +91,20 @@ export const Reply=memo(function Reply({turn,latest,selected,pick,read,retry}:{t
       {!pending && turn.phase==='done' && !turn.hits.length && !turn.answer&&<Empty className="py-6"><EmptyHeader><EmptyMedia variant="icon"><FileSearch/></EmptyMedia><EmptyTitle>没有找到匹配原文</EmptyTitle><EmptyDescription>试试缩短关键词，或扩大系统与资料范围。</EmptyDescription></EmptyHeader></Empty>}
       {(!!turn.hits.length || !pending)&&<div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
         {!!turn.hits.length&&<Button size="toolbar" variant="ghost-muted" title={details} aria-expanded={expanded} className="mr-1 rounded-full bg-muted px-2.5" onClick={()=>setOpen(!expanded)}>
-          <BookOpen data-icon="inline-start"/>{turn.hits.length} 条原文<ChevronDown data-icon="inline-end" className={cn('size-3 transition-transform',expanded&&'rotate-180')}/>
+          <BookOpen data-icon="inline-start"/>{visible.length} 条原文<ChevronDown data-icon="inline-end" className={cn('size-3 transition-transform',expanded&&'rotate-180')}/>
+        </Button>}
+        {expanded&&!!turn.hits.length&&canTask&&!pending&&<Button variant="chat-tool" size="icon-toolbar"
+          title={selecting?'结束选择':'选择原文带入任务草稿'} aria-label={selecting?'结束选择':'选择原文'} aria-pressed={selecting} onClick={()=>setChoosing(v=>!v)}>
+          <ListChecks data-icon="inline-start"/>
         </Button>}
         {!pending&&turn.answer&&<CopyAnswer text={turn.answer}/>}
         {!pending&&latest&&retryable&&<Button variant="ghost-muted" size="toolbar" onClick={retry}><RotateCcw data-icon="inline-start"/>重试</Button>}
         {!pending&&latest&&ask&&!retryable&&<Button variant="chat-tool" size="icon-toolbar" title="重新回答" aria-label="重新回答" onClick={retry}><RotateCcw data-icon="inline-start"/></Button>}
       </div>}
-      {!!turn.hits.length&&expanded&&<div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b pb-2 text-xs leading-5 text-muted-foreground">
-          <span className="min-w-0 truncate" title={details}>{details}</span>{!first&&<span>勾选后可带入任务</span>}
-        </div>
-        {visible.map((h,i)=><Evidence hit={h} key={keyOf(h)} index={i+1} terms={turn.terms} checked={selected.some(x=>keyOf(x)===keyOf(h))} disabled={first} read={read} pick={pick}/>)}
-        {turn.hits.length>5&&<Button variant="ghost-muted" size="toolbar" className="mt-1 w-full" onClick={()=>setMore(v=>!v)}><BookOpen data-icon="inline-start"/>{more?'收起':'查看其余 '+(turn.hits.length-5)+' 条依据'}</Button>}
+      {!!visible.length&&expanded&&<div className="grid min-w-0 gap-0.5" data-testid="source-files">
+        {selecting&&<p className="px-2 pb-1 text-xs text-muted-foreground">勾选要带入 Work 任务草稿的片段</p>}
+        {visible.map((h,i)=><SourceFile hit={h} key={keyOf(h)} index={i+1} terms={turn.terms} selecting={selecting}
+          checked={selected.some(x=>keyOf(x)===keyOf(h))} read={read} pick={pick}/>)}
       </div>}
     </div>
   </section>;

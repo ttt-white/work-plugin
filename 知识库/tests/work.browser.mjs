@@ -41,7 +41,12 @@ for(const engine of [webkit,chromium]){
       await f.getByText(/本地问答模型或运行环境尚未就绪/).waitFor();
       const rows=f.getByTestId('evidence');assert(await rows.count()>=1);
       await noOverflow(f);
-      await button(f,/打开原文 1 第/).click();
+      assert.equal(await f.getByRole('checkbox').count(),0);
+      const files=await rows.allInnerTexts();
+      assert(files.every(name=>/^[^/\n]+\.md$/.test(name)),JSON.stringify(files));
+      assert.equal(files.filter(name=>name==='工作单.md').length,1);
+      await view.capture(name+'-source-files');
+      await button(f,'工作单.md').click();
       await f.locator('[data-testid=original] [data-focus=true]').first().waitFor();
       assert(await f.locator('[data-testid=original] mark').count()>0);
       assert.equal(await f.locator('[data-testid=original] script').count(),0);
@@ -50,6 +55,7 @@ for(const engine of [webkit,chromium]){
       await button(f,/业务关联/).click();await button(f.getByRole('dialog'),/作业调度/).click();
       await f.getByText('DMP/调度/调度.md',{exact:true}).waitFor();
       await page.keyboard.press('Escape');await f.getByTestId('original').waitFor({state:'hidden'});
+      await button(f,'选择原文').click();
       await f.getByRole('checkbox',{name:'选择第 1 条证据'}).last().click();
       await button(f,'任务草稿').click();
       await f.getByText(/云端智能体/).waitFor();checkNoCalls(hostCalls);
@@ -62,7 +68,7 @@ for(const engine of [webkit,chromium]){
       assert.equal(command,'kb-evidence');assert.equal(destination,'workbench');assert.match(input,/CPS\/生产\/工作单.md/);assert.doesNotMatch(input,/DMP\/调度\/调度.md L|保留这个草稿|本地问答模型|\[2\]/);
       await button(f,'清空选择').click();await button(f,'新对话').click();
       await button(f,'全文搜索').click();await edit.fill('/demo/orders/{id}/begin');await edit.press('Enter');
-      await f.getByText(/标识符匹配/).first().waitFor();
+      await f.getByTestId('source-files').getByText('工作单.md').first().waitFor();
       await button(f,'新对话').click();
       const filter=f.getByLabel('查找文档');await filter.fill('工作单');
       await filter.evaluate(el=>new Promise(resolve=>requestAnimationFrame(()=>resolve())));
@@ -90,7 +96,7 @@ for(const engine of [webkit,chromium]){
       assert.equal(await f.getByRole('option',{name:'历史版本'}).count(),0);
       await f.getByRole('option',{name:'全量扫描'}).click();
       await edit.fill('AutoStartLegacy');await edit.press('Enter');
-      await f.getByText('旧版扫描',{exact:true}).first().waitFor();await noOverflow(f);
+      await f.getByTestId('source-files').getByText('说明.md',{exact:true}).first().waitFor();await noOverflow(f);
       await view.theme('light');await f.locator('html.light').waitFor({state:'attached'});
       await edit.fill('仍然保留');await post({kind:'panelMethods',methods:['work.openTask']});
       await button(f,'打开知识库整页').waitFor({state:'hidden'});assert.equal(await edit.inputValue(),'仍然保留');

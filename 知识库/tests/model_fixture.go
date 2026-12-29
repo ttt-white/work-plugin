@@ -36,11 +36,16 @@ rl.on('line',async row=>{
   fs.appendFileSync(process.env.KB_FIXTURE_CALLS,'call\n');
   send({type:'message_update',assistantMessageEvent:{type:'thinking_delta',delta:'ignored'}});
   const facts=JSON.parse(msg.message.split('\n').at(-1));
-  const candidate=facts.candidates.find(c=>c.lines.some(l=>l.includes('工位可用才能开工')));
-  const line=candidate.lines.findIndex(l=>l.includes('工位可用才能开工'))+1;
-  const text=candidate.lines[line-1];
-  const data=JSON.stringify({matches:[{id:candidate.id,line,text}],terms:[]});
-  const split=data.indexOf(text)+2;
+  const match=part=>{
+    const candidate=facts.candidates.find(c=>c.lines.some(l=>l.includes(part)));
+    const line=candidate.lines.findIndex(l=>l.includes(part))+1;
+    return {id:candidate.id,line,text:candidate.lines[line-1]};
+  };
+  const flow=msg.message.includes('JSON Lines');
+  const first=match(flow?'通行管理':'工位可用才能开工');
+  const intro=JSON.stringify({kind:'intro',...first})+'\n';
+  const data=flow?intro+[['check','个人'],['check','PLAN'],['check','保存信息'],['step','选择可用园区'],['step','登记'],['step','保存信息'],['step','点击提交'],['step','通行记录']].map(([kind,part])=>JSON.stringify({kind,...match(part)})).join('\n'):JSON.stringify({matches:[first],terms:[]});
+  const split=flow?intro.length:data.indexOf(first.text)+2;
   chunk(data.slice(0,split));
   const gate=process.env.KB_FIXTURE_GATE;
   if(gate&&!msg.message.includes('只做检索')){

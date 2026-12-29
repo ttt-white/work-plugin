@@ -18,6 +18,13 @@ const limit=(data,n)=>Buffer.byteLength(JSON.stringify(data??null))<=n;
 export function connect(work,initial){
   const pending=new Map();let seq=0,child,closed=false,changing;
   let selected=preference(initial)??local;
+  // Serialize the authority lookup, not the actual search. Older replies cannot
+  // restore a removed project after a newer selection reaches the daemon.
+  let links=Promise.resolve();
+  const linked=async()=>{
+    if(!work.host?.has?.('project.linked'))return [];
+    try{return await work.host.call('project.linked',{});}catch{return [];}
+  };
   function sendEvent(event,payload){
     if(!closed && limit(payload,240*1024))work.panels.post(event,payload,{panel});
   }
@@ -82,20 +89,31 @@ export function connect(work,initial){
       changing=configure(input).finally(()=>{changing=null;});
       return changing;
     }
-    if(changing)await changing;
-    if(closed || signal.aborted)return {error:'已停止'};
-    if((name==='kb.prepare'||name==='kb.resolve') && (selected.source!=='work'||input?.agent!==selected.agent||input?.model!==selected.model))return {error:'检索模型已切换，请重新提交。'};
-    const id=++seq,proc=start(),token=validID(input?.requestId)?input.requestId:null;
+    // Register cancellation before the first asynchronous authority check.
+    const id=++seq,token=validID(input?.requestId)?input.requestId:null;
     return new Promise(resolve=>{
       const finish=reply=>{
         clearTimeout(timer);signal.removeEventListener('abort',abort);pending.delete(id);
         if(name==='kb.status' && reply.value)reply.value.preference=selected;
         resolve(reply);
       };
-      const abort=(timeout=false)=>{if(proc.connected)proc.send({type:'cancel',id},()=>{});finish({error:timeout===true?'请求超时，请重试。':'已停止'});};
+      let proc;
+      const abort=(timeout=false)=>{if(proc?.connected)proc.send({type:'cancel',id},()=>{});finish({error:timeout===true?'请求超时，请重试。':'已停止'});};
       const timer=setTimeout(()=>abort(true),110000);timer.unref();
-      pending.set(id,{finish,signal,token,proc,abort,view:origin.view});signal.addEventListener('abort',abort,{once:true});
-      proc.send({type:'request',id,name,input:input??{},localModels:selected.source==='local'},err=>{if(err)finish({error:'无法连接本地进程'});});
+      const entry={finish,signal,token,abort,view:origin.view};
+      pending.set(id,entry);
+      signal.addEventListener('abort',abort,{once:true});
+      async function dispatch(){
+        const projects=await (links=links.then(linked));
+        if(changing)await changing;
+        if(!pending.has(id))return;
+        if(closed || signal.aborted)return abort();
+        if((name==='kb.prepare'||name==='kb.resolve') && (selected.source!=='work'||input?.agent!==selected.agent||input?.model!==selected.model))
+          return finish({error:'检索模型已切换，请重新提交。'});
+        entry.proc=proc=start();
+        proc.send({type:'request',id,name,projects,input:input??{},localModels:selected.source==='local'},err=>{if(err)finish({error:'无法连接本地进程'});});
+      }
+      void dispatch().catch(()=>finish({error:'无法连接本地进程'}));
     });
   }
   function close(){

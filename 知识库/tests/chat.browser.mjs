@@ -37,7 +37,7 @@ for(const engine of [webkit, chromium]) {
     try {
       await f.getByText(/全库 5 份/).first().waitFor();
       await post({kind:'panelMethods',methods:['knowledge.models','knowledge.retrieve']});
-      await f.getByText(/提交后由 Work 确认/).first().waitFor();
+      await f.getByText(/已连接 Work 模型/).first().waitFor();
       // The same suite runs against older Work installations without events.
       const first=await send('工单开工');
       assert.equal(first.selected.length,2);

@@ -7,6 +7,9 @@ export function supportsModelStream() {
   const { host } = api();
   return !!host?.has?.('model.list') && host.has('model.generate');
 }
+export function supportsLinkedModel() {
+  return supportsModelStream() && api().host.has('model.begin');
+}
 export function supportsWorkModel() {
   const { host } = api();
   return supportsModelStream() || (!!host?.has?.('knowledge.models') && host.has('knowledge.retrieve'));
@@ -20,9 +23,16 @@ export async function workModels(refresh = false): Promise<KnowledgeModel[]> {
     : await host.call('knowledge.models', { refresh });
   if (!Array.isArray(models)) throw Error('Work 模型列表格式无效。');
   const seen = new Set<string>();
-  return models.filter(m => {
-    if (!m || typeof m.agent !== 'string' || !m.agent.trim() || typeof m.model !== 'string' || !m.model.trim() ||
-        (m.label != null && typeof m.label !== 'string')) return false;
+  return models.filter((m) => {
+    if (
+      !m ||
+      typeof m.agent !== 'string' ||
+      !m.agent.trim() ||
+      typeof m.model !== 'string' ||
+      !m.model.trim() ||
+      (m.label != null && typeof m.label !== 'string')
+    )
+      return false;
     const key = JSON.stringify([m.agent, m.model]);
     if (seen.has(key)) return false;
     seen.add(key);
@@ -30,32 +40,64 @@ export async function workModels(refresh = false): Promise<KnowledgeModel[]> {
   });
 }
 
-type Prepared = { result: Result; question: string; candidates: KnowledgeCandidate[]; snapshot: string };
+type Prepared = {
+  procedure?: boolean;
+  fallback?: Pick<Result, 'answer' | 'procedure' | 'supported'>;
+  result: Result;
+  question: string;
+  candidates: KnowledgeCandidate[];
+  snapshot: string;
+};
 type Query = Scope & { query: string; history: string[]; requestId: string; searchOnly: boolean };
 export async function retrieveWithWork(
-  input: Query, selected: Extract<Preference, {source:'work'}>, signal: AbortSignal, ready: (result: Result) => void,
+  input: Query,
+  selected: Extract<Preference, { source: 'work' }>,
+  signal: AbortSignal,
+  ready: (result: Result) => void,
   update: (result: Result) => void,
 ): Promise<Result> {
   const { agent, model } = selected;
-  const request = { ...input, agent, model };
-  const { result, question, snapshot, candidates } = await call<Prepared>('prepare', request, signal);
+  const request = { ...input, agent, model, structured: supportsModelStream() };
+  const { host } = api();
+  // Capture the submit gesture before local retrieval can outlast user activation.
+  // The selection stays in this call and is never part of the model prompt.
+  const linked = supportsLinkedModel();
+  const [choice, { result, question, snapshot, candidates, procedure, fallback }] = await Promise.all([
+    linked ? host.call('model.begin', { key: 'kb.model.v1', agent, model }, { signal }).catch(() => null) : null,
+    call<Prepared>('prepare', request, signal),
+  ]);
   signal.throwIfAborted();
-  const original = (message: string) => ({ ...result, warnings: [...result.warnings, message + ' 仅显示本机检索结果。'] });
+  const resolve = (text: string, check: AbortSignal, partial = false) =>
+    call<Result>('resolve', { ...request, reply: { snapshot, text, partial } }, check);
+  const original = async (message: string) => {
+    signal.throwIfAborted();
+    const current = fallback ? await resolve('{}', signal) : result;
+    return {
+      ...current,
+      warnings: [
+        ...current.warnings,
+        message + (current.procedure ? ' 已按本机原文章节整理。' : ' 仅显示本机检索结果。'),
+      ],
+    };
+  };
   if (!supportsWorkModel()) return original(unavailable);
+  if (linked && (!choice || typeof choice.selection !== 'string' || !choice.selection || !supportsLinkedModel())) {
+    return original('Work 模型关联不可用，请检查所选模型后重试。');
+  }
   ready(result);
-  const resolve = (text: string, check: AbortSignal) =>
-    call<Result>('resolve', { ...request, reply: { snapshot, text } }, check);
   const preview = new AbortController();
   const checking = AbortSignal.any([signal, preview.signal]);
   // Verify once per new selection, not once per token. Keep the newest prefix
   // while the Worker rechecks the original files, scope and index generation.
-  let latest: Preview | undefined, verified: Result | undefined, shown = '';
+  let latest: Preview | undefined,
+    verified: Result | undefined,
+    shown = '';
   function publish() {
     if (checking.aborted || !verified?.answer || !latest) return;
     const answer = visibleAnswer(verified.answer, latest.fragment);
     if (!answer || answer === shown || !answer.startsWith(shown)) return;
     shown = answer;
-    update({...verified, answer});
+    update({ ...verified, answer });
   }
   function progress(next?: Preview) {
     if (checking.aborted || !next || !Array.isArray(next.matches)) return;
@@ -65,35 +107,92 @@ export async function retrieveWithWork(
     const used = new Set<number>();
     for (const [i, m] of matches.entries()) {
       const prior = previous[i];
-      if (!m || !Number.isInteger(m.id) || !Number.isInteger(m.line) || used.has(m.id) || m.line < 0 ||
-          !candidates[m.id - 1] || m.line > candidates[m.id - 1]!.lines.length ||
-          (prior && (m.id !== prior.id || m.line !== prior.line))) return;
+      if (
+        !m ||
+        !Number.isInteger(m.id) ||
+        !Number.isInteger(m.line) ||
+        used.has(m.id) ||
+        m.line < 0 ||
+        !candidates[m.id - 1] ||
+        m.line > candidates[m.id - 1]!.lines.length ||
+        (prior && (m.id !== prior.id || m.line !== prior.line))
+      )
+        return;
       used.add(m.id);
     }
     latest = next;
     if (matches.length === previous.length) return publish();
     verified = undefined;
-    void resolve(JSON.stringify({ matches }), checking).then(partial => {
-      if (checking.aborted || matches.length !== latest?.matches.length || partial.engine !== 'work' || !partial.supported) return;
-      verified = partial;
-      publish();
-    }).catch(() => { /* Final resolution reports a changed snapshot or missing file. */ });
+    void resolve(JSON.stringify({ matches }), checking)
+      .then((partial) => {
+        if (
+          checking.aborted ||
+          matches.length !== latest?.matches.length ||
+          partial.engine !== 'work' ||
+          !partial.supported
+        )
+          return;
+        verified = partial;
+        publish();
+      })
+      .catch(() => {
+        /* Final resolution reports a changed snapshot or missing file. */
+      });
   }
-  let raw = '', response: KnowledgeResponse;
+  let raw = '',
+    response: KnowledgeResponse;
+  // Resolve completed records as they arrive. Coalesce faster model bursts
+  // while a file check is pending, and ignore late previews after stop/final.
+  let checked = 0,
+    verifying = false;
+  async function publishRows() {
+    if (verifying || checking.aborted) return;
+    verifying = true;
+    try {
+      while (!checking.aborted) {
+        const end = raw.trimEnd().endsWith('}') ? raw.length : raw.lastIndexOf('\n') + 1;
+        if (end <= checked) break;
+        checked = end;
+        const part = await resolve(raw.slice(0, end), checking, true);
+        if (!checking.aborted && part.procedure && part.answer) update(part);
+      }
+    } catch {
+      /* Final verification will surface a missing file or changed scope. */
+    } finally {
+      verifying = false;
+    }
+  }
   const onDelta = (delta: string) => {
     if (checking.aborted || typeof delta !== 'string' || !delta || raw.length > 8192) return;
     raw += delta;
-    if (raw.length <= 8192) progress(readPreview(raw));
+    if (raw.length <= 8192) {
+      if (procedure) void publishRows();
+      else progress(readPreview(raw));
+    }
   };
   try {
-    const { host } = api();
     response = supportsModelStream()
-      ? await host.call('model.generate', {agent, model, prompt:workPrompt(question, candidates, input.searchOnly)}, {
-          signal, onDelta: input.searchOnly ? undefined : onDelta,
-        })
-      : await host.call('knowledge.retrieve', {agent, model, question, candidates}, {
-          signal, onProgress: input.searchOnly ? undefined : matches => progress({ matches }),
-        });
+      ? await host.call(
+          'model.generate',
+          {
+            agent,
+            model,
+            prompt: workPrompt(question, candidates, input.searchOnly, procedure),
+            ...(choice && { selection: choice.selection }),
+          },
+          {
+            signal,
+            onDelta: input.searchOnly ? undefined : onDelta,
+          },
+        )
+      : await host.call(
+          'knowledge.retrieve',
+          { agent, model, question, candidates },
+          {
+            signal,
+            onProgress: input.searchOnly ? undefined : (matches) => progress({ matches }),
+          },
+        );
   } catch {
     signal.throwIfAborted();
     return original('Work 模型调用失败，请检查模型、登录状态和权限后重试。');
@@ -101,8 +200,15 @@ export async function retrieveWithWork(
     preview.abort();
   }
   signal.throwIfAborted();
-  if (response && typeof response === 'object' && 'cancelled' in response && response.cancelled) return original('已取消 Work 模型调用。');
-  if (!response || typeof response !== 'object' || !('text' in response) || typeof response.text !== 'string' || response.text.length > 8192) {
+  if (response && typeof response === 'object' && 'cancelled' in response && response.cancelled)
+    return original('已取消 Work 模型调用。');
+  if (
+    !response ||
+    typeof response !== 'object' ||
+    !('text' in response) ||
+    typeof response.text !== 'string' ||
+    response.text.length > 8192
+  ) {
     return original('Work 模型未返回有效的检索结果。');
   }
   return resolve(response.text, signal);

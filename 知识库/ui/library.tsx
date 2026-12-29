@@ -108,9 +108,10 @@ export function Reader({focus,terms,close}:{focus:Focus|null;terms:string[];clos
       </SheetHeader>
       {error?<Alert variant="destructive" className="rounded-none"><AlertDescription>{error}</AlertDescription></Alert>:!doc?<div className="m-auto"><Spinner/></div>:<>
         <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2 text-xs text-muted-foreground">
+          {doc.layer==='code'?<><Badge variant="secondary">项目源码</Badge><span className="min-w-0 truncate">{doc.module}</span></>:<>
           <Badge variant="secondary">{doc.system}</Badge><span>{layerName(doc.layer)}</span>
           <span className="font-mono" title={doc.revision}>{doc.revision.slice(0,10)||'未标注版本'}</span>
-          <Button variant={links?'secondary':'ghost'} className="ml-auto" size="toolbar" aria-pressed={links} onClick={()=>setLinks(v=>!v)}><GitBranch data-icon="inline-start"/>{links?'返回原文':'业务关联'} {doc.links.length}</Button>
+          <Button variant={links?'secondary':'ghost'} className="ml-auto" size="toolbar" aria-pressed={links} onClick={()=>setLinks(v=>!v)}><GitBranch data-icon="inline-start"/>{links?'返回原文':'业务关联'} {doc.links.length}</Button></>}
         </div>
         {links?<div className="scrollbar-sleek flex-1 overflow-y-auto p-4">
           <p className="mb-3 text-xs leading-5 text-muted-foreground">依据章节互引和共用技术标识关联。共享标识需要进一步核对调用方向。</p>

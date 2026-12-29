@@ -1,13 +1,14 @@
 diff --git a/internal/backend/plugin_model.go b/internal/backend/plugin_model.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..afeff19794270553d48b615ea51c9df551b10256
+index 0000000000000000000000000000000000000000..219a6bba0fa26614c6ee30a9c8382b0382237b43
 --- /dev/null
 +++ b/internal/backend/plugin_model.go
-@@ -0,0 +1,210 @@
+@@ -0,0 +1,289 @@
 +package backend
 +
 +import (
 +	"context"
++	"crypto/rand"
 +	"encoding/json"
 +	"errors"
 +	"os"
@@ -21,6 +22,7 @@ index 0000000000000000000000000000000000000000..afeff19794270553d48b615ea51c9df5
 +
 +const (
 +	pluginModelList     = "model.list"
++	pluginModelBegin    = "model.begin"
 +	pluginModelGenerate = "model.generate"
 +)
 +
@@ -36,6 +38,26 @@ index 0000000000000000000000000000000000000000..afeff19794270553d48b615ea51c9df5
 +		return true
 +	}
 +	return false
++}
++
++func pluginModelMethod(name string) bool {
++	return name == pluginModelList || name == pluginModelBegin || name == pluginModelGenerate
++}
++
++// One short-lived selection per frame lets a user submit before the plugin
++// finishes preparing its prompt. This ID cannot execute a model on its own.
++type pluginModelSelection struct {
++	id, key, agent, model string
++	worker                *pluginWorker
++	expires               time.Time
++}
++
++func (s *PluginService) selectedModelLocked(plugin, key, agent, model string) bool {
++	if key == "" || !s.db.Installed[plugin].has("storage:own") {
++		return false
++	}
++	var choice struct{ Source, Agent, Model string }
++	return json.Unmarshal([]byte(s.db.Private[plugin][key]), &choice) == nil && choice.Source == "work" && choice.Agent == agent && choice.Model == model
 +}
 +
 +// Called with s.mu held. Never return provider configuration or credentials.
@@ -58,8 +80,11 @@ index 0000000000000000000000000000000000000000..afeff19794270553d48b615ea51c9df5
 +		}
 +		return models, nil
 +	}
-+	var req struct{ Agent, Model, Prompt string }
-+	if json.Unmarshal(raw, &req) != nil || !pluginModelSupported(req.Agent, req.Model) || strings.TrimSpace(req.Prompt) == "" || len(req.Prompt) > 64<<10 || strings.ContainsRune(req.Prompt, 0) {
++	var req struct{ Agent, Model, Prompt, Key, Selection string }
++	if json.Unmarshal(raw, &req) != nil || !pluginModelSupported(req.Agent, req.Model) {
++		return nil, errors.New("模型无效")
++	}
++	if method == pluginModelGenerate && (strings.TrimSpace(req.Prompt) == "" || len(req.Prompt) > 64<<10 || strings.ContainsRune(req.Prompt, 0)) {
 +		return nil, errors.New("模型或提示内容无效")
 +	}
 +	if _, err := catalog.Lookup(req.Agent, req.Model, ""); err != nil {
@@ -68,14 +93,68 @@ index 0000000000000000000000000000000000000000..afeff19794270553d48b615ea51c9df5
 +	if f.modelRun != nil {
 +		return nil, errors.New("上一次模型调用尚未结束")
 +	}
-+	r := s.stageReviewLocked(f.scope, PluginRef{Key: f.key, Hash: f.hash}, PluginOperation{Kind: pluginModelGenerate, Agent: req.Agent, Model: req.Model, Prompt: req.Prompt})
++	if method == pluginModelBegin {
++		if !s.selectedModelLocked(f.key, req.Key, req.Agent, req.Model) {
++			return nil, errPluginChanged
++		}
++		f.modelSelection = &pluginModelSelection{id: rand.Text(), key: req.Key, agent: req.Agent, model: req.Model, worker: w, expires: time.Now().Add(2 * time.Minute)}
++		s.frames[instance] = f
++		return Frame{"selection": f.modelSelection.id}, nil
++	}
++	var modelKey string
++	if req.Selection != "" {
++		choice := f.modelSelection
++		if choice == nil || choice.id != req.Selection {
++			return nil, errPluginExpired
++		}
++		f.modelSelection = nil
++		s.frames[instance] = f
++		if choice.worker != w || time.Now().After(choice.expires) || choice.agent != req.Agent || choice.model != req.Model || !s.selectedModelLocked(f.key, choice.key, req.Agent, req.Model) {
++			return nil, errPluginChanged
++		}
++		modelKey = choice.key
++	}
++	linkedFrame := ""
++	if modelKey != "" {
++		linkedFrame = instance
++	}
++	r := s.stageFrameReviewLocked(f.scope, PluginRef{Key: f.key, Hash: f.hash}, PluginOperation{Kind: pluginModelGenerate, Agent: req.Agent, Model: req.Model, Prompt: req.Prompt}, linkedFrame)
 +	p := s.pending[r.ID]
 +	p.target, p.worker, p.expires = instance, w, time.Now().Add(2*time.Minute)
++	p.modelKey = modelKey
 +	s.pending[r.ID] = p
++	if modelKey != "" {
++		// Keep the prompt in the service. Only the renderer receives this execution ID.
++		return Frame{"id": r.ID, "linked": true}, nil
++	}
 +	return r, nil
 +}
 +
-+type pluginModelRun struct{ cancel context.CancelFunc }
++type pluginModelRun struct {
++	cancel context.CancelFunc
++	key    string
++}
++
++// Changes from another view must also invalidate prepared and running requests.
++func (s *PluginService) modelChangedLocked(plugin, key string) {
++	for id, f := range s.frames {
++		if f.key != plugin {
++			continue
++		}
++		if f.modelSelection != nil && f.modelSelection.key == key {
++			f.modelSelection = nil
++			s.frames[id] = f
++		}
++		if f.modelRun != nil && f.modelRun.key == key {
++			f.modelRun.cancel()
++		}
++	}
++	for token, p := range s.pending {
++		if p.key == plugin && p.modelKey == key && p.op.Kind == pluginModelGenerate {
++			s.retireLocked(token)
++		}
++	}
++}
 +
 +func (s *PluginService) closeModelLocked(instance string) {
 +	if run := s.frames[instance].modelRun; run != nil {
@@ -114,7 +193,7 @@ index 0000000000000000000000000000000000000000..afeff19794270553d48b615ea51c9df5
 +	}
 +	p.expires = time.Now().Add(2 * time.Minute)
 +	op, cancel := context.WithDeadline(ctx, p.expires)
-+	run := &pluginModelRun{cancel}
++	run := &pluginModelRun{cancel: cancel, key: p.modelKey}
 +	f.modelRun = run
 +	s.frames[p.target] = f
 +	s.mu.Unlock()
@@ -402,10 +481,10 @@ index 0000000000000000000000000000000000000000..c4069139796917162fb40e261a0e4700
 +}
 diff --git a/internal/backend/plugin_model_test.go b/internal/backend/plugin_model_test.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..87e80e4c5c3fdbb2ea8d806142e160e9a7260f3c
+index 0000000000000000000000000000000000000000..3eea25284f03395e9c449ff2ea7f7419d962ebb0
 --- /dev/null
 +++ b/internal/backend/plugin_model_test.go
-@@ -0,0 +1,165 @@
+@@ -0,0 +1,361 @@
 +package backend
 +
 +import (
@@ -571,6 +650,215 @@ index 0000000000000000000000000000000000000000..87e80e4c5c3fdbb2ea8d806142e160e9
 +		t.Fatal("detached frame")
 +	}
 +}
++
++func TestPluginModelLinkedAndProjectSelection(t *testing.T) {
++	ctx := t.Context()
++	s := pluginTestService(t)
++	dir := t.TempDir()
++	for file, text := range map[string]string{
++		"work-plugin.json": `{"manifestVersion":2,"id":"test-linked","name":"项目测试","version":"1.0.0","engines":{"work":">=1.5.0"},"execution":"trusted-worker","main":"worker.mjs","capabilities":["storage:own","agent:launch"],"contributes":{"panels":[{"id":"chat","title":"模型","entry":"panel.html"}]},"leftSidebar":[{"panel":"chat","title":"模型"}]}`,
++		"panel.html":       "<main>test</main>", "worker.mjs": "export function activate() {}",
++	} {
++		if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0600); err != nil {
++			t.Fatal(err)
++		}
++	}
++	m := pluginInstallSource(t, s, plugins.Source{Kind: "folder", Path: dir}).Manifest
++	ref := pluginTestRef(s, 7, m.Key)
++	scope := s.scope(7)
++	if slices.Contains(availableMethods("worker", s.db.Installed[m.Key]), pluginProjectLinked) {
++		t.Fatal("untrusted worker")
++	}
++	trust, err := s.reviewLocked(7, ref, PluginOperation{Kind: "worker"})
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err = s.startWorker(ctx, 7, ref, trust.ID, nil); err != nil {
++		t.Fatal(err)
++	}
++	const left = "linked-panel-1"
++	const right = "linked-panel-2"
++	s.mu.Lock()
++	methods, e1 := s.methodsLocked(7, ref, "panels", "chat", left)
++	_, e2 := s.methodsLocked(7, ref, "panels", "chat", right)
++	worker := s.workers[m.Key]
++	s.mu.Unlock()
++	if e1 != nil || e2 != nil || !slices.Contains(methods, pluginProjectSelect) || slices.Contains(methods, pluginProjectLinked) || slices.Contains(methods, "workspace.readContext") {
++		t.Fatal(methods, e1, e2)
++	}
++	call := func(frame, method, raw string) (any, error) {
++		return s.host(ctx, scope, ref.Key, ref.Hash, "panels", frame, method, []byte(raw), nil)
++	}
++	projects := func() []pluginLinkedProject {
++		t.Helper()
++		reply, err := s.host(ctx, scope, ref.Key, ref.Hash, "worker", "", pluginProjectLinked, []byte("{}"), worker)
++		if err != nil {
++			t.Fatal(err)
++		}
++		return reply.([]pluginLinkedProject)
++	}
++	if _, e := call(left, pluginProjectLinked, "{}"); e == nil || len(projects()) != 0 {
++		t.Fatal("project access before selection")
++	}
++	pick := func(before, ids []string) error {
++		raw, _ := json.Marshal(Frame{"before": before, "selected": ids})
++		_, e := s.projectLinks(7, ref, "panels", left, string(raw))
++		return e
++	}
++	var choices struct{ Projects []pluginLinkedProject }
++	result, err := s.projectLinks(7, ref, "panels", left, "{}")
++	if err != nil || json.Unmarshal([]byte(result), &choices) != nil || len(choices.Projects) != 2 {
++		t.Fatal(result, err)
++	}
++	if _, err = s.projectLinks(8, ref, "panels", left, "{}"); err == nil {
++		t.Fatal("foreign window")
++	}
++	a, b := choices.Projects[0].ID, choices.Projects[1].ID
++	if pick(nil, []string{a, a}) == nil || pick(nil, []string{"not-in-work"}) == nil {
++		t.Fatal("bad selection")
++	}
++	ids := []string{a, b}
++	slices.Sort(ids)
++	if err = pick(nil, ids); err != nil || len(projects()) != 2 || pick(nil, []string{a}) == nil {
++		t.Fatal("multiple/stale selection", err)
++	}
++	path := s.app.Projects.Paths[1]
++	if err = os.Rename(path, path+"-prior"); err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { os.RemoveAll(path + "-prior") })
++	if err = os.Mkdir(path, 0700); err != nil {
++		t.Fatal(err)
++	}
++	if len(projects()) != 1 || projects()[0].ID != a {
++		t.Fatal("replaced directory inherited selection")
++	}
++	if err = pick(ids, []string{}); err != nil || len(projects()) != 0 {
++		t.Fatal(err)
++	}
++	s.app.Models.Models = []Model{{Agent: "pi", Value: "mock/test", Default: true}, {Agent: "pi", Value: "mock/other"}}
++	const begin = `{"key":"model.v1","agent":"pi","model":"mock/test"}`
++	const prompt = `{"prompt":"test","agent":"pi","model":"mock/test"}`
++	const saved = `{"key":"model.v1","value":{"source":"work","agent":"pi","model":"mock/test"}}`
++	if _, e := call(left, pluginModelBegin, begin); e == nil {
++		t.Fatal("missing saved selection")
++	}
++	if _, e := call(left, "storage.set", saved); e != nil {
++		t.Fatal(e)
++	}
++	if _, e := call(left, pluginModelBegin, strings.Replace(begin, "mock/test", "mock/other", 1)); e == nil {
++		t.Fatal("wrong model")
++	}
++	start := func(frame string) string {
++		t.Helper()
++		v, e := call(frame, pluginModelBegin, begin)
++		if e != nil {
++			t.Fatal(e)
++		}
++		return strings.TrimSuffix(prompt, "}") + `,"selection":"` + v.(Frame)["selection"].(string) + `"}`
++	}
++	first := start(left)
++	if _, e := call(right, pluginModelGenerate, first); e == nil {
++		t.Fatal("cross-frame selection")
++	}
++	if _, e := call(left, pluginModelGenerate, strings.Replace(first, "mock/test", "mock/other", 1)); e == nil {
++		t.Fatal("wrong submit model")
++	}
++	if _, e := call(left, pluginModelGenerate, first); e == nil {
++		t.Fatal("reuse after mismatch")
++	}
++	first = start(left)
++	if _, e := call(left, "storage.delete", `{"key":"model.v1"}`); e != nil {
++		t.Fatal(e)
++	}
++	if _, e := call(left, pluginModelGenerate, first); e == nil {
++		t.Fatal("stale selection")
++	}
++	if _, e := call(left, "storage.set", saved); e != nil {
++		t.Fatal(e)
++	}
++	review, e := call(left, pluginModelGenerate, prompt)
++	if e != nil {
++		t.Fatal(e)
++	}
++	token := func(frame string) string {
++		t.Helper()
++		r := start(frame)
++		v, e := call(frame, pluginModelGenerate, r)
++		if e != nil {
++			t.Fatal(e)
++		}
++		if _, e = call(frame, pluginModelGenerate, r); e == nil {
++			t.Fatal("replayed selection")
++		}
++		if v.(Frame)["linked"] != true || len(v.(Frame)) != 2 {
++			t.Fatal("review payload leaked")
++		}
++		return v.(Frame)["id"].(string)
++	}
++	one, two := token(left), token(right)
++	s.mu.Lock()
++	_, kept := s.pending[review.(PluginRequest).ID]
++	_, also := s.pending[one]
++	s.mu.Unlock()
++	if !kept || !also {
++		t.Fatal("one frame retired another's pending operation")
++	}
++	started, stopped := make(chan struct{}), make(chan error, 1)
++	go func() {
++		_, err := s.generateModel(ctx, 7, one, func(string) error { return nil }, func(op context.Context, _ TurnRequest, _ func(string) error) error {
++			close(started)
++			<-op.Done()
++			return op.Err()
++		})
++		stopped <- err
++	}()
++	select {
++	case <-started:
++	case e := <-stopped:
++		t.Fatal(e)
++	case <-time.After(3 * time.Second):
++		t.Fatal("not started")
++	}
++	if _, e := call(right, "storage.set", `{"key":"model.v1","value":{"source":"local"}}`); e != nil {
++		t.Fatal(e)
++	}
++	select {
++	case e := <-stopped:
++		if !errors.Is(e, context.Canceled) {
++			t.Fatal(e)
++		}
++	case <-time.After(3 * time.Second):
++		t.Fatal("not cancelled")
++	}
++	s.mu.Lock()
++	_, pending := s.pending[two]
++	s.mu.Unlock()
++	if pending {
++		t.Fatal("pending after local switch")
++	}
++	if err = pick(nil, []string{a}); err != nil {
++		t.Fatal(err)
++	}
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	if err = s.manageLocked(ref.Key, ref.Hash, "untrust"); err != nil || len(s.db.Installed[m.Key].ProjectLinks) > 0 {
++		t.Fatal("project access after revocation", err)
++	}
++}
+diff --git a/internal/backend/plugin_worker.go b/internal/backend/plugin_worker.go
+index 0aa8dd295162f73a8cb2ed895e1027018499d288..2326c73631d46fce558398a303152f4d1306093b 100644
+--- a/internal/backend/plugin_worker.go
++++ b/internal/backend/plugin_worker.go
+@@ -373,7 +373,7 @@ func (s *PluginService) startWorker(ctx context.Context, id int, ref PluginRef,
+ 	}
+ 	s.mu.Unlock()
+ 	granted := slices.DeleteFunc(slices.Clone(current.Manifest.Capabilities), func(c string) bool { return strings.HasSuffix(c, ":read") && !latest.granted(scope, c) })
+-	_, err = w.call(ctx, "activate", map[string]any{"entry": current.Manifest.Main, "capabilities": granted, "methods": availableMethods("worker", i)}, 10*time.Second)
++	_, err = w.call(ctx, "activate", map[string]any{"entry": current.Manifest.Main, "capabilities": granted, "methods": availableMethods("worker", latest)}, 10*time.Second)
+ 	if err != nil {
+ 		w.log("初始化失败 " + err.Error())
+ 		cancel()
 diff --git a/src/chat/plugins/approval-dialog.tsx b/src/chat/plugins/approval-dialog.tsx
 index fbe69d49c3f0612dfc4ab485a7cdf071624db8fa..a1c6bc594a47492baadcd77ff8ab3c86f944d228 100644
 --- a/src/chat/plugins/approval-dialog.tsx
@@ -608,18 +896,140 @@ index fbe69d49c3f0612dfc4ab485a7cdf071624db8fa..a1c6bc594a47492baadcd77ff8ab3c86
            <div className="flex flex-col gap-3 text-sm leading-6 wrap-anywhere">
              <p>
 diff --git a/src/chat/plugins/debug-events.ts b/src/chat/plugins/debug-events.ts
-index 0f0c6583b268d1c17d4a64a7cf62ae42635d1d39..ba0463ed2a7b6a5f679b7b1403ce50d0248eca1f 100644
+index 0f0c6583b268d1c17d4a64a7cf62ae42635d1d39..2ea6228e0c470ff91e57a23c40d9a40251f1389a 100644
 --- a/src/chat/plugins/debug-events.ts
 +++ b/src/chat/plugins/debug-events.ts
-@@ -21,6 +21,8 @@ const names = new Set([
+@@ -21,6 +21,11 @@ const names = new Set([
    'page.closed',
    'work.openPage',
    'worklog.edit',
 +  'model.list',
++  'model.begin',
++  'project.select',
++  'project.linksChanged',
 +  'model.generate',
    'worklog.generate',
    'worklog.openSource',
  ]);
+diff --git a/src/chat/plugins/project-links.tsx b/src/chat/plugins/project-links.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..adcb24045cb50167d2026e2e98113e86c0b4c0fe
+--- /dev/null
++++ b/src/chat/plugins/project-links.tsx
+@@ -0,0 +1,113 @@
++import { useCallback, useLayoutEffect, useRef, useState } from 'react';
++import type { PluginRef } from '../../mygo';
++import { Button } from '../ui/button';
++import { Checkbox } from '../ui/checkbox';
++import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
++import { Input } from '../ui/input';
++import { Label } from '../ui/label';
++import { callPanel } from './panel-host';
++
++type Choices = { projects: { id: string; name: string; path: string }[]; selected: string[] };
++type Picker = Choices & { name: string; finish: (ids?: string[]) => void };
++
++export function useProjectLinks(visible: boolean) {
++  const [picker, setPicker] = useState<Picker | null>(null);
++  const pending = useRef<Picker | null>(null);
++  const active = useRef(visible);
++  useLayoutEffect(() => {
++    active.current = visible;
++    const hide = () => {
++      if (!visible || document.hidden) pending.current?.finish();
++    };
++    hide();
++    document.addEventListener('visibilitychange', hide);
++    return () => document.removeEventListener('visibilitychange', hide);
++  }, [visible]);
++  const chooseProjects = useCallback(
++    async (name: string, ref: PluginRef, surface: string, nonce: string, signal: AbortSignal) => {
++      const invoke = (params: unknown) => callPanel(ref, surface, nonce, 'work.projectLinks', params, signal);
++      const choices = (await invoke({})) as Choices;
++      if (pending.current || signal.aborted || !active.current || document.hidden) return { changed: false };
++      const selected = await new Promise<string[] | undefined>((resolve) => {
++        const cancel = () => next.finish();
++        const timer = window.setTimeout(cancel, 270000);
++        const next: Picker = {
++          ...choices,
++          name,
++          finish(ids) {
++            if (pending.current !== next) return;
++            pending.current = null;
++            setPicker(null);
++            clearTimeout(timer);
++            signal.removeEventListener('abort', cancel);
++            resolve(ids);
++          },
++        };
++        pending.current = next;
++        signal.addEventListener('abort', cancel, { once: true });
++        setPicker(next);
++      });
++      if (!selected || signal.aborted || !active.current || document.hidden) return { changed: false };
++      const saved = (await invoke({ before: choices.selected, selected })) as { changed: boolean };
++      return { changed: saved.changed === true };
++    },
++    [],
++  );
++  return { chooseProjects, projectDialog: visible && picker ? <ProjectLinks {...picker} /> : null };
++}
++
++function ProjectLinks({ name, projects, selected, finish }: Picker) {
++  const [ids, setIds] = useState(() => projects.filter((p) => selected.includes(p.id)).map((p) => p.id));
++  const [query, search] = useState('');
++  const needle = query.trim().toLowerCase();
++  const rows = projects.filter((p) => (p.name + ' ' + p.path).toLowerCase().includes(needle));
++  return (
++    <Dialog
++      open
++      onOpenChange={(open) => {
++        if (!open) finish();
++      }}
++    >
++      <DialogContent className="plugin-security-chrome max-w-lg gap-3" data-plugin-project-links="">
++        <DialogHeader>
++          <DialogTitle className="text-base font-semibold">关联项目</DialogTitle>
++          <DialogDescription className="text-muted-foreground text-sm leading-5">
++            允许「{name}」的原生 Worker 获取所选项目的本机目录并读取文件。取消勾选并保存即可解除关联。
++          </DialogDescription>
++        </DialogHeader>
++        {projects.length > 5 && (
++          <Input placeholder="搜索项目名称或路径" aria-label="查找项目" value={query} onChange={(e) => search(e.target.value)} />
++        )}
++        <div className="scrollbar-sleek max-h-[46vh] space-y-1 overflow-y-auto">
++          {!rows.length && (
++            <p className="text-muted-foreground p-3 text-sm">
++              {projects.length ? '没有匹配的项目' : '请先在 Work 中添加本机项目'}
++            </p>
++          )}
++          {rows.map((p) => (
++            <Label key={p.id} className="hover:bg-accent flex w-full cursor-pointer items-center gap-3 rounded-md px-2 py-2">
++              <Checkbox
++                aria-label={p.name}
++                checked={ids.includes(p.id)}
++                onCheckedChange={(v) => setIds((prev) => (v === true ? [...prev, p.id] : prev.filter((i) => i !== p.id)))}
++              />
++              <span className="grid min-w-0 flex-1 gap-1">
++                <span className="truncate text-sm">{p.name}</span>
++                <span className="text-muted-foreground text-xs font-normal break-all">{p.path}</span>
++              </span>
++            </Label>
++          ))}
++        </div>
++        <DialogFooter>
++          <span className="text-muted-foreground mr-auto text-xs">已选 {ids.length} 个项目</span>
++          <Button variant="outline" size="sm" onClick={() => finish()}>
++            取消
++          </Button>
++          <Button size="sm" onClick={() => finish(ids)}>
++            保存关联
++          </Button>
++        </DialogFooter>
++      </DialogContent>
++    </Dialog>
++  );
++}
 diff --git a/src/chat/plugins/review.tsx b/src/chat/plugins/review.tsx
 index 11715d7af24c95854e78d7a66c85af3de8966a9c..8c2c9c19dce782c47565e91efd8e52d29da105d8 100644
 --- a/src/chat/plugins/review.tsx

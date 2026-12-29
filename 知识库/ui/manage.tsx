@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CheckCircle2, CircleAlert, Database, FolderOpen, HardDrive, RefreshCw, RotateCcw, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, CircleAlert, Database, FolderGit2, FolderOpen, HardDrive, RefreshCw, RotateCcw, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Alert,AlertDescription,AlertTitle } from '@/components/ui/alert';
@@ -29,7 +29,7 @@ function Versions({groups}:{groups:Status['groups']}){
   </section>;
 }
 
-export function Management({open,close,status,progress,refresh,canWork}:{open:boolean;close:()=>void;status?:Status;progress?:Progress;refresh:()=>Promise<void>;canWork:boolean}){
+export function Management({open,close,status,progress,refresh,canWork,selectProjects,choosing}:{open:boolean;close:()=>void;status?:Status;progress?:Progress;refresh:()=>Promise<void>;canWork:boolean;selectProjects?:()=>Promise<void>;choosing:boolean}){
   const [confirm,setConfirm]=useState(false),[busy,setBusy]=useState(false),[failure,setFailure]=useState('');
   const active=busy||!!status?.active;
   async function sync(rebuild=false){
@@ -44,6 +44,12 @@ export function Management({open,close,status,progress,refresh,canWork}:{open:bo
         {failure&&<Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert>}
         {!status?<Button onClick={()=>void refresh()} variant="outline">重新连接本地服务</Button>:<>
           <ModelSettings current={status.preference} available={canWork} refresh={refresh}/>
+          <section className="space-y-2">
+            <div className="flex items-center gap-2"><FolderGit2 className="size-4"/><h3 className="font-medium">项目源码</h3>
+              {selectProjects&&<Button variant="outline" size="sm" className="ml-auto" disabled={choosing} onClick={()=>void selectProjects()}>{status.projects?.length?'管理关联':'关联项目'}</Button>}</div>
+            {!!status.projects?.length&&<div className="flex flex-wrap gap-1.5">{status.projects.map(p=><Badge variant="secondary" key={p.name} className="max-w-full"><span className="truncate" title={p.name}>{p.name}</span></Badge>)}</div>}
+            <p className="text-xs leading-5 text-muted-foreground">{selectProjects?'可多选 Work 已添加的本机项目。当前知识会同时检索文档和源码，也可选择仅项目源码。按项目名识别系统，未识别的项目可在全部系统中查询。使用 Work 模型时，命中的片段会提供给所选模型。':'请使用支持关联项目的 Work，并信任和启动本版本的原生 Worker。'}</p>
+          </section>
           <section className="space-y-3">
             <div className="flex items-center gap-2"><FolderOpen className="size-4"/><h3 className="font-medium">文档与索引</h3><Badge className="ml-auto" variant="secondary">{status.watching?'自动同步':'手动同步'}</Badge></div>
             <p className="break-all rounded-md bg-muted px-3 py-2 font-mono text-xs">{status.root}</p>

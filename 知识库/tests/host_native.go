@@ -100,12 +100,14 @@ func TestKnowledgeBaseNativeWindow(t *testing.T) {
         const {question,candidates,snapshot}=await worker('kb.prepare',input);
         const review=()=>dispatch('model.generate',{agent,model,prompt:JSON.stringify({question,candidates})});
         const rejected=await review();
+        if(rejected.linked||!rejected.operation.prompt.includes('工位可用才能开工'))throw Error('unbound requests require review');
         await call('Cancel',rejected.id);
         let refused=false;
         try{await call('GenerateModel',rejected.id,mygo.channel(()=>{}));}catch{refused=true;}
         if(!refused)throw Error('cancelled request reached agent');
-        const approved=await review();
-        if(!approved.operation.prompt.includes('工位可用才能开工'))throw Error('missing reviewed passage');
+        const {selection}=await dispatch('model.begin',{key:'kb.model.v1',agent,model});
+        const approved=await dispatch('model.generate',{agent,model,selection,prompt:JSON.stringify({question,candidates})});
+        if(!approved.linked||approved.operation||!approved.id)throw Error('saved model was not linked');
         let finished=false;
         const progress=[];
         const out=mygo.channel(text=>{progress.push({text,finished});});
@@ -133,7 +135,7 @@ func TestKnowledgeBaseNativeWindow(t *testing.T) {
 		if err != nil || string(calls) != strings.Repeat("call\n", 2) {
 			t.Fatal("wrong number of synthetic model calls", err)
 		}
-		t.Log("Verified real MyGo model bindings, private text deltas before completion, cancel, single-use approval, ranked passages and cited answers")
+		t.Log("Verified real MyGo model bindings, private text deltas before completion, cancel, saved selection and unlinked review, ranked passages and cited answers")
 	}
 	t.Log("Native MyGo host loaded both sandboxed iframes from the verified package, queried the trusted Worker and revoked it")
 }

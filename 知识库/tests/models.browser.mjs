@@ -100,7 +100,7 @@ for (const engine of [webkit,chromium]) {
       await button(panel,'智能检索').click();
       await panel.locator('#kb-query').fill('手工凭单');await button(panel,'开始检索').click();
       await panel.getByText(/已用 Work 建议/).waitFor();
-      await panel.getByText('Work 扩展检索',{exact:true}).first().waitFor();
+      await panel.getByTestId('turn').last().getByTestId('source-files').getByText('工作单.md').first().waitFor();
       assert.deepEqual(invocations[1],{agent:'pi',model:model.model,question:'手工凭单',candidates:[]});
       assert.equal(await panel.getByText(/可直接引用的答案|原文不足|依据为源码/).count(),0);
       await checkModes(side);
@@ -120,7 +120,7 @@ for (const engine of [webkit,chromium]) {
       outcome='failed';await button(page,'重试').click();await page.getByText(/Work 模型调用失败/).waitFor();
       assert.equal(await page.getByText(/private error/).count(),0);
       outcome='slow'; await button(page,'重试').click();
-      await page.getByText('等待 Work 确认和检索').waitFor();
+      await page.getByText('Work 正在筛选原文').waitFor();
       await button(page,'停止生成').click();await page.getByText('已停止').waitFor();
       release(); await main.post({kind:'panelMethods',methods:[]});
       await button(page,'重试').click();await page.getByText(/当前 Work 未开放/).waitFor();

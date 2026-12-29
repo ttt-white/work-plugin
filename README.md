@@ -7,12 +7,18 @@
 | [钉钉助手](dingtalk/README.md) | `ttt-white.chat-dingtalk` | 1.4.0 | 从群聊、单聊和近期表格中整理待办 |
 | [TAPD](tapd/README.md) | `ttt-white.tapd` | 1.4.0 | 浏览迭代、需求和 Bug，处理评论及修复草稿 |
 | [工作日历](工作日历/README.md) | `ttt-white.work-calendar` | 1.4.0 | 记录工作、补充日志、生成总结和导出 Markdown |
-| [构建中心](构建中心/README.md) | `ttt-white.build-center` | 1.4.0 | 预览流水线参数、确认构建、查看执行结果和日志 |
-| [知识库](知识库/README.md) | `ttt-white.knowledge-base` | 1.5.0 | 连续问答、原文引用和任务草稿。配套 Work 可实时显示宿主模型回复 |
+| [构建中心](构建中心/README.md) | `ttt-white.build-center` | 1.8.0 | 手动或定时构建、只读巡检、任务成功后构建、查看结果和日志 |
+| [知识库](知识库/README.md) | `ttt-white.knowledge-base` | 1.5.0 | 流程清单、原文预览和任务草稿。配套 Work 支持多项目源码检索与已关联模型的实时回答 |
 | [接口测试](test-api/README.md) | `ttt-white.test-api` | 1.6.0 | 导入 OpenAPI，编辑 HTTP 请求和断言，复制 JSON |
 | [网页自动化测试](test-web/README.md) | `ttt-white.test-web` | 1.6.0 | 编写网页用例，管理数据集和回归套件 |
 | [AI 测试助手](test-trial/README.md) | `ttt-white.test-trial` | 1.7.0 | 编排网页任务，确认试跑，查看回放并导出脚本 |
 | [本机应用测试](test-desktop/README.md) | `ttt-white.test-desktop` | 1.7.0 | 在 macOS 上选择窗口，编排并确认执行应用操作 |
+
+## 切换项目与授权
+
+在配套的 Work 中，点插件整页右上角的项目名，输入名称或路径，点击结果或按 Enter 即可切换。网页自动化测试的用例库上方也有同一个下拉入口。新项目需要权限时，页面顶部会列出待授权项。切回已授权项目会沿用原有权限。
+
+安装或更新时可一次授予列出的当前项目权限，也可以只安装，之后在插件详情中逐项开启或撤销。工作日志涉及所有本机项目，需单独选择。测试执行由支持该功能的 Work 统一审阅，旧版保留原来的预览流程。
 
 ## 添加目录与检查更新
 

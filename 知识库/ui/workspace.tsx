@@ -1,5 +1,5 @@
 import { useCallback,useEffect,useLayoutEffect,useRef,useState } from 'react';
-import { ArrowDown,ArrowUp,ArrowUpRight,Cpu,Database,Expand,FilePlus2,FolderTree,HardDrive,Library,LockKeyhole,MessageCircle,MessageSquarePlus,PanelLeft,Search,SearchCheck,Square,X } from 'lucide-react';
+import { ArrowDown,ArrowUp,ArrowUpRight,Cpu,Database,Expand,FilePlus2,FolderGit2,FolderTree,HardDrive,Library,LockKeyhole,MessageCircle,MessageSquarePlus,PanelLeft,Search,SearchCheck,Square,X } from 'lucide-react';
 import { Alert,AlertDescription,AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Field,FieldLabel } from '@/components/ui/field';
@@ -18,7 +18,7 @@ import { useTranscript } from '@/lib/use-transcript';
 import { Reply } from './replies';
 
 const suggested:Record<string,string[]>={
-  all:['计划已派工，为什么工单仍然不能开工？','修正托盘位置后，机器人为什么没有移动？','修改工艺后，原订单为什么还显示旧程序？'],
+  all:['如何创建一个完整的柔性线工单，从基础数据开始，给出操作步骤和流程','计划已派工，为什么工单仍然不能开工？','修正托盘位置后，机器人为什么没有移动？','修改工艺后，原订单为什么还显示旧程序？'],
   CPS:['工单指派工位需要满足哪些条件？','托盘位置修正会触发实际搬运吗？'],
   DMP:['工单已启动，为什么自动调度没有派工？','队列排第一的托盘一定先搬吗？'],
   FMS:['修改工艺后，原订单为什么还显示旧程序？','独立 Web 和宿主插件的订单操作有什么区别？'],
@@ -27,6 +27,7 @@ const modes=[{name:'ask',title:'智能问答',Icon:MessageCircle},{name:'retriev
 function useConnection(){
   const [status,setStatus]=useState<Status>(),[progress,setProgress]=useState<Progress>(),[failure,setFailure]=useState('');
   const [canTask,setTask]=useState(false),[canPage,setPage]=useState(false),[canWork,setWork]=useState(false),[visible,setVisible]=useState(true);
+  const [canSelect,setCanSelect]=useState(false);
   const sequence=useRef(0);
   const refresh=useCallback(async()=>{
     const n=++sequence.current;
@@ -36,12 +37,12 @@ function useConnection(){
   useEffect(()=>{
     try {
       const work=api();
-      const permissions=()=>{setTask(!!work.host?.has?.('work.openTask'));setPage(!!work.host?.has?.('work.openPage'));setWork(supportsWorkModel());};
+      const permissions=()=>{setTask(!!work.host?.has?.('work.openTask'));setPage(!!work.host?.has?.('work.openPage'));setWork(supportsWorkModel());setCanSelect(!!work.host?.has?.('project.select'));};
       permissions();
-      const listeners=[work.on('host.methodsChanged',permissions),work.on('visibility.changed',e=>{setVisible(e.visible);if(e.visible)permissions();})];
+      const listeners=[work.on('project.linksChanged',()=>void refresh()),work.on('host.methodsChanged',()=>{permissions();void refresh();}),work.on('visibility.changed',e=>{setVisible(e.visible);if(e.visible)permissions();})];
       return ()=>listeners.forEach(l=>l.dispose());
     } catch(e){setFailure(errorText(e));}
-  },[]);
+  },[refresh]);
   useEffect(()=>{
     if(!visible)return;
     void refresh();
@@ -60,11 +61,14 @@ function useConnection(){
     const timer=setInterval(()=>void refresh(),status?.active?1800:35000);
     return ()=>clearInterval(timer);
   },[refresh,status?.active,visible,failure]);
-  return {status,progress,failure,refresh,canPage,canTask,canWork,visible};
+  return {status,progress,failure,refresh,canPage,canTask,canWork,canSelect,visible};
 }
 
 export function Workspace({panel=false}:{panel?:boolean}){
-  const {status,progress,failure,refresh,canPage,canTask,canWork,visible}=useConnection();
+  const {status,progress,failure,refresh,canPage,canTask,canWork,canSelect,visible}=useConnection();
+  const projects=status?.projects??[];
+  const [choosing,setChoosing]=useState(false);
+  const projectRevision=useRef<string | undefined>(undefined);
   const preference=status?.preference??local;
   const usingWork=preference.source==='work';
   const selectedKey=modelKey(preference);
@@ -119,6 +123,21 @@ export function Workspace({panel=false}:{panel?:boolean}){
       return ()=>{subscription.dispose();window.removeEventListener('keydown',keyboard);const now=active.current;if(now){now.ctrl.abort();void call('cancel',{requestId:now.requestId}).catch(()=>{});}active.current=null;};
     } catch(e){setProblem(errorText(e));}
   },[patch,panel]);
+  useEffect(()=>{
+    if(!status)return;
+    if(projectRevision.current!==undefined && projectRevision.current!==status.projectRevision){
+      stop();setSelection([]);setReading(undefined);setTask(false);setTurns([]);setProblem('');
+      if(!status.projects?.length)setScope(s=>s.layer==='code'?{...s,layer:'current'}:s);
+    }
+    projectRevision.current=status.projectRevision;
+  },[status,stop]);
+  async function chooseProjects(){
+    if(!canSelect || choosing)return;
+    setChoosing(true);setProblem('');
+    try{await api().host.call('project.select');await refresh();}
+    catch(e){setProblem(errorText(e));}
+    finally{setChoosing(false);}
+  }
   function change(next:Scope){
     dirty.current=true;setScope(next);
     try {if(api().host?.has?.('storage.set'))void api().storage.set('kb.scope.'+(panel?'panel':'page'),{system:next.system}).catch(()=>{});}catch{/* filters remain usable without a storage grant */}
@@ -126,7 +145,7 @@ export function Workspace({panel=false}:{panel?:boolean}){
   async function submit(text=query,kind=mode,range=scope,retry=false){
     const question=text.trim();if(!question || active.current)return;
     const requestId=Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16).padStart(8,'0')).join('');
-    const ctrl=new AbortController();
+    const ctrl=new AbortController(),started=performance.now();
     const stream=responseStream(ctrl.signal,answer=>patch(requestId,{answer,phase:'answer'}));
     active.current={requestId,ctrl,stream,finished:false,modelKey:kind!=='search'?selectedKey:undefined,usingWork:kind!=='search'&&usingWork};setBusy(true);setProblem('');dirty.current=true;
     const previous=retry?turns.slice(0,-1):turns;
@@ -139,10 +158,10 @@ export function Workspace({panel=false}:{panel?:boolean}){
       const liveHost=kind==='ask' && usingWork && supportsModelStream();
       const result=kind!=='search' && preference.source==='work'
         ?await retrieveWithWork(input,preference,ctrl.signal,
-          result=>patch(requestId,{...result,phase:'review'}),
-          ({answer,hits,terms,engine})=>{
+          result=>patch(requestId,{...result,phase:'model'}),
+          ({answer,hits,terms,engine,procedure})=>{
             if(!answer)return;
-            if(liveHost)patch(requestId,{hits,terms,engine,answer,phase:'answer'});
+            if(liveHost)patch(requestId,{hits,terms,engine,answer,procedure,phase:'answer'});
             else {
               patch(requestId,{hits,terms,engine,phase:'answer'});
               stream.push(answer);
@@ -152,12 +171,12 @@ export function Workspace({panel=false}:{panel?:boolean}){
       const current=active.current;
       if(!current || current.requestId!==requestId || ctrl.signal.aborted)return;
       current.finished=true;
-      if(!liveHost && kind==='ask' && result.answer && /\[\d+\]/.test(result.answer)){
+      if(!liveHost && !result.procedure && kind==='ask' && result.answer && /\[\d+\]/.test(result.answer)){
         patch(requestId,{hits:result.hits,terms:result.terms,engine:result.engine,phase:'answer'});
         await stream.finish(result.answer);
       }
-      if(!ctrl.signal.aborted)patch(requestId,{...result,answer:result.answer,phase:'done'});
-    } catch(e){if(!ctrl.signal.aborted)patch(requestId,{...empty,answer:undefined,quote:undefined,problem:errorText(e),phase:'error'});}
+      if(!ctrl.signal.aborted)patch(requestId,{...result,answer:result.answer,procedure:result.procedure,elapsed:performance.now()-started,phase:'done'});
+    } catch(e){if(!ctrl.signal.aborted)patch(requestId,{...empty,answer:undefined,procedure:undefined,quote:undefined,problem:errorText(e),phase:'error'});}
     finally {if(requestId===active.current?.requestId){active.current=null;ctrl.abort();setBusy(false);}}
   }
   const pick=useCallback((h:Hit)=>{
@@ -175,8 +194,13 @@ export function Workspace({panel=false}:{panel?:boolean}){
   const initialized=!!turns.length;
   const inScope=status?.groups.filter(g=>(!scope.system||scope.system===g.system) && (scope.layer==='current' ? g.layer==='current'||(g.layer==='scan'&&g.system!=='CPS'):scope.layer==='primary'?g.layer==='current':g.layer===scope.layer)).reduce((n,g)=>n+g.n,0)??0;
   const messages=mode==='ask'?(suggested[scope.system||'all']||[]):['工单','ModifyPalletLocation','自动调度'];
-  const sidebar=<Catalog scope={scope} generation={status?.generation} open={read} selected={reading?.focus.path}/>;
-  const submitBlocked=!query.trim() || !!failure || !status?.total || !status.available;
+  const linked=projects.filter(item=>!scope.system||scope.system===item.system);
+  const hasCode=['current','code'].includes(scope.layer)&&linked.length>0;
+  const sidebar=scope.layer==='code'?<div className="space-y-3 p-2 text-sm"><h2 className="font-medium">关联项目</h2>
+    {linked.map(item=><p key={item.name} className="flex min-w-0 items-center gap-2"><FolderGit2 className="size-4 shrink-0"/><span className="truncate" title={item.name}>{item.name}</span></p>)}
+    <p className="text-xs leading-5 text-muted-foreground">{linked.length?'输入关键词检索源码，点击文件名预览命中位置。':'此范围没有关联项目，请切换到全部系统或关联项目。'}</p></div>:<Catalog scope={scope} generation={status?.generation} open={read} selected={reading?.focus.path}/>;
+  const submitBlocked=!query.trim() || !!failure || !status || (!hasCode && (scope.layer==='code'||!status.total||!status.available));
+  const layerChoices=projects.length||scope.layer==='code'?layers:{current:layers.current,primary:layers.primary,scan:layers.scan};
   const engineLabel=mode==='search'?'全文检索':usingWork?(canWork?'Work 宿主模型':'Work 不可用 · 仅全文检索'):status?.ready?'混合检索已就绪':'全文检索';
   const composer=<div className="space-y-2">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -185,7 +209,7 @@ export function Workspace({panel=false}:{panel?:boolean}){
       </div>
       <div className="flex min-w-0 flex-wrap gap-1.5">
         <SelectField label="业务系统" value={scope.system} change={system=>change({...scope,system})} options={{'':'全部系统',CPS:'CPS',DMP:'DMP',FMS:'FMS'}} className="h-8 w-auto gap-2 text-xs"/>
-        <SelectField label="资料范围" value={scope.layer} change={layer=>change({...scope,layer:layer as Scope['layer']})} options={layers} className="h-8 w-auto gap-2 text-xs"/>
+        <SelectField label="资料范围" value={scope.layer} change={layer=>change({...scope,layer:layer as Scope['layer']})} options={layerChoices} className="h-8 w-auto gap-2 text-xs"/>
       </div>
     </div>
     {snapshotWarning(scope.layer)&&<div className="text-xs leading-5 text-status-warning">{snapshotWarning(scope.layer)}</div>}
@@ -200,7 +224,10 @@ export function Workspace({panel=false}:{panel?:boolean}){
         {mode==='search'?<><LockKeyhole className="size-3.5"/><span>仅本机</span></>:<Button variant="ghost-muted" size="xs" aria-label="配置检索模型" title={modelName(preference)} className="min-w-0 max-w-[75%] shrink px-1 text-[11px] sm:max-w-[50%]" onClick={()=>setManage(true)}>
           {usingWork?<Cpu data-icon="inline-start"/>:<LockKeyhole data-icon="inline-start"/>}<span className="truncate">{usingWork?modelName(preference):'仅本机 · 本地模型'}</span>
         </Button>}
-        {query.length>480?<span>{query.length}/600</span>:<span className="hidden sm:inline">· Enter 提交，Shift + Enter 换行</span>}
+        {canSelect&&<Button variant="ghost-muted" size="xs" disabled={choosing||busy} aria-label="关联项目" title={projects.map(p=>p.name).join('、')||'选择 Work 中的本机项目'} className="shrink-0 gap-1 px-1 text-[11px]" onClick={()=>void chooseProjects()}>
+          <FolderGit2 data-icon="inline-start"/>{projects.length?'项目 '+projects.length:'关联项目'}
+        </Button>}
+        {query.length>480?<span>{query.length}/600</span>:<span className="hidden shrink-0 lg:inline">· Enter 提交，Shift + Enter 换行</span>}
         {busy?<Button aria-label="停止生成" className="ml-auto" size="icon-round" variant="default" onClick={stop}><Square data-icon="inline-start" className="size-3 fill-current"/></Button>:<Button className="ml-auto" size="icon-round" disabled={submitBlocked} aria-label={mode==='ask'?'提交问题':mode==='retrieve'?'开始检索':'开始搜索'} onClick={()=>void submit()}>{mode==='ask'?<ArrowUp data-icon="inline-start"/>:<Search data-icon="inline-start"/>}</Button>}
       </div>
     </div>
@@ -225,11 +252,11 @@ export function Workspace({panel=false}:{panel?:boolean}){
         <div className="relative min-h-0 flex-1">
           <div className="scrollbar-sleek h-full overflow-y-auto overscroll-contain [overflow-anchor:none]" ref={transcript.viewport} data-testid="transcript">
           <div ref={transcript.content} className={cn('mx-auto flex w-full max-w-3xl flex-col px-3 sm:px-6',initialized?'gap-8 pt-6 pb-5':'min-h-full',panel&&'sm:px-3')}>
-            {initialized?turns.map((t,i)=><Reply key={t.requestId} turn={t} latest={i===turns.length-1} selected={selection} pick={pick} read={read} retry={i===turns.length-1?()=>void submit(t.question,t.mode,t.scope,true):undefined}/>):<div className={cn('py-5',panel?'':'my-auto sm:py-12')}>
+            {initialized?turns.map((t,i)=><Reply key={t.requestId} turn={t} latest={i===turns.length-1} canTask={canTask} selected={selection} pick={pick} read={read} retry={i===turns.length-1?()=>void submit(t.question,t.mode,t.scope,true):undefined}/>):<div className={cn('py-5',panel?'':'my-auto sm:py-12')}>
               {!panel&&<div className="mb-7 flex flex-col items-center gap-2 text-center">
                 <img data-kb-icon="welcome" className="mb-1 size-14" src={brandMark} alt=""/>
                 <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">{mode==='ask'?'你想了解哪条业务规则？':mode==='retrieve'?'按业务场景查找相关原文':'从业务文档中查找原文'}</h2>
-                <p className="flex flex-wrap items-center justify-center gap-1.5 text-xs leading-5 text-muted-foreground sm:text-[13px]">{status?<>当前范围 {number(inScope)} 份 · 全库 {number(status.total)} 份 · {mode==='search'?'仅本机':usingWork?(canWork?'提交后由 Work 确认':'Work 接口不可用'):mode==='retrieve'?engineLabel:status.models[2]?.loaded?'本地问答已就绪':status.active?'本地服务准备中':'可查阅原文'}</>:failure?'请检查本地服务':'正在连接本地服务…'}</p>
+                <p className="flex flex-wrap items-center justify-center gap-1.5 text-xs leading-5 text-muted-foreground sm:text-[13px]">{status?<>{scope.layer!=='code'&&<>当前范围 {number(inScope)} 份 · 全库 {number(status.total)} 份 · </>}{hasCode&&<>{linked.length} 个项目 · </>} {mode==='search'?'仅本机':usingWork?(canWork?'已连接 Work 模型':'Work 接口不可用'):mode==='retrieve'?engineLabel:status.models[2]?.loaded?'本地问答已就绪':status.active?'本地服务准备中':'可查阅原文'}</>:failure?'请检查本地服务':'正在连接本地服务…'}</p>
               </div>}
               {composer}
               <section className="mt-6 space-y-1">
@@ -254,7 +281,7 @@ export function Workspace({panel=false}:{panel?:boolean}){
       <SheetHeader className="sr-only"><SheetTitle>浏览目录</SheetTitle><SheetDescription>按系统和模块查看文档</SheetDescription></SheetHeader><div className="min-h-0 flex-1 pt-6">{sidebar}</div>
     </SheetContent></Sheet>
     <Reader focus={reading?.focus||null} terms={reading?.terms||[]} close={()=>setReading(undefined)}/>
-    <Management open={manage} close={()=>setManage(false)} status={status} progress={progress} refresh={refresh} canWork={canWork}/>
+    <Management open={manage} close={()=>setManage(false)} status={status} progress={progress} refresh={refresh} canWork={canWork} selectProjects={canSelect?chooseProjects:undefined} choosing={choosing||busy}/>
     <TaskDialog open={task} close={()=>setTask(false)} items={selection} enabled={canTask}/>
   </main>;
 }

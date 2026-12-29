@@ -4,7 +4,9 @@ import { counts, document, listDocs, openDB, readMeta, setMeta } from './corpus.
 import { hasRuntime, models, modelPath, modelPresent, settings, systems, layers } from './paths.mjs';
 import { LocalSearch, openStore, vectorReady, vectorRevision } from './qmd.mjs';
 import { runIndex } from './index-job.mjs';
+import { ProjectSources, retrieve } from './project-source.mjs';
 import { Retriever } from './search.mjs';
+import { procedureIntent, procedureHits, procedurePassages, structuredAnswer } from './procedure.mjs';
 import { hostSearch } from './host-search.mjs';
 import { answerProof,focusProof,evidence, insufficient, LocalChat, searchQuestion, staticNote, taskEvidence } from './answers.mjs';
 
@@ -32,6 +34,13 @@ const stamp=id=>{try{return statSync(modelPath(id)).mtimeMs;}catch{return 0;}};
 
 export class KnowledgeService {
   #active=new Set();
+  projects=new ProjectSources();
+  #prepared=new Map();
+  setProjects(entries){
+    if(!this.projects.configure(entries))return;
+    this.#prepared.clear();
+    for(const active of this.#active)active.controller.abort(Error('关联项目已变化，请重新检索。'));
+  }
   #modelQueue=Promise.resolve();
   #shutdown=new AbortController();
   #job=null;
@@ -79,7 +88,7 @@ export class KnowledgeService {
   snapshot(){
     const {embed,root}=this.config;
     const installed=hasRuntime();
-    return {...counts(this.db),root,available:this.available,watching:!!this.#watcher,active:this.running,
+    return {...counts(this.db),root,projects:this.projects.projects,projectRevision:this.projects.revision,available:this.available,watching:!!this.#watcher,active:this.running,
       logs:this.logs,progress:this.progress,warnings:Object.values(this.warnings),runtime:installed,gpu:this.gpu,
       models:[embed,'rerank','chat'].map(id=>({id,file:models[id].file,present:modelPresent(id),loaded:modelPresent(id) && (id==='chat'?this.chat.loaded:!!this.model)})),
       ready:!!this.model && vectorReady(this.db,this.config),embedding:embed};
@@ -169,17 +178,24 @@ export class KnowledgeService {
         const offset=positive(input.page,10000,1)-1;
         return {total:docs.length,docs:docs.slice(offset*100,offset*100+100)};
       }
-      case 'kb.document':return document(this.db,this.config.root,{path:string(input.path,1024),digest:input.digest?string(input.digest,64):undefined,
-        line:positive(input.line,10**7,1),until:positive(input.until,10**7,0)});
+      case 'kb.document':{
+        const options={path:string(input.path,1200),digest:input.digest?string(input.digest,64):undefined,
+          line:positive(input.line,10**7,1),until:positive(input.until,10**7,0)};
+        return options.path.startsWith('项目源码/')?this.projects.document(options):document(this.db,this.config.root,options);
+      }
       case 'kb.sync':return this.sync({rebuild:input.rebuild===true});
-      case 'kb.evidence':return taskEvidence(this.db,this.config.root,input.refs);
+      case 'kb.evidence':return taskEvidence(this.db,this.config.root,input.refs,this.projects);
       case 'kb.ask':case 'kb.search':case 'kb.prepare':case 'kb.resolve':break;
       default:throw Error('不支持的知识库请求');
     }
-    if(!this.available)throw Error('文档根目录不可用，请检查文件权限后同步');
+
     const query=string(input.query),history=name==='kb.search'||input.searchOnly===true?[]:historyOf(input);
     if(!query)throw Error('请先输入问题或检索词');
-    const request={query:searchQuestion(query,history),...scope(input),limit:positive(input.limit,10,8)};
+    const procedure=name!=='kb.search'&&input.searchOnly!==true&&input.structured!==false&&procedureIntent(query);
+    const request={query:searchQuestion(query,history),...scope(input),procedure,limit:positive(input.limit,10,8)};
+    if(procedure && !input.limit)request.limit=16;
+    if(request.layer==='code'&&!this.projects.available(request))throw Error('当前范围没有关联项目，请先关联项目或切换至全部系统。');
+    if(!this.available&&!this.projects.available(request))throw Error('文档根目录不可用，请检查文件权限后同步');
     const controller=new AbortController();
     const current={controller,generation:readMeta(this.db,'generation')};
     this.#active.add(current);
@@ -188,25 +204,31 @@ export class KnowledgeService {
       if(name==='kb.prepare' || name==='kb.resolve'){
         if(this.localModels)throw Error('检索模型已切换，请重新提问。');
         if(name==='kb.resolve' && !input.reply)throw Error('缺少 Work 检索结果');
-        return await hostSearch(this.db,this.config,{...request,searchOnly:input.searchOnly===true},{signal:cancel,
+        return await hostSearch(this.db,this.config,{...request,searchOnly:input.searchOnly===true},{signal:cancel,projects:this.projects,documents:this.available,prepared:this.#prepared,
           first:name==='kb.prepare'?(hits,ms)=>emit({kind:'first',hits,ms}):undefined,
           reply:name==='kb.resolve'?input.reply:undefined});
       }
       if(name==='kb.ask' && !this.localModels)throw Error('检索模型已切换，请重新提问。');
-      const result=await this.serialize(async()=>{
+      let result=await this.serialize(async()=>{
         cancel.throwIfAborted();
         const model=this.model && vectorReady(this.db,this.config) && this.version===vectorRevision(this.db,this.config.embed)+'/'+stamp('rerank')?this.model:null;
-        return new Retriever(this.db,this.config,model).run(request,{signal:cancel,
+        return retrieve(new Retriever(this.db,this.config,model),this.projects,request,{signal:cancel,documents:this.available,
           first:(hits,ms)=>emit({kind:'first',hits,ms}),mode:input.keyword===true?'lexical':'relations'});
       });
       cancel.throwIfAborted();
       if(result.engine==='lexical' && !result.exact && !input.keyword)result.warnings.push('语义检索暂不可用，本次展示全文检索结果。');
       if(!modelPresent('rerank') && result.engine==='relations')result.warnings.push('缺少本地精排模型，已使用混合检索。');
       if(name==='kb.search')return result;
+      if(procedure&&this.available)result=procedureHits(new Retriever(this.db,this.config),request,result);
       emit({kind:'ranked',result});
       if(!result.supported || !result.hits.length)return {...result,answer:insufficient};
+
+      const rows=evidence(this.db,this.config.root,result.hits,this.projects).map((row,i)=>({...row,reason:result.hits[i].reason}));
+      if(procedure){
+        const guide=structuredAnswer(rows,procedurePassages(rows));
+        if(guide)return {...result,...guide,note:'按原文章节整理，核对进度仅保留在本次对话中。'};
+      }
       if(!hasRuntime() || !modelPresent('chat'))return {...result,answer:'本地问答模型或运行环境尚未就绪，请先查看原文依据。'};
-      const rows=evidence(this.db,this.config.root,result.hits).map((row,i)=>({...row,reason:result.hits[i].reason}));
       const started=performance.now();let firstToken;
       try {
         const proof=answerProof(rows,request.query);
@@ -223,7 +245,7 @@ export class KnowledgeService {
         }});
         cancel.throwIfAborted();
         if(result.generation!==readMeta(this.db,'generation'))throw Error('索引已更新，请重新检索');
-        evidence(this.db,this.config.root,rows);
+        evidence(this.db,this.config.root,rows,this.projects);
         return {...result,quote,answer,note:staticNote,timing:{...result.timing,focus:focusMs,firstAnswer:firstToken,answer:performance.now()-started}};
       } catch(e){cancel.throwIfAborted();return {...result,answer:failure(e,'本地问答暂不可用，请核对原文或重新同步后再试。')};}
     } finally {this.#active.delete(current);}

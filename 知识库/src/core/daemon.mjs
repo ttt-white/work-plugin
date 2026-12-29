@@ -29,6 +29,7 @@ if(process.send){
         service=new KnowledgeService(undefined,(event,value)=>send({type:'post',event,value}),m.localModels!==false);
         service.start();
       }
+      service.setProjects(m.projects);
       return service.request(m.name,m.input,ctrl.signal,value=>{if(!ctrl.signal.aborted)send({type:'stream',id,value});});
     }).then(value=>send({type:'reply',id,value}),err=>send({type:'reply',id,error:message(err)})).finally(()=>calls.delete(id));
     calls.set(id,{ctrl,task});

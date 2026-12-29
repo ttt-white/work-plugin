@@ -1,6 +1,8 @@
 import { answerProof, evidence, insufficient, staticNote } from './answers.mjs';
 import { hash } from './paths.mjs';
 import { Retriever } from './search.mjs';
+import { procedureHits, procedurePassages, structuredAnswer } from './procedure.mjs';
+import { retrieve } from './project-source.mjs';
 
 // Keep file names, digests, line positions, source links and previous results
 // out of the host request. Only send bounded passages in the selected scope.
@@ -10,7 +12,7 @@ function passages(rows, question) {
     return {
       id: index + 1,
       title: proof.出处,
-      lines: proof.片段.split('\n').map(line => line.trim().replace(/^\|\s*|\s*\|$/g, '').replace(/\s+\|\s+/g, ' · ')
+      lines: proof.片段.split('\n').map(line => row.layer==='code'?line.replace(/\[(\d+)\]/g, '［$1］'):line.trim().replace(/^\|\s*|\s*\|$/g, '').replace(/\s+\|\s+/g, ' · ')
         .replace(/\[(\d+)\]/g, '［$1］').trim()).filter(Boolean),
     };
   });
@@ -39,19 +41,41 @@ function selection(text, candidates) {
 // Work confirmation may outlive a sync, a file change, or even the Worker.
 // Rebuild and verify the same evidence after the round trip, without keeping
 // a transaction, native model lock or any review state open during approval.
-export async function hostSearch(db, config, request, { reply, signal, first }) {
+export async function hostSearch(db, config, request, { reply, signal, first, projects, documents, prepared }) {
   const retriever = new Retriever(db, config);
   const limit = request.limit;
-  const initial = await retriever.run({ ...request, limit: Math.max(limit, config.depth) }, {
-    signal, first: (hits, ms) => first?.(hits.slice(0, limit), ms),
-  });
-  const rows = evidence(db, config.root, initial.hits);
-  // The local result page can be larger than the configured model input.
-  const candidates = passages(rows.slice(0, config.depth), request.query);
-  const snapshot = hash(JSON.stringify([request, initial.generation, initial.hits.map(h => [h.id, h.digest]), candidates]));
-  const result = { ...initial, hits: initial.hits.slice(0, limit) };
-  if (!reply) return { result, snapshot, question: request.query, candidates };
+  const key = JSON.stringify([request, projects?.revision, retriever.generation, config.depth, documents]);
+  // Reuse the bounded set of hit IDs for deltas, never a cached excerpt as
+  // proof. Resolve the IDs and verify current bytes again on every update.
+  const cached = reply && prepared?.get(reply.snapshot);
+  if (cached && cached.key !== key) throw Error('检索范围或原文已变化，请重新检索。');
+  let initial = cached?.initial;
+  if (!initial) {
+    initial = await retrieve(retriever,projects,{ ...request, limit: Math.max(limit, config.depth) }, {
+      signal, documents, replay:!!reply, first: (hits, ms) => first?.(hits.slice(0, limit), ms),
+    });
+    if(request.procedure && documents)initial=procedureHits(retriever,request,initial);
+  }
+  await Promise.resolve();
+  signal.throwIfAborted();
+  const rows = evidence(db, config.root, initial.hits, projects).map((r,i)=>({...r,reason:initial.hits[i].reason}));
+  const candidates = request.procedure ? procedurePassages(rows) : passages(rows.slice(0, config.depth), request.query);
+  const snapshot = hash(JSON.stringify([key, initial.hits.map(h => [h.id, h.digest]), candidates]));
+  const result = { ...initial, hits: request.procedure?initial.hits:initial.hits.slice(0,limit),warnings:[...initial.warnings] };
+  if (!reply) {
+    if(prepared){
+      prepared.set(snapshot,{initial,key});
+      while(prepared.size>16)prepared.delete(prepared.keys().next().value);
+    }
+    const fallback=request.procedure&&initial.supported?structuredAnswer(rows,candidates):undefined;
+    return { result, snapshot, question: request.query, candidates, procedure:request.procedure, fallback };
+  }
   if (reply.snapshot !== snapshot) throw Error('检索范围或原文已变化，请重新检索。');
+  if(request.procedure && initial.supported){
+    const guide=structuredAnswer(rows,candidates,{text:reply.text,partial:reply.partial===true});
+    if(guide)return {...result,...guide,engine:guide.fromModel?'work':result.engine,
+      note:guide.fromModel?'根据所引资料整理，核对进度仅保留在本次对话中。':'已按本机原文章节整理，可点击引用核对。'};
+  }
   const selected = selection(reply.text, candidates);
   if (!selected) return { ...result, warnings: [...result.warnings, 'Work 模型未返回有效的检索结果，仅显示本机检索结果。'] };
   const { matches, terms } = selected;
@@ -66,7 +90,7 @@ export async function hostSearch(db, config, request, { reply, signal, first }) 
   }
   const seen = new Set(ranked.map(h => h.id));
   if (!matches.length && terms.length && !initial.exact) {
-    const expanded = await retriever.run({ ...request, query: terms.join(' ') }, { signal });
+    const expanded = await retrieve(retriever,projects,{ ...request, query: terms.join(' ') }, { signal,documents });
     if (expanded.generation !== initial.generation) throw Error('索引已更新，请重新检索');
     for (const hit of expanded.hits) {
       ranked.push({ ...hit, reason: 'Work 扩展检索' });
@@ -75,7 +99,7 @@ export async function hostSearch(db, config, request, { reply, signal, first }) 
     result.terms = [...new Set([...initial.terms, ...expanded.terms])];
     result.timing.total += expanded.timing.total;
     if (ranked.length) {
-      evidence(db, config.root, ranked);
+      evidence(db, config.root, ranked,projects);
       result.warnings.push('已用 Work 建议的关键词补充检索，请核对新增原文。');
     }
   }

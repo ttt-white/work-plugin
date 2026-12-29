@@ -24,8 +24,7 @@ export type Disposable = { dispose(): void };
 export type Listener<T> = (event: T) => void | Promise<void>;
 export type RequestOptions = { signal?: AbortSignal };
 
-/** Optional Work knowledge retrieval extension. The host retains account details
- * and obtains a one-use review before submitting the scoped passages. */
+/** Account and provider credentials stay with Work. */
 export type KnowledgeModel = { agent: string; model: string; label: string; default: boolean };
 export type KnowledgeCandidate = { id: number; title: string; lines: string[] };
 export type KnowledgeRequest = { agent: string; model: string; question: string; candidates: KnowledgeCandidate[] };
@@ -101,9 +100,12 @@ export interface PanelAPI extends PluginAPI {
   /** 右侧面板、左侧菜单整页或自定义编辑器。 */
   readonly surface: PanelSurface;
   readonly host: PluginAPI['host'] & {
-    /** Work reviews the prompt once. Only this call receives assistant text deltas. */
+    call(method: 'project.select', params?: Record<string,never>): Promise<{changed: boolean}>;
     call(method: 'model.list', params?: { refresh?: boolean }): Promise<KnowledgeModel[]>;
-    call(method: 'model.generate', params: {agent: string; model: string; prompt: string}, options?: RequestOptions & {onDelta?: (text: string) => void}): Promise<KnowledgeResponse>;
+    /** Start on a user gesture. Work checks this plugin's saved {source:'work', agent, model}. */
+    call(method: 'model.begin', params: {key: string; agent: string; model: string}, options?: RequestOptions): Promise<{selection: string}>;
+    /** A matching selection is single-use. Without one Work reviews the prompt. */
+    call(method: 'model.generate', params: {agent: string; model: string; prompt: string; selection?: string}, options?: RequestOptions & {onDelta?: (text: string) => void}): Promise<KnowledgeResponse>;
     call(method: 'knowledge.models', params?: { refresh: boolean }): Promise<KnowledgeModel[]>;
     call(method: 'knowledge.retrieve', params: KnowledgeRequest, options?: RequestOptions & {onProgress?: (matches: KnowledgeProgress) => void}): Promise<KnowledgeResponse>;
     /** 仅限可见右侧面板的用户操作，打开同一面板已声明的左侧菜单整页。 */

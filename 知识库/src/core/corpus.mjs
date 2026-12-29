@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { join, posix } from 'node:path';
-import { systems, makeDir, hash, safeFile } from './paths.mjs';
+import { systems, makeDir, hash, safeFile, isGuide } from './paths.mjs';
 import { parseDocument, profilesFor, tokens, canon, plain } from './markdown.mjs';
 
 export const FORMAT = 'kb5';
@@ -50,6 +50,15 @@ export function sources(root) {
   const archives = new Set(Object.keys(old.documents || {}).map((x) => 'CPS/cps/' + x));
   const current = new Set(Object.keys(curr.hashes || {}).map((x) => 'CPS/' + x));
   const entries = [];
+  // A local operation guide can live alongside the three system folders.
+  // Require an explicit system in its title. Do not crawl other desktop notes.
+  for (const file of readdirSync(root, {withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name,'en'))) {
+    if(!file.isFile() || !isGuide(file.name))continue;
+    const info=lstatSync(join(root,file.name));
+    if(info.nlink!==1 || info.size>1024*1024)continue;
+    const system=/^\uFEFF?#\s+(CPS|DMP|FMS)(?![a-z])/i.exec(local(root,file.name))?.[1]?.toUpperCase();
+    if(system && existsSync(join(root,system)))entries.push({path:file.name,system,module:'操作指南',layer:'current',revision:''});
+  }
   for (const system of systems) {
     const parent = join(root, system);
     if (!existsSync(parent) || realpathSync(parent) !== parent || !lstatSync(parent).isDirectory()) continue;
@@ -220,6 +229,7 @@ export function counts(db) {
   };
 }
 export function layerSQL(layer, alias = 'd') {
+  if (layer === 'code') return '0';
   if (layer === 'scan') return alias + ".layer='scan'";
   if (layer && !['primary', 'current'].includes(layer)) throw Error('资料范围无效');
   if (layer === 'primary') return alias + ".layer='current'";
