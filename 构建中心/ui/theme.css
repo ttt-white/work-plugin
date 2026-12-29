@@ -110,6 +110,6 @@
 @media (pointer: fine) and (width < 48rem) {
   [data-slot='input'].text-base,
   [data-slot='textarea'].text-base {
-    @apply text-sm;
+    @apply text-[13px];
   }
 }

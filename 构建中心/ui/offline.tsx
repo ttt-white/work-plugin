@@ -50,7 +50,7 @@ export function Offline() {
   const base = active && prior(runs, active);
   const demo = runs === sample;
   return (
-    <section className="mx-auto grid w-full max-w-6xl min-w-0 gap-4 p-3 sm:p-6">
+    <section className="mx-auto grid w-full max-w-6xl min-w-0 gap-4 pointer-fine:gap-3 p-3 sm:p-6">
       <header className="flex flex-wrap items-center gap-2">
         <h2 className="mr-auto font-semibold">离线对照</h2>
         {demo && <Badge variant="secondary">离线示例</Badge>}
@@ -72,7 +72,7 @@ export function Offline() {
           <CardHeader>
             <CardTitle>导入构建记录</CardTitle>
           </CardHeader>
-          <CardContent className="grid gap-4 text-sm">
+          <CardContent className="grid gap-4 pointer-fine:gap-3 text-sm">
             <p className="text-muted-foreground leading-6">
               选择 GitHub Actions 的 workflow_runs 对象或 GitLab 流水线数组。仅在本页面解析，最多 2 MiB、2000
               条。请先移除敏感信息。
@@ -136,7 +136,7 @@ export function Offline() {
               );
             })}
           </div>
-          <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[1fr_1fr]">
+          <div className="grid min-w-0 items-start gap-4 pointer-fine:gap-3 lg:grid-cols-[1fr_1fr]">
             <section className="grid min-w-0 gap-3">
               <Input
                 placeholder="搜索项目、分支、编号或提交"

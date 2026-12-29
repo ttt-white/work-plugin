@@ -56,7 +56,7 @@ function fixture() {
   });
   const { today } = journal.snapshot();
   read(today).entries.push({ id: 'task-1', title: '梳理计划' });
-  return { api, journal, today, edits, calls, read, snapshot: journal.snapshot };
+  return { api, journal, today, edits, calls, read, storage, snapshot: journal.snapshot };
 }
 
 test('输入法组字期间不提交，连续修改仅写入最新变更，切日前等待保存', async () => {
@@ -271,4 +271,26 @@ test('连续切换已打开的日期只接受最后一次选择', async () => {
   assert.equal(await request, false);
   assert.equal(snapshot().day.date, '2026-02-03');
   assert.equal(snapshot().month, '2026-02');
+});
+
+
+test('推理强度随选中模型保存并传给生成，移除模型后不复用旧强度', async () => {
+  const { api, journal, today, storage, snapshot } = fixture();
+  const requests = [];
+  const original = api.generate;
+  api.generate = async (...args) => { requests.push(args); return original(...args); };
+  await journal.openDate(today);
+  await setImmediate();
+  const selected = snapshot().model;
+  journal.selectModel(selected, 'xhigh');
+  await journal.generate();
+  assert.equal(requests[0][3], 'xhigh');
+  assert.deepEqual(storage.get('model.effort'), {model: selected, effort: 'xhigh'});
+  const reopened = createJournal(api, {get: async key => storage.get(key), set: async (key,value) => storage.set(key,value)});
+  await reopened.openDate(today); await setImmediate();
+  assert.equal(reopened.snapshot().effort, 'xhigh');
+  api.models = async () => [{agent:'other',model:'new',label:'新模型',default:true}];
+  const changed = createJournal(api, {get: async key => storage.get(key), set: async (key,value) => storage.set(key,value)});
+  await changed.openDate(today); await setImmediate();
+  assert.equal(changed.snapshot().effort, '');
 });

@@ -54,6 +54,7 @@ export type WorklogDay = {
   entries: WorklogEntry[];
 };
 export type WorklogCard = { date: string; count: number; text: string; notes: boolean; preview: boolean };
+export type WorkModelSelection = { agent: string; model: string; effort?: string };
 export type WorklogModel = { agent: string; model: string; label: string; default: boolean };
 export type WorklogEdit = { date: string; revision: number; notes?: string; summary?: string; decision?: 'accept' | 'dismiss' };
 
@@ -66,8 +67,8 @@ export function getWorklogAPI(panel = getPanelAPI()) {
     day: (date: string) => host.call('worklog.day', { date }) as Promise<WorklogDay>,
     edit: (change: WorklogEdit) => host.call('worklog.edit', change) as Promise<WorklogDay>,
     models: () => host.call('worklog.models') as Promise<WorklogModel[]>,
-    generate: (date: string, agent: string, model: string) =>
-      host.call('worklog.generate', { date, agent, model }) as Promise<WorklogDay>,
+    generate: (date: string, agent: string, model: string, effort?: string) =>
+      host.call('worklog.generate', { date, agent, model, ...(effort && { effort }) }) as Promise<WorklogDay>,
     exportMarkdown: (date: string) => host.call('worklog.export', { date }) as Promise<{ saved: boolean }>,
     openSource: (date: string, id: string) => host.call('worklog.openSource', { date, id }) as Promise<{ opened: boolean }>,
     onDidChange: (listener: () => void) => panel.on('worklog.changed', listener),
@@ -100,12 +101,14 @@ export interface PanelAPI extends PluginAPI {
   /** 右侧面板、左侧菜单整页或自定义编辑器。 */
   readonly surface: PanelSurface;
   readonly host: PluginAPI['host'] & {
+    /** Open Work's shared agent/model picker at an iframe-local button rectangle. No model is called. */
+    call(method: 'model.pick', params: { agent?: string; model?: string; effort?: string; anchor: { x: number; y: number; width: number; height: number } }): Promise<WorkModelSelection | null>;
     call(method: 'project.select', params?: Record<string,never>): Promise<{changed: boolean}>;
     call(method: 'model.list', params?: { refresh?: boolean }): Promise<KnowledgeModel[]>;
     /** Start on a user gesture. Work checks this plugin's saved {source:'work', agent, model}. */
-    call(method: 'model.begin', params: {key: string; agent: string; model: string}, options?: RequestOptions): Promise<{selection: string}>;
+    call(method: 'model.begin', params: {key: string; agent: string; model: string; effort?: string}, options?: RequestOptions): Promise<{selection: string}>;
     /** A matching selection is single-use. Without one Work reviews the prompt. */
-    call(method: 'model.generate', params: {agent: string; model: string; prompt: string; selection?: string}, options?: RequestOptions & {onDelta?: (text: string) => void}): Promise<KnowledgeResponse>;
+    call(method: 'model.generate', params: {agent: string; model: string; effort?: string; prompt: string; selection?: string}, options?: RequestOptions & {onDelta?: (text: string) => void}): Promise<KnowledgeResponse>;
     call(method: 'knowledge.models', params?: { refresh: boolean }): Promise<KnowledgeModel[]>;
     call(method: 'knowledge.retrieve', params: KnowledgeRequest, options?: RequestOptions & {onProgress?: (matches: KnowledgeProgress) => void}): Promise<KnowledgeResponse>;
     /** 仅限可见右侧面板的用户操作，打开同一面板已声明的左侧菜单整页。 */

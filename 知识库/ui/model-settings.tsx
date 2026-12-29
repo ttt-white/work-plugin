@@ -4,12 +4,13 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { SelectField } from '@/components/ui/select';
+import { WorkModelPicker } from '@/components/ui/work-model-picker';
 import { Spinner } from '@/components/ui/spinner';
 import { call, errorText, local, modelKey, type Preference } from '@/lib/kb';
 import { supportsLinkedModel, supportsModelStream, unavailable, workModels } from '@/lib/work-model';
 import type { KnowledgeModel } from '../src/sdk.ts';
 
-const keyOf = (m: KnowledgeModel) => modelKey({source:'work',agent:m.agent,model:m.model});
+const keyOf = (m: {agent:string;model:string}) => JSON.stringify([m.agent,m.model]);
 
 export function ModelSettings({current, available, refresh}: {
   current: Preference; available: boolean; refresh: () => Promise<void>;
@@ -17,7 +18,8 @@ export function ModelSettings({current, available, refresh}: {
   const currentKey = modelKey(current);
   const [lastSaved, setLastSaved] = useState(currentKey);
   const [source, setSource] = useState(current.source);
-  const [selected, setSelected] = useState(currentKey);
+  const [selected, setSelected] = useState(current.source === 'work' ? keyOf(current) : 'local');
+  const [effort, setEffort] = useState(current.source === 'work' ? current.effort : undefined);
   const [models, setModels] = useState<KnowledgeModel[]>([]);
   const [loading, setLoading] = useState(false), [saving, setSaving] = useState(false);
   const [reload, setReload] = useState(0), [failure, setFailure] = useState('');
@@ -25,14 +27,15 @@ export function ModelSettings({current, available, refresh}: {
   const refreshNext = useRef(false);
   const work = source === 'work';
   const model = models.find(m => keyOf(m) === selected);
-  const next: Preference | undefined = !work ? local : model && {source:'work', agent:model.agent, model:model.model};
+  const next: Preference | undefined = !work ? local : model && {source:'work', agent:model.agent, model:model.model, ...(effort && {effort})};
   const changed = next && modelKey(next) !== currentKey;
 
   // Preserve the focused controls when either view saves a new selection.
   if (currentKey !== lastSaved) {
     setLastSaved(currentKey);
     setSource(current.source);
-    setSelected(currentKey);
+    setSelected(current.source === 'work' ? keyOf(current) : 'local');
+    setEffort(current.source === 'work' ? current.effort : undefined);
     setFailure('');
   }
 
@@ -79,9 +82,9 @@ export function ModelSettings({current, available, refresh}: {
       {work && available && <Field className="min-w-0 gap-1.5">
         <FieldLabel htmlFor="kb-model" className="text-xs">Work 模型</FieldLabel>
         <div className="flex min-w-0 items-center gap-1">
-          <SelectField id="kb-model" label="Work 模型" value={selected} change={key=>{setSelected(key);setFailure('');}}
+          <WorkModelPicker id="kb-model" label="Work 模型" value={selected} effort={effort} change={(key,level)=>{setSelected(key);setEffort(level);setFailure('');}}
             className="w-0 flex-1" disabled={loading||saving||!models.length}
-            options={models.map(m=>({value:keyOf(m),label:m.agent+' · '+(m.label||m.model),description:m.label && m.label!==m.model?m.model:undefined}))}
+            models={models.map(m=>({...m,value:keyOf(m),label:m.agent+' · '+(m.label||m.model)}))}
             placeholder={loading?'读取模型中…':models.length?'请选择可用模型':'暂无可用模型'}/>
           <Button size="icon-toolbar" variant="ghost-muted" disabled={loading||saving} aria-label="刷新模型列表" title="刷新模型列表" onClick={()=>{refreshNext.current=true;setReload(n=>n+1);}}>
             {loading?<Spinner data-icon="inline-start"/>:<RefreshCw data-icon="inline-start"/>}

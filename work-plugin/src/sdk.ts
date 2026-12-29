@@ -59,6 +59,7 @@ export type WorklogDay = {
   entries: WorklogEntry[];
 };
 export type WorklogCard = { date: string; count: number; text: string; notes: boolean; preview: boolean };
+export type WorkModelSelection = { agent: string; model: string; effort?: string };
 export type WorklogModel = { agent: string; model: string; label: string; default: boolean };
 export type WorklogEdit = { date: string; revision: number; notes?: string; summary?: string; decision?: 'accept' | 'dismiss' };
 
@@ -71,8 +72,8 @@ export function getWorklogAPI(panel = getPanelAPI()) {
     day: (date: string) => host.call('worklog.day', { date }) as Promise<WorklogDay>,
     edit: (change: WorklogEdit) => host.call('worklog.edit', change) as Promise<WorklogDay>,
     models: () => host.call('worklog.models') as Promise<WorklogModel[]>,
-    generate: (date: string, agent: string, model: string) =>
-      host.call('worklog.generate', { date, agent, model }) as Promise<WorklogDay>,
+    generate: (date: string, agent: string, model: string, effort?: string) =>
+      host.call('worklog.generate', { date, agent, model, ...(effort && { effort }) }) as Promise<WorklogDay>,
     exportMarkdown: (date: string) => host.call('worklog.export', { date }) as Promise<{ saved: boolean }>,
     openSource: (date: string, id: string) => host.call('worklog.openSource', { date, id }) as Promise<{ opened: boolean }>,
     onDidChange: (listener: () => void) => panel.on('worklog.changed', listener),
@@ -108,6 +109,8 @@ export interface PanelAPI extends PluginAPI {
   readonly pageState?: { get(): JSONValue; set(value: JSONValue): void };
   readonly visible?: boolean;
   readonly host: PluginAPI['host'] & {
+    /** Open Work's shared agent/model picker at an iframe-local button rectangle. No model is called. */
+    call(method: 'model.pick', params: { agent?: string; model?: string; effort?: string; anchor: { x: number; y: number; width: number; height: number } }): Promise<WorkModelSelection | null>;
     /** 仅限可见右侧面板的用户操作，打开同一面板已声明的左侧菜单整页。 */
     call(method: 'work.openPage'): Promise<{ opened: true }>;
     /** 1.9 起，仅打开原生编辑器，不能直接保存或执行。 */

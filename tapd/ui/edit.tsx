@@ -297,7 +297,7 @@ export function EditDialog({ target, close, complete }: { target: Target; close:
           {discard ? (
             <p>关闭将移除当前草稿，已提交的内容不会撤销。</p>
           ) : review ? (
-            <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-4 pointer-fine:gap-3">
               <p className="text-xs text-muted-foreground">
                 请核对以下 {review.changes.length} 项变更。确认后将写入 TAPD。
               </p>

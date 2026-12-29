@@ -56,14 +56,14 @@ export async function retrieveWithWork(
   ready: (result: Result) => void,
   update: (result: Result) => void,
 ): Promise<Result> {
-  const { agent, model } = selected;
+  const { agent, model, effort } = selected;
   const request = { ...input, agent, model, structured: supportsModelStream() };
   const { host } = api();
   // Capture the submit gesture before local retrieval can outlast user activation.
   // The selection stays in this call and is never part of the model prompt.
   const linked = supportsLinkedModel();
   const [choice, { result, question, snapshot, candidates, procedure, fallback }] = await Promise.all([
-    linked ? host.call('model.begin', { key: 'kb.model.v1', agent, model }, { signal }).catch(() => null) : null,
+    linked ? host.call('model.begin', { key: 'kb.model.v1', agent, model, ...(effort && {effort}) }, { signal }).catch(() => null) : null,
     call<Prepared>('prepare', request, signal),
   ]);
   signal.throwIfAborted();
@@ -177,6 +177,7 @@ export async function retrieveWithWork(
           {
             agent,
             model,
+            ...(effort && {effort}),
             prompt: workPrompt(question, candidates, input.searchOnly, procedure),
             ...(choice && { selection: choice.selection }),
           },

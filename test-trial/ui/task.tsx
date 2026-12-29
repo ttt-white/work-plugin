@@ -61,7 +61,7 @@ export function TaskEditor({ session, state, open }: ScreenProps & { open: Open 
   }
   return (
     <>
-      <div className="task-form trial-pane flex flex-col gap-4 p-4 sm:px-5 xl:px-6 [&>*]:shrink-0">
+      <div className="task-form trial-pane flex flex-col gap-4 pointer-fine:gap-3 p-4 sm:px-5 xl:px-6 [&>*]:shrink-0">
         <div className="flex min-h-9 flex-wrap items-center gap-1">
           <h2 className="mr-auto text-lg font-semibold tracking-tight">任务设置</h2>
           {!filled && (
@@ -94,7 +94,7 @@ export function TaskEditor({ session, state, open }: ScreenProps & { open: Open 
             {canImport ? '带入消息' : '粘贴需求'}
           </Button>
         </div>
-        <FieldGroup className="task-fields gap-4">
+        <FieldGroup className="task-fields gap-4 pointer-fine:gap-3">
           <Field className="trial-field" data-invalid={problem && needsUrl}>
             <div className="flex items-center justify-between gap-1">
               <FieldLabel htmlFor="address">目标网址</FieldLabel>

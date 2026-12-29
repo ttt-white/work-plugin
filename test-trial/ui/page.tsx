@@ -277,7 +277,7 @@ function Page(props: ScreenProps) {
                 activeTab === 'task' && 'hidden',
               )}
             >
-              <div className="mx-auto flex w-full max-w-[870px] flex-col gap-4">
+              <div className="mx-auto flex w-full max-w-[870px] flex-col gap-4 pointer-fine:gap-3">
                 {!narrow && tabs}
                 {activeTab === 'script' ? (
                   <ScriptEditor {...props} open={open} />

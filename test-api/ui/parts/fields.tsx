@@ -125,7 +125,7 @@ export function Parameters({ api, patch, headers, fixed }: { headers: boolean; f
     )
   }
   return (
-    <div className="@container space-y-4">
+    <div className="@container space-y-4 pointer-fine:space-y-3">
       {headers ? (
         list('header', '请求头')
       ) : (

@@ -328,7 +328,7 @@ export function RequestEditor({
             </Button>
           )}
         </div>
-        <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+        <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 pointer-fine:gap-x-3 gap-y-2 text-xs">
           <div className="flex items-center gap-1.5">
             超时
             <Input
@@ -381,7 +381,7 @@ export function RequestEditor({
           <p className="text-muted-foreground font-mono text-xs leading-5 wrap-anywhere">{target}</p>
         )}
       </section>
-      <section className="min-w-0 space-y-4">
+      <section className="min-w-0 space-y-4 pointer-fine:space-y-3">
         <Tabs label="请求配置" items={tabs} value={tab} change={setTab} />
         <div className="min-h-32 min-w-0">
           {(tab === 'params' || tab === 'headers') && <Parameters {...fields} fixed={!!flow} headers={tab === 'headers'} />}

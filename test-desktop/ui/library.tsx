@@ -76,6 +76,7 @@ export function SaveScheme({
   const updating = draft.scheme && draft.scheme.name === name.trim();
   return (
     <Modal
+      lightweight
       title="保存方案"
       close={close}
       locked={busy}
@@ -419,7 +420,7 @@ export function HistoryView({ client, visible }: { client: Client; visible: bool
               </footer>
             )}
           </section>
-          <section className="min-w-0 space-y-4">
+          <section className="min-w-0 space-y-4 pointer-fine:space-y-3">
             {detail && detail.runId === selected ? (
               <>
                 <header className="space-y-1.5">

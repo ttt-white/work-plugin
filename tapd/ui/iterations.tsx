@@ -106,7 +106,7 @@ export function Iterations({
           <Button
             key={id}
             variant="plain"
-            className="browse-row flex h-8 w-full items-center gap-2 px-2.5"
+            className="browse-row flex h-8 pointer-fine:h-7 w-full items-center gap-2 px-2.5"
             aria-pressed={selected === id}
             onClick={() => select(id)}
           >

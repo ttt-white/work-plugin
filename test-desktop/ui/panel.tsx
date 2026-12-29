@@ -27,7 +27,7 @@ function Panel({ work, client }: { work: PanelAPI; client: Client }) {
     }
   }
   return (
-    <main className="scrollbar-sleek mx-auto flex h-dvh w-full max-w-xl flex-col gap-4 overflow-y-auto p-4">
+    <main className="scrollbar-sleek mx-auto flex h-dvh w-full max-w-xl flex-col gap-4 pointer-fine:gap-3 overflow-y-auto p-4">
       <header className="flex shrink-0 flex-wrap items-center gap-2">
         <DesktopIcon compact />
         <h1 className="mr-auto text-sm font-semibold">本机应用测试</h1>

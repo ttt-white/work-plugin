@@ -1,0 +1,1179 @@
+diff --git a/internal/backend/plugin_model.go b/internal/backend/plugin_model.go
+index 219a6bb..78e1b3f 100644
+--- a/internal/backend/plugin_model.go
++++ b/internal/backend/plugin_model.go
+@@ -41,17 +41,21 @@ func pluginModelMethod(name string) bool {
+ // One short-lived selection per frame lets a user submit before the plugin
+ // finishes preparing its prompt. This ID cannot execute a model on its own.
+ type pluginModelSelection struct {
+-	id, key, agent, model string
+-	worker                *pluginWorker
+-	expires               time.Time
++	id, key, agent, model, effort string
++	worker                        *pluginWorker
++	expires                       time.Time
+ }
+ 
+-func (s *PluginService) selectedModelLocked(plugin, key, agent, model string) bool {
++func (s *PluginService) selectedModelLocked(plugin, key, agent, model string, effort ...string) bool {
+ 	if key == "" || !s.db.Installed[plugin].has("storage:own") {
+ 		return false
+ 	}
+-	var choice struct{ Source, Agent, Model string }
+-	return json.Unmarshal([]byte(s.db.Private[plugin][key]), &choice) == nil && choice.Source == "work" && choice.Agent == agent && choice.Model == model
++	var choice struct{ Source, Agent, Model, Effort string }
++	selectedEffort := ""
++	if len(effort) > 0 {
++		selectedEffort = effort[0]
++	}
++	return json.Unmarshal([]byte(s.db.Private[plugin][key]), &choice) == nil && choice.Source == "work" && choice.Agent == agent && choice.Model == model && choice.Effort == selectedEffort
+ }
+ 
+ // Called with s.mu held. Never return provider configuration or credentials.
+@@ -74,24 +78,24 @@ func (s *PluginService) modelRequestLocked(instance, method string, raw json.Raw
+ 		}
+ 		return models, nil
+ 	}
+-	var req struct{ Agent, Model, Prompt, Key, Selection string }
++	var req struct{ Agent, Model, Effort, Prompt, Key, Selection string }
+ 	if json.Unmarshal(raw, &req) != nil || !pluginModelSupported(req.Agent, req.Model) {
+ 		return nil, errors.New("模型无效")
+ 	}
+ 	if method == pluginModelGenerate && (strings.TrimSpace(req.Prompt) == "" || len(req.Prompt) > 64<<10 || strings.ContainsRune(req.Prompt, 0)) {
+ 		return nil, errors.New("模型或提示内容无效")
+ 	}
+-	if _, err := catalog.Lookup(req.Agent, req.Model, ""); err != nil {
++	if _, err := catalog.Lookup(req.Agent, req.Model, req.Effort); err != nil {
+ 		return nil, err
+ 	}
+ 	if f.modelRun != nil {
+ 		return nil, errors.New("上一次模型调用尚未结束")
+ 	}
+ 	if method == pluginModelBegin {
+-		if !s.selectedModelLocked(f.key, req.Key, req.Agent, req.Model) {
++		if !s.selectedModelLocked(f.key, req.Key, req.Agent, req.Model, req.Effort) {
+ 			return nil, errPluginChanged
+ 		}
+-		f.modelSelection = &pluginModelSelection{id: rand.Text(), key: req.Key, agent: req.Agent, model: req.Model, worker: w, expires: time.Now().Add(2 * time.Minute)}
++		f.modelSelection = &pluginModelSelection{id: rand.Text(), key: req.Key, agent: req.Agent, model: req.Model, effort: req.Effort, worker: w, expires: time.Now().Add(2 * time.Minute)}
+ 		s.frames[instance] = f
+ 		return Frame{"selection": f.modelSelection.id}, nil
+ 	}
+@@ -103,7 +107,7 @@ func (s *PluginService) modelRequestLocked(instance, method string, raw json.Raw
+ 		}
+ 		f.modelSelection = nil
+ 		s.frames[instance] = f
+-		if choice.worker != w || time.Now().After(choice.expires) || choice.agent != req.Agent || choice.model != req.Model || !s.selectedModelLocked(f.key, choice.key, req.Agent, req.Model) {
++		if choice.worker != w || time.Now().After(choice.expires) || choice.agent != req.Agent || choice.model != req.Model || choice.effort != req.Effort || !s.selectedModelLocked(f.key, choice.key, req.Agent, req.Model, req.Effort) {
+ 			return nil, errPluginChanged
+ 		}
+ 		modelKey = choice.key
+@@ -112,7 +116,7 @@ func (s *PluginService) modelRequestLocked(instance, method string, raw json.Raw
+ 	if modelKey != "" {
+ 		linkedFrame = instance
+ 	}
+-	r := s.stageFrameReviewLocked(f.scope, PluginRef{Key: f.key, Hash: f.hash}, PluginOperation{Kind: pluginModelGenerate, Agent: req.Agent, Model: req.Model, Prompt: req.Prompt}, linkedFrame)
++	r := s.stageFrameReviewLocked(f.scope, PluginRef{Key: f.key, Hash: f.hash}, PluginOperation{Kind: pluginModelGenerate, Agent: req.Agent, Model: req.Model, Effort: req.Effort, Prompt: req.Prompt}, linkedFrame)
+ 	p := s.pending[r.ID]
+ 	p.target, p.worker, p.expires = instance, w, time.Now().Add(2*time.Minute)
+ 	p.modelKey = modelKey
+@@ -210,7 +214,7 @@ func (s *PluginService) generateModel(ctx context.Context, window int, token str
+ 		}
+ 		return s.recheckLocked(p)
+ 	}
+-	if _, err = s.app.Models.Lookup(p.op.Agent, p.op.Model, ""); err != nil {
++	if _, err = s.app.Models.Lookup(p.op.Agent, p.op.Model, p.op.Effort); err != nil {
+ 		return "", err
+ 	}
+ 	if err = current(); err != nil {
+@@ -234,7 +238,7 @@ func (s *PluginService) generateModel(ctx context.Context, window int, token str
+ 		text.WriteString(delta)
+ 		return nil
+ 	}
+-	req := TurnRequest{Agent: p.op.Agent, Model: p.op.Model, Prompt: p.op.Prompt}
++	req := TurnRequest{Agent: p.op.Agent, Model: p.op.Model, Effort: p.op.Effort, Prompt: p.op.Prompt}
+ 	if err = generate(op, req, emit); err != nil {
+ 		return "", err
+ 	}
+diff --git a/internal/backend/plugin_model_providers.go b/internal/backend/plugin_model_providers.go
+index c406913..5aeb3e5 100644
+--- a/internal/backend/plugin_model_providers.go
++++ b/internal/backend/plugin_model_providers.go
+@@ -33,7 +33,10 @@ func pluginPiTurn(ctx context.Context, req TurnRequest, send func(string) error)
+ 			if !e.Success {
+ 				return false, errors.New("Pi 请求失败")
+ 			}
+-			if !submitted && e.Command == "set_model" {
++			if !submitted && e.Command == "set_model" && req.Effort != "" && req.Effort != "default" {
++				return false, enc.Encode(Frame{"type": "set_thinking_level", "level": req.Effort})
++			}
++			if !submitted && (e.Command == "set_model" || e.Command == "set_thinking_level") {
+ 				submitted = true
+ 				return false, enc.Encode(Frame{"type": "prompt", "message": req.Prompt})
+ 			}
+@@ -129,7 +132,11 @@ func pluginCodexTurn(ctx context.Context, req TurnRequest, send func(string) err
+ 					return false, errPermissionUnavailable
+ 				}
+ 				thread, waiting = t.ID, "3"
+-				return false, enc.Encode(Frame{"id": 3, "method": "turn/start", "params": Frame{"threadId": thread, "model": req.Model, "input": []Frame{{"type": "text", "text": req.Prompt}}}})
++				params := Frame{"threadId": thread, "model": req.Model, "input": []Frame{{"type": "text", "text": req.Prompt}}}
++				if req.Effort != "" && req.Effort != "default" {
++					params["effort"] = req.Effort
++				}
++				return false, enc.Encode(Frame{"id": 3, "method": "turn/start", "params": params})
+ 			case "3":
+ 				turn, waiting = msg.Result.Turn.ID, ""
+ 				if turn == "" {
+diff --git a/internal/backend/plugin_model_test.go b/internal/backend/plugin_model_test.go
+index 3eea252..8806970 100644
+--- a/internal/backend/plugin_model_test.go
++++ b/internal/backend/plugin_model_test.go
+@@ -113,6 +113,27 @@ func TestPluginModelReview(t *testing.T) {
+ 	if _, err = run(7, r, generate); err == nil {
+ 		t.Fatal("reused approval")
+ 	}
++	models[0].Efforts = []string{"high"}
++	withEffort := strings.TrimSuffix(raw, "}") + `,"effort":"high"}`
++	choice, err := call(pluginModelGenerate, withEffort)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if choice.(PluginRequest).Operation.Effort != "high" {
++		t.Fatal("effort missing from review")
++	}
++	_, err = s.generateModel(ctx, 7, choice.(PluginRequest).ID, func(string) error { return nil }, func(_ context.Context, req TurnRequest, send func(string) error) error {
++		if req.Effort != "high" {
++			t.Fatal("effort missing from execution")
++		}
++		return send("verified")
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	if _, err := call(pluginModelGenerate, strings.Replace(withEffort, "high", "invalid", 1)); err == nil {
++		t.Fatal("unsupported effort accepted")
++	}
+ 	r = review()
+ 	s.app.Models.Models = nil
+ 	if _, err = run(7, r, generate); err == nil || count != 1 {
+diff --git a/internal/backend/plugin_permissions.go b/internal/backend/plugin_permissions.go
+index a178a40..89eb983 100644
+--- a/internal/backend/plugin_permissions.go
++++ b/internal/backend/plugin_permissions.go
+@@ -386,7 +386,7 @@ func (s *PluginService) takeLocked(id int, token, kind string) (pluginPending, e
+ 		return pluginPending{}, err
+ 	}
+ 	if r.modelKey != "" {
+-		if !s.selectedModelLocked(r.key, r.modelKey, r.op.Agent, r.op.Model) {
++		if !s.selectedModelLocked(r.key, r.modelKey, r.op.Agent, r.op.Model, r.op.Effort) {
+ 			return pluginPending{}, errPluginChanged
+ 		}
+ 		s.logLocked(r.key, "已使用关联模型 "+kind)
+diff --git a/internal/backend/worklog_generate.go b/internal/backend/worklog_generate.go
+index d1fdeb7..5319d14 100644
+--- a/internal/backend/worklog_generate.go
++++ b/internal/backend/worklog_generate.go
+@@ -151,7 +151,30 @@ func workAgentArgs(agent, model string) ([]string, error) {
+ 	}
+ 	return args, nil
+ }
++
++type worklogEffort struct{}
++
+ func (s *AppService) generateWorkText(ctx context.Context, agent, model, prompt string) (string, error) {
++	if effort, _ := ctx.Value(worklogEffort{}).(string); effort != "" {
++		if _, err := s.Models.Lookup(agent, model, effort); err != nil {
++			return "", err
++		}
++		var text strings.Builder
++		err := s.pluginModelTurn(ctx, TurnRequest{Agent: agent, Model: model, Effort: effort, Prompt: prompt}, func(delta string) error {
++			if strings.HasPrefix(delta, ReasoningChunkPrefix) || strings.HasPrefix(delta, CodexWarningPrefix) {
++				return nil
++			}
++			if strings.HasPrefix(delta, ToolChunkPrefix) || !utf8.ValidString(delta) || strings.ContainsRune(delta, 0) {
++				return errors.New("模型返回内容无效")
++			}
++			if text.Len()+len(delta) > 48<<10 {
++				return errors.New("模型返回内容过长")
++			}
++			text.WriteString(delta)
++			return ctx.Err()
++		})
++		return text.String(), err
++	}
+ 	if _, err := s.Models.Lookup(agent, model, ""); err != nil {
+ 		return "", err
+ 	}
+diff --git a/internal/backend/worklog_host.go b/internal/backend/worklog_host.go
+index cf00bb8..4178568 100644
+--- a/internal/backend/worklog_host.go
++++ b/internal/backend/worklog_host.go
+@@ -24,7 +24,7 @@ type WorklogReview struct {
+ const worklogGenerate = "worklog.generate"
+ 
+ func (s *PluginService) worklogCall(ctx context.Context, scope pluginScope, key, hash, instance, method string, raw json.RawMessage) (any, error) {
+-	var p struct{ Date, Month, ID, Agent, Model string }
++	var p struct{ Date, Month, ID, Agent, Model, Effort string }
+ 	if json.Unmarshal(raw, &p) != nil {
+ 		return nil, errors.New("工作日志参数无效")
+ 	}
+@@ -79,7 +79,7 @@ func (s *PluginService) worklogCall(ctx context.Context, scope pluginScope, key,
+ 		if err != nil {
+ 			return nil, err
+ 		}
+-		m, err := s.app.Models.Lookup(p.Agent, p.Model, "")
++		m, err := s.app.Models.Lookup(p.Agent, p.Model, p.Effort)
+ 		if err != nil {
+ 			return nil, err
+ 		}
+@@ -89,7 +89,7 @@ func (s *PluginService) worklogCall(ctx context.Context, scope pluginScope, key,
+ 			return nil, err
+ 		}
+ 		review := s.stageReviewLocked(scope, PluginRef{Key: key, Hash: hash}, PluginOperation{
+-			Kind: worklogGenerate, Agent: m.Agent, Model: m.Value,
++			Kind: worklogGenerate, Agent: m.Agent, Model: m.Value, Effort: p.Effort,
+ 			Worklog: &WorklogReview{Date: d.Date, Count: len(d.Entries), Edited: d.Edited},
+ 		})
+ 		pending := s.pending[review.ID]
+@@ -151,7 +151,7 @@ func (s *PluginService) generateReviewedWorklog(ctx context.Context, window int,
+ 		if sha256.Sum256([]byte(prompt)) != p.workFacts {
+ 			return "", errors.New("当天工作记录已更新，请重新确认生成")
+ 		}
+-		return generate(ctx, agent, model, prompt)
++		return generate(context.WithValue(ctx, worklogEffort{}, p.op.Effort), agent, model, prompt)
+ 	})
+ }
+ 
+diff --git a/internal/backend/worklog_test.go b/internal/backend/worklog_test.go
+index a94c59e..4629b62 100644
+--- a/internal/backend/worklog_test.go
++++ b/internal/backend/worklog_test.go
+@@ -182,7 +182,7 @@ func TestWorklogGenerationReview(t *testing.T) {
+ 	s, ref := journalFixture(t, true)
+ 	const instance = "calendar-frame"
+ 	scope := s.scope(3)
+-	s.app.Models.Models = []Model{{Agent: "pi", Value: "test/model"}}
++	s.app.Models.Models = []Model{{Agent: "pi", Value: "test/model", Efforts: []string{"high"}}}
+ 	f := pluginFrame{scope: scope, surface: "panels", key: ref.Key, hash: ref.Hash, entry: "calendar"}
+ 	s.frames[instance] = f
+ 	now := time.Now().UnixMilli()
+@@ -202,7 +202,7 @@ func TestWorklogGenerationReview(t *testing.T) {
+ 	}
+ 	issue := func() string {
+ 		t.Helper()
+-		params, _ := json.Marshal(map[string]string{"date": date, "agent": "pi", "model": "test/model"})
++		params, _ := json.Marshal(map[string]string{"date": date, "agent": "pi", "model": "test/model", "effort": "high"})
+ 		out, err := s.host(ctx, scope, ref.Key, ref.Hash, "panels", instance, worklogGenerate, params, nil)
+ 		if err != nil {
+ 			t.Fatal(err)
+@@ -216,8 +216,11 @@ func TestWorklogGenerationReview(t *testing.T) {
+ 		return r.ID
+ 	}
+ 	calls := 0
+-	generate := func(_ context.Context, agent, model, prompt string) (string, error) {
++	generate := func(ctx context.Context, agent, model, prompt string) (string, error) {
+ 		calls++
++		if ctx.Value(worklogEffort{}) != "high" {
++			t.Fatal("missing selected effort")
++		}
+ 		if agent != "pi" || model != "test/model" || !strings.Contains(prompt, "复核") || strings.Contains(prompt, "private") {
+ 			t.Fatal("wrong model or data")
+ 		}
+diff --git a/packages/plugin-sdk/.agents/skills/work-plugin-ui/SKILL.md b/packages/plugin-sdk/.agents/skills/work-plugin-ui/SKILL.md
+index 4b7fc28..24a6e6c 100644
+--- a/packages/plugin-sdk/.agents/skills/work-plugin-ui/SKILL.md
++++ b/packages/plugin-sdk/.agents/skills/work-plugin-ui/SKILL.md
+@@ -32,6 +32,7 @@ description: 在 Work 插件开发公共包或由它生成的插件中，新建
+ 
+ - 操作用 `Button`。工具栏优先 `size="toolbar"`、`size="icon-toolbar"` 和 `variant="ghost"` 或 `outline`。每组只突出主操作。图标按钮提供中文 `aria-label`，按钮内图标标注 `data-icon`。
+ - 表单用 `FieldGroup`、`Field`、`FieldLabel` 和 `Input`、`Textarea`、`Switch`、`Checkbox`。`SelectItem` 放在 `SelectGroup` 内。保留输入法组合事件，提交、切换和关闭前处理未保存草稿。
++- Work 聊天模型统一用 `WorkModelPicker`（`@/components/ui/work-model-picker`），经 `model.pick` 复用宿主的搜索、智能体、模型与推理强度 UI。业务保存 `change(value, effort)` 的结果；不得调用模型来验证选择。普通字段仍使用 `SelectField`，Midscene 模型保留独立来源。
+ - 卡片用 `Card` 及其 Header、Title、Content、Footer，数量与状态用 `Badge`。加载、空数据、出错分别用 `Spinner` 或 `Skeleton`、`Empty`、`Alert`。错误需给出可操作的恢复方式。
+ - 模态框、侧抽屉、选单用 `Dialog`、`Sheet`、`DropdownMenu` 或 `Popover`。触发器用 `asChild` 组合 `Button`，提供标题、描述、Esc 关闭和焦点恢复。让浮层留在当前插件的 iframe 或 React 样式容器内。
+ - 禁止在业务 TSX、HTML 或 JS 中直接使用原生交互控件、浏览器 `alert/confirm/prompt`、可点击的 div 或原始 Radix 控件。不要通过拼接 HTML、手写 DOM、覆盖基础组件或引入另一套 UI 库规避规范。原生控件只用于 shadcn 底层实现。语义布局与文本可用 `main`、`section`、`header`、`p`、`span` 等标签。
+diff --git a/packages/plugin-sdk/README.md b/packages/plugin-sdk/README.md
+index 9e72a64..b0eac96 100644
+--- a/packages/plugin-sdk/README.md
++++ b/packages/plugin-sdk/README.md
+@@ -395,3 +395,9 @@ if (panel.host.has('worklog.day')) {
+ | `openSource(date, id)` | 点击后由宿主打开记录来源。面板只获得是否打开的结果，不获得文件路径或跳转参数 |
+ | `exportMarkdown(date)` | 点击后弹出原生保存对话框，导出已保存内容与工作记录，不含未采用的预览 |
+ | `onDidChange(listener)` | 工作记录或日志变更时通知面板重新读取。提醒刷新时应保留尚未提交的编辑 |
++
++## 统一选择 Work 模型
++
++选择 Work 聊天模型时使用公共组件 `WorkModelPicker`（`ui/components/ui/work-model-picker.tsx`）。组件调用宿主 `model.pick`，直接复用 Work 的智能体图标栏、跨智能体搜索、模型列表和推理强度浮层；浮层由宿主定位，不受 iframe 或窄侧栏裁切。选中模型后点击外部或按 Esc 关闭并返回结果，按 Enter 也可确认；只浏览后关闭返回 `null`。选择器本身不调用模型，也不修改聊天默认设置。
++
++传入 `models`（每项含 `agent`、`model`、`value` 和 `label`）、`value`、`effort` 与 `change(value, effort)`，业务按原有方式保存并应用。旧版 Work 未提供 `model.pick` 时保留已有下拉框。此入口用于 Work 聊天模型；Midscene 测试模型继续由独立测试配置管理。
+diff --git a/packages/plugin-sdk/embed.go b/packages/plugin-sdk/embed.go
+index 7988a75..e5d2e60 100644
+--- a/packages/plugin-sdk/embed.go
++++ b/packages/plugin-sdk/embed.go
+@@ -26,7 +26,7 @@ import (
+ //go:embed ui/components/ui/field.tsx ui/components/ui/input.tsx ui/components/ui/label.tsx ui/components/ui/popover.tsx
+ //go:embed ui/components/ui/scroll-area.tsx ui/components/ui/select.tsx ui/components/ui/separator.tsx ui/components/ui/sheet.tsx
+ //go:embed ui/components/ui/skeleton.tsx ui/components/ui/spinner.tsx ui/components/ui/switch.tsx ui/components/ui/textarea.tsx
+-//go:embed ui/components/ui/tooltip.tsx ui/components/ui/use-ime-text-field.ts
++//go:embed ui/components/ui/tooltip.tsx ui/components/ui/use-ime-text-field.ts ui/components/ui/work-model-picker.tsx
+ var files embed.FS
+ 
+ func Development() fs.FS { return files }
+diff --git a/packages/plugin-sdk/embed_test.go b/packages/plugin-sdk/embed_test.go
+index 2d8c312..447680d 100644
+--- a/packages/plugin-sdk/embed_test.go
++++ b/packages/plugin-sdk/embed_test.go
+@@ -40,7 +40,7 @@ func unpack(t *testing.T) string {
+ 		"src/GEIST-LICENSE.txt", "src/SHADCN-LICENSE.md", "src/THIRD-PARTY.md",
+ 		"tests/ui.test.mjs", "ui/panel.tsx", "ui/env.d.ts", "ui/theme.css", "ui/lib/class-names.ts", "ui/components/ui/use-ime-text-field.ts",
+ 	}
+-	for _, name := range strings.Fields("alert badge button card checkbox dialog dropdown-menu empty field input label popover scroll-area select separator sheet skeleton spinner switch textarea tooltip") {
++	for _, name := range strings.Fields("alert badge button card checkbox dialog dropdown-menu empty field input label popover scroll-area select separator sheet skeleton spinner switch textarea tooltip work-model-picker") {
+ 		want = append(want, "ui/components/ui/"+name+".tsx")
+ 	}
+ 	slices.Sort(want)
+diff --git a/packages/plugin-sdk/src/sdk.ts b/packages/plugin-sdk/src/sdk.ts
+index 90d351c..92b6b8d 100644
+--- a/packages/plugin-sdk/src/sdk.ts
++++ b/packages/plugin-sdk/src/sdk.ts
+@@ -63,6 +63,7 @@ export type WorklogDay = {
+   entries: WorklogEntry[];
+ };
+ export type WorklogCard = { date: string; count: number; text: string; notes: boolean; preview: boolean };
++export type WorkModelSelection = { agent: string; model: string; effort?: string };
+ export type WorklogModel = { agent: string; model: string; label: string; default: boolean };
+ export type WorklogEdit = { date: string; revision: number; notes?: string; summary?: string; decision?: 'accept' | 'dismiss' };
+ 
+@@ -75,8 +76,8 @@ export function getWorklogAPI(panel = getPanelAPI()) {
+     day: (date: string) => host.call('worklog.day', { date }) as Promise<WorklogDay>,
+     edit: (change: WorklogEdit) => host.call('worklog.edit', change) as Promise<WorklogDay>,
+     models: () => host.call('worklog.models') as Promise<WorklogModel[]>,
+-    generate: (date: string, agent: string, model: string) =>
+-      host.call('worklog.generate', { date, agent, model }) as Promise<WorklogDay>,
++    generate: (date: string, agent: string, model: string, effort?: string) =>
++      host.call('worklog.generate', { date, agent, model, ...(effort && { effort }) }) as Promise<WorklogDay>,
+     exportMarkdown: (date: string) => host.call('worklog.export', { date }) as Promise<{ saved: boolean }>,
+     openSource: (date: string, id: string) => host.call('worklog.openSource', { date, id }) as Promise<{ opened: boolean }>,
+     onDidChange: (listener: () => void) => panel.on('worklog.changed', listener),
+@@ -179,6 +180,16 @@ export interface PanelAPI extends PluginAPI {
+   readonly pageState?: { get(): JSONValue; set(value: JSONValue): void };
+   readonly visible?: boolean;
+   readonly host: PluginAPI['host'] & {
++    /** Open Work's shared agent/model picker at an iframe-local button rectangle. No model is called. */
++    call(
++      method: 'model.pick',
++      params: {
++        agent?: string;
++        model?: string;
++        effort?: string;
++        anchor: { x: number; y: number; width: number; height: number };
++      },
++    ): Promise<WorkModelSelection | null>;
+     /** 先通过 host.has 检查能力。start 超时后仅按原 requestId 查询，禁止自动重发。 */
+     call<M extends keyof DesktopMethods>(
+       method: M,
+diff --git a/packages/plugin-sdk/ui-build.json b/packages/plugin-sdk/ui-build.json
+index c6020a6..219bfa2 100644
+--- a/packages/plugin-sdk/ui-build.json
++++ b/packages/plugin-sdk/ui-build.json
+@@ -1 +1 @@
+-{ "fingerprint": "27e7216c6b8f6e6d06adc21339bb13ea411a3c3f13db91df5bf1535ed48b2218" }
++{ "fingerprint": "9732cbdc656784b03b6b1dc409a414c43f6bbb4a3281dbce31262a805a0f8403" }
+diff --git a/packages/plugin-sdk/ui/components/ui/work-model-picker.tsx b/packages/plugin-sdk/ui/components/ui/work-model-picker.tsx
+new file mode 100644
+index 0000000..257d911
+--- /dev/null
++++ b/packages/plugin-sdk/ui/components/ui/work-model-picker.tsx
+@@ -0,0 +1,97 @@
++import { useRef, useState, type ComponentProps } from 'react';
++import { ChevronDown, Cpu } from 'lucide-react';
++import { getPanelAPI, type WorkModelSelection } from '../../../src/sdk.ts';
++import { Alert, AlertDescription } from './alert';
++import { Button } from './button';
++import { SelectField } from './select';
++import { Spinner } from './spinner';
++
++type Model = WorkModelSelection & { value: string; label: string };
++type Props = {
++  id?: string;
++  label: string;
++  models: Model[];
++  value: string;
++  effort?: string;
++  change: (value: string, effort?: string) => void;
++  disabled?: boolean;
++  placeholder?: string;
++  className?: string;
++  size?: ComponentProps<typeof Button>['size'];
++};
++
++/** Work owns the menu, model catalog, agent icons, theme and keyboard navigation. */
++export function WorkModelPicker({ models, value, effort, change, label, placeholder = '选择 Work 模型', ...props }: Props) {
++  const host = getPanelAPI().host;
++  const selected = models.find((m) => m.value === value);
++  const [open, setOpen] = useState(false);
++  const [error, setError] = useState('');
++  const pending = useRef(false);
++  const trigger = useRef<HTMLButtonElement>(null);
++  // Earlier Work releases keep their existing selector until the host is updated.
++  if (!host.has('model.pick'))
++    return (
++      <SelectField
++        {...props}
++        size={props.size === 'sm' ? 'sm' : 'default'}
++        label={label}
++        value={value}
++        options={models}
++        placeholder={placeholder}
++        change={(key) => change(key)}
++      />
++    );
++
++  async function choose() {
++    if (pending.current || !trigger.current) return;
++    const { x, y, width, height } = trigger.current.getBoundingClientRect();
++    pending.current = true;
++    setOpen(true);
++    setError('');
++    try {
++      const result = await host.call('model.pick', {
++        ...(selected && { agent: selected.agent, model: selected.model }),
++        ...(effort && { effort }),
++        anchor: { x, y, width, height },
++      });
++      if (result) {
++        const model = models.find((m) => m.agent === result.agent && m.model === result.model);
++        if (!model) throw new Error('所选模型已不可用，请刷新模型列表。');
++        change(model.value, result.effort);
++      }
++    } catch (cause) {
++      setError(cause instanceof Error ? cause.message : '无法打开 Work 模型选择器，请重试。');
++    } finally {
++      pending.current = false;
++      setOpen(false);
++      requestAnimationFrame(() => {
++        if (trigger.current?.getClientRects().length) trigger.current.focus({ preventScroll: true });
++      });
++    }
++  }
++  return (
++    <>
++      <Button
++        {...props}
++        ref={trigger}
++        type="button"
++        variant="outline"
++        aria-label={label}
++        aria-haspopup="dialog"
++        aria-expanded={open}
++        disabled={props.disabled || open}
++        title={selected?.label}
++        onClick={() => void choose()}
++      >
++        {open ? <Spinner data-icon="inline-start" /> : <Cpu data-icon="inline-start" />}
++        <span className="min-w-0 flex-1 truncate text-left">{selected?.label || placeholder}</span>
++        <ChevronDown className="text-muted-foreground size-3.5" />
++      </Button>
++      {error && (
++        <Alert variant="destructive">
++          <AlertDescription>{error}</AlertDescription>
++        </Alert>
++      )}
++    </>
++  );
++}
+diff --git a/src/chat/components/automations/agent-picker.tsx b/src/chat/components/automations/agent-picker.tsx
+index 43c0d80..5b686cc 100644
+--- a/src/chat/components/automations/agent-picker.tsx
++++ b/src/chat/components/automations/agent-picker.tsx
+@@ -2,9 +2,9 @@ import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
+ import { AgentDefaultMenu } from '../agent-default-menu';
+ import { isMyGo } from 'mygo-runtime';
+ import { Textarea } from '@/chat/ui/textarea';
+-import { useRef, useState } from 'react';
++import { useRef, useState, type RefObject } from 'react';
+ import { Check, ChevronDown, MessageSquare, RefreshCw, SquareTerminal, Terminal, X, Zap } from 'lucide-react';
+-import { AGENT_NAMES, AGENT_ORDER, selectModel } from '@/chat/data';
++import { AGENT_NAMES, AGENT_ORDER, perAgent, selectModel } from '@/chat/data';
+ import { useShell } from '@/chat/store';
+ import type { AgentId } from '@/chat/types';
+ import { Button } from '@/chat/ui/button';
+@@ -16,7 +16,7 @@ import {
+   DropdownMenuRadioGroup,
+   DropdownMenuRadioItem,
+ } from '@/chat/ui/dropdown-menu';
+-import { Popover, PopoverTrigger, PopoverContent } from '@/chat/ui/popover';
++import { Popover, PopoverTrigger, PopoverContent, PopoverAnchor } from '@/chat/ui/popover';
+ import { Tooltip, TooltipContent, TooltipTrigger } from '@/chat/ui/tooltip';
+ import { ToggleGroup, ToggleGroupItem } from '@/chat/ui/toggle-group';
+ import { Switch } from '@/chat/ui/switch';
+@@ -36,10 +36,17 @@ type Props = {
+   chatOnly?: boolean;
+   inlineSurface?: boolean;
+   hidePermissions?: boolean;
++  hideFastMode?: boolean;
+   allowedAgents?: readonly AgentId[];
+   lockedAgent?: boolean;
+   handoff?: boolean;
+   disabled?: boolean;
++  /** Host-owned picker opened from an iframe. Uses the same menu and keyboard handling. */
++  external?: {
++    anchor: RefObject<{ getBoundingClientRect(): DOMRect }>;
++    close: () => void;
++  };
++  allowedModels?: readonly { agent: string; model: string }[];
+ };
+ const effortLabel = (value: string) => choiceLabel({ value, label: value }, 'effort');
+ function labelOf(m: Model) {
+@@ -62,33 +69,42 @@ export function AgentLaunchPicker({
+   chatOnly = false,
+   inlineSurface = false,
+   hidePermissions = false,
++  hideFastMode = false,
+   allowedAgents,
+   lockedAgent = false,
+   handoff = false,
+   disabled = false,
++  external,
++  allowedModels,
+ }: Props) {
+   const { shell, actions } = useShell();
++  const catalog = allowedModels
++    ? perAgent((id) => shell.catalog[id].filter((m) => allowedModels.some((item) => item.agent === id && item.model === m.value)))
++    : shell.catalog;
+   const terminalUnavailable = handoff && (!isMyGo() || !shell.workspace.path);
+   const agent = AGENT_ORDER.find((a) => a === c.agent) ?? shell.defaultAgent;
+   const candidates = handoff
+-    ? shell.available.filter((a) => shell.catalog[a].length > 0)
++    ? shell.available.filter((a) => catalog[a].length > 0)
+     : lockedAgent
+       ? [agent]
+       : shell.available.includes(agent)
+         ? shell.available
+         : [agent, ...shell.available];
+-  const agents = allowedAgents ? candidates.filter((id) => allowedAgents.includes(id)) : candidates;
+-  const [open, setOpen] = useState(false),
++  const agents = (allowedAgents ? candidates.filter((id) => allowedAgents.includes(id)) : candidates).filter(
++    (id) => !allowedModels || catalog[id].length > 0,
++  );
++  const [localOpen, setOpen] = useState(false),
+     [pane, browse] = useState(agent),
+     [query, search] = useState(''),
+     [highlight, point] = useState('');
++  const open = !!external || localOpen;
+   const input = useRef<HTMLInputElement>(null),
+     keyboard = useRef(false);
+   const trigger = useRef<HTMLButtonElement>(null);
+   const [placement, place] = useState<{ side: 'top' | 'bottom'; height: number }>();
+   const [drafts, setDrafts] = useState<Partial<Record<AgentId, LaunchOptions>>>({});
+-  const models = shell.catalog[pane],
+-    current = shell.catalog[agent].find((m) => m.value === c.model);
++  const models = catalog[pane],
++    current = catalog[agent].find((m) => m.value === c.model);
+   const paneDraft = pane === agent ? c : drafts[pane];
+   const model = paneDraft?.model ? models.find((m) => m.value === paneDraft.model) : defaults(models);
+   const explicit = !!paneDraft?.model;
+@@ -107,8 +123,13 @@ export function AgentLaunchPicker({
+         ? '允许编辑文件'
+         : '只读';
+   const show = (next: boolean, seed = '') => {
+-    if (next && trigger.current) {
+-      const r = trigger.current.getBoundingClientRect(),
++    if (!next && external) {
++      external.close();
++      return;
++    }
++    const anchor = external?.anchor.current ?? trigger.current;
++    if (next && anchor) {
++      const r = anchor.getBoundingClientRect(),
+         above = Math.floor(r.top - 12),
+         below = Math.floor(window.innerHeight - r.bottom - 12);
+       place(
+@@ -134,7 +155,7 @@ export function AgentLaunchPicker({
+     if (disabled || !agents.includes(id)) return;
+     const saved = same ? c : drafts[id];
+     if (!same) setDrafts((previous) => ({ ...previous, [agent]: c }));
+-    const selection = selectModel(shell.catalog[id], {
++    const selection = selectModel(catalog[id], {
+       model: picked?.value ?? '',
+       ...(saved?.model
+         ? { effort: saved.effort || 'default', ...(saved.model === picked?.value ? { fastMode: saved.fast } : {}) }
+@@ -158,7 +179,7 @@ export function AgentLaunchPicker({
+   const searchAgents = searching ? agents.filter((a) => match(AGENT_NAMES[a])) : [];
+   const results = searching
+     ? agents.flatMap((a) =>
+-        shell.catalog[a].filter((m) => match([AGENT_NAMES[a], labelOf(m), m.value].join(' '))).map((m) => ({ a, m })),
++        catalog[a].filter((m) => match([AGENT_NAMES[a], labelOf(m), m.value].join(' '))).map((m) => ({ a, m })),
+       )
+     : [];
+   const focused =
+@@ -190,43 +211,47 @@ export function AgentLaunchPicker({
+   return (
+     <div className="min-w-0 space-y-2">
+       <Popover open={open} onOpenChange={show} modal>
+-        <AgentDefaultMenu agent={agent} defaults={preferences}>
+-          <PopoverTrigger asChild>
+-            <Button
+-              type="button"
+-              ref={trigger}
+-              disabled={disabled}
+-              variant="outline"
+-              data-agent-launch-picker-trigger="true"
+-              data-handoff-model-trigger={handoff ? '' : undefined}
+-              aria-label={showAgent ? '选择智能体，' + AGENT_NAMES[agent] + (handoff ? '，' + surfaceLabel : '') : '选择智能体'}
+-              className="w-full min-w-0 justify-start"
+-              onKeyDown={(e) => {
+-                if (open || e.nativeEvent.isComposing || e.keyCode === 229 || e.metaKey || e.altKey || e.ctrlKey) return;
+-                if (e.key === 'ArrowDown' || (e.key.length === 1 && e.key !== ' ')) {
+-                  e.preventDefault();
+-                  show(true, e.key === 'ArrowDown' ? '' : e.key);
+-                }
+-              }}
+-            >
+-              {showAgent && <AgentIcon agent={agent} size={14} />}
+-              <span className="min-w-0 flex-1 truncate text-left">
+-                {
+-                  <>
+-                    {showAgent ? AGENT_NAMES[agent] : '选择智能体'}
+-                    {detail && <span className="text-muted-foreground"> · {detail}</span>}
+-                  </>
+-                }
+-              </span>
+-              {handoff && showAgent && (
+-                <span className="text-muted-foreground flex shrink-0 items-center" aria-hidden="true">
+-                  {c.surface === 'terminal' ? <SquareTerminal className="size-3.5" /> : <MessageSquare className="size-3.5" />}
++        {external ? (
++          <PopoverAnchor virtualRef={external.anchor} />
++        ) : (
++          <AgentDefaultMenu agent={agent} defaults={preferences}>
++            <PopoverTrigger asChild>
++              <Button
++                type="button"
++                ref={trigger}
++                disabled={disabled}
++                variant="outline"
++                data-agent-launch-picker-trigger="true"
++                data-handoff-model-trigger={handoff ? '' : undefined}
++                aria-label={showAgent ? '选择智能体，' + AGENT_NAMES[agent] + (handoff ? '，' + surfaceLabel : '') : '选择智能体'}
++                className="w-full min-w-0 justify-start"
++                onKeyDown={(e) => {
++                  if (open || e.nativeEvent.isComposing || e.keyCode === 229 || e.metaKey || e.altKey || e.ctrlKey) return;
++                  if (e.key === 'ArrowDown' || (e.key.length === 1 && e.key !== ' ')) {
++                    e.preventDefault();
++                    show(true, e.key === 'ArrowDown' ? '' : e.key);
++                  }
++                }}
++              >
++                {showAgent && <AgentIcon agent={agent} size={14} />}
++                <span className="min-w-0 flex-1 truncate text-left">
++                  {
++                    <>
++                      {showAgent ? AGENT_NAMES[agent] : '选择智能体'}
++                      {detail && <span className="text-muted-foreground"> · {detail}</span>}
++                    </>
++                  }
+                 </span>
+-              )}
+-              <ChevronDown className="text-muted-foreground size-3.5" />
+-            </Button>
+-          </PopoverTrigger>
+-        </AgentDefaultMenu>
++                {handoff && showAgent && (
++                  <span className="text-muted-foreground flex shrink-0 items-center" aria-hidden="true">
++                    {c.surface === 'terminal' ? <SquareTerminal className="size-3.5" /> : <MessageSquare className="size-3.5" />}
++                  </span>
++                )}
++                <ChevronDown className="text-muted-foreground size-3.5" />
++              </Button>
++            </PopoverTrigger>
++          </AgentDefaultMenu>
++        )}
+         <PopoverContent
+           tone="menu"
+           align="start"
+@@ -244,6 +269,9 @@ export function AgentLaunchPicker({
+             event.preventDefault();
+             input.current?.focus({ preventScroll: true });
+           }}
++          onCloseAutoFocus={(event) => {
++            if (external) event.preventDefault();
++          }}
+           onEscapeKeyDown={(e) => {
+             if (e.isComposing || e.keyCode === 229) e.preventDefault();
+           }}
+@@ -358,7 +386,7 @@ export function AgentLaunchPicker({
+                   </CommandGroup>
+                 )}
+               </CommandList>
+-              {!searching && model && (levels.length > 0 || model.fast) && (
++              {!searching && model && (levels.length > 0 || (!hideFastMode && model.fast)) && (
+                 <div
+                   className="bg-muted/55 scrollbar-sleek ml-1.5 flex w-[min(11rem,32vw)] shrink-0 flex-col gap-px overflow-y-auto rounded-lg p-1"
+                   role="group"
+@@ -385,7 +413,7 @@ export function AgentLaunchPicker({
+                       ))}
+                     </>
+                   )}
+-                  {model.fast && (
++                  {!hideFastMode && model.fast && (
+                     <label className="mt-1 flex h-7 items-center gap-1.5 px-2 text-xs">
+                       <Zap className="size-3.5" />
+                       <span className="min-w-0 flex-1 truncate">快速模式</span>
+@@ -418,8 +446,12 @@ export function AgentLaunchPicker({
+                   聊天
+                 </ToggleGroupItem>
+                 <Tooltip>
+-                  <ToggleGroupItem value="terminal" asChild disabled={terminalUnavailable}
+-                    className="disabled:pointer-events-auto disabled:cursor-not-allowed">
++                  <ToggleGroupItem
++                    value="terminal"
++                    asChild
++                    disabled={terminalUnavailable}
++                    className="disabled:pointer-events-auto disabled:cursor-not-allowed"
++                  >
+                     <TooltipTrigger type="button" aria-description={terminalUnavailable ? '需要本地工作区和桌面终端' : undefined}>
+                       <SquareTerminal className="size-3.5" />
+                       终端
+@@ -460,7 +492,7 @@ export function AgentLaunchPicker({
+       )}
+       {!handoff && (
+         <>
+-          {(!shell.catalog[agent].length || (c.model && !current)) && (
++          {(!catalog[agent].length || (c.model && !current)) && (
+             <div className="text-muted-foreground text-xs">
+               {shell.catalogBusy ? '正在加载模型…' : (c.model || AGENT_NAMES[agent]) + ' 不可用'}
+               <Button size="xs" variant="ghost" disabled={shell.catalogBusy} onClick={() => void actions.refreshModels()}>
+diff --git a/src/chat/plugins/frame-shell.ts b/src/chat/plugins/frame-shell.ts
+index 0a8f279..2f9ddfe 100644
+--- a/src/chat/plugins/frame-shell.ts
++++ b/src/chat/plugins/frame-shell.ts
+@@ -43,18 +43,18 @@ const bridge = String.raw`
+   function call(method,params={},opts={}){
+     if(!has(method))return Promise.reject(new Error('Unsupported method '+method));
+     if(opts?.signal?.aborted||pending.size>=32)return Promise.reject(new Error('Cancelled or busy'));
+-    if(method==='model.begin'||method==='project.select'){
++    if(method==='model.begin'||method==='model.pick'||method==='project.select'){
+       if(!submitEvent?.eventPhase)return Promise.reject(new Error('请在插件面板中主动操作'));
+       submitEvent=null;
+     }
+     const id=++seq;
+     return new Promise((ok,fail)=>{
+       const cancel=error=>{
+-        if(method==='model.generate')post({kind:'evt',event:'model.cancel',id});
++        if(method==='model.generate'||method==='model.pick')post({kind:'evt',event:'model.cancel',id});
+         done({error});
+       };
+       const stop=()=>cancel('Cancelled');
+-      const timeout=setTimeout(()=>cancel('Host timed out'),method==='model.generate'||method==='project.select'||method==='worklog.generate'||method==='worklog.export'||method==='testing.desktop.select'||method.startsWith('testing.')?300000:method==='plugin.request'?125000:30000);
++      const timeout=setTimeout(()=>cancel('Host timed out'),method==='model.generate'||method==='model.pick'||method==='project.select'||method==='worklog.generate'||method==='worklog.export'||method==='testing.desktop.select'||method.startsWith('testing.')?300000:method==='plugin.request'?125000:30000);
+       function done(reply){
+         pending.delete(id);clearTimeout(timeout);opts?.signal?.removeEventListener('abort',stop);
+         if(reply.error)fail(new Error(reply.error));else ok(reply.result);
+diff --git a/src/chat/plugins/frame.tsx b/src/chat/plugins/frame.tsx
+index 56d5fc6..14a5f0f 100644
+--- a/src/chat/plugins/frame.tsx
++++ b/src/chat/plugins/frame.tsx
+@@ -28,6 +28,7 @@ import { useProjectLinks } from './project-links';
+ import { Channel } from 'mygo-runtime';
+ import { useDesktopGrant, useDesktopReview } from './desktop-review';
+ import { desktopDraft } from './desktop-draft';
++import { usePluginModelPicker } from './model-picker';
+ 
+ export type FrameActions = { flush: () => Promise<void> };
+ type Handlers = { edit?: (data: string) => void; save?: () => void };
+@@ -90,6 +91,8 @@ export default function PluginFrame({
+   const pageState = useEffectEvent(() => lifecycle?.state);
+   const { approve, dismiss, dialog } = useApproval(visible);
+   const { chooseProjects, projectDialog } = useProjectLinks(visible);
++  const { chooseModel, modelPicker } = usePluginModelPicker(visible);
++  const pickerCall = useRef<{ id: number; ctrl: AbortController } | null>(null);
+   const modelCall = useRef<{ id: number; ctrl: AbortController } | null>(null);
+   useLayoutEffect(() => {
+     const hide = () => {
+@@ -243,6 +246,8 @@ export default function PluginFrame({
+       clearTimeout(watchdog);
+       modelCall.current?.ctrl.abort();
+       modelCall.current = null;
++      pickerCall.current?.ctrl.abort();
++      pickerCall.current = null;
+       ctrl.abort();
+       if (desktopInstance.current === nonce) {
+         desktopInstance.current = '';
+@@ -270,6 +275,10 @@ export default function PluginFrame({
+         return;
+       }
+       if (data.kind === 'evt') {
++        if (data.event === 'model.cancel' && pickerCall.current && pickerCall.current.id === data.id) {
++          pickerCall.current.ctrl.abort();
++          return;
++        }
+         if (data.event === 'model.cancel' && modelCall.current && modelCall.current.id === data.id) {
+           modelCall.current.ctrl.abort();
+           return;
+@@ -314,6 +323,8 @@ export default function PluginFrame({
+           result = { ok: true };
+         } else {
+           if (!methods.includes(method)) throw new Error('此插件接口不可用');
++          if (method === 'model.pick' && (!navigator.userActivation?.isActive || document.activeElement !== node))
++            throw new Error('请在可见的插件面板中点击选择模型');
+           if (
+             ['worklog.openSource', 'worklog.generate', 'worklog.export'].includes(method) &&
+             (!node || document.hidden || document.activeElement !== node || !node.getClientRects().length)
+@@ -360,7 +371,13 @@ export default function PluginFrame({
+               throw new Error('请在可见的本机测试整页中点击操作');
+           }
+           const refresh = method === 'model.list' && (params as { refresh?: boolean } | null)?.refresh === true;
+-          if (refresh || method === 'model.begin' || method === 'model.generate' || method === 'project.select') {
++          if (
++            refresh ||
++            method === 'model.begin' ||
++            method === 'model.generate' ||
++            method === 'model.pick' ||
++            method === 'project.select'
++          ) {
+             if (!node || previewTheme || document.hidden || document.activeElement !== node || !node.getClientRects().length)
+               throw new Error('请在可见的插件面板中操作');
+           }
+@@ -370,7 +387,23 @@ export default function PluginFrame({
+             await actions.refreshModels();
+             if (channel.current !== port || !isVisible() || document.hidden) throw new Error('插件面板已关闭');
+           }
+-          if (method === 'project.select') {
++          if (method === 'model.pick') {
++            const listMethod = methods.includes('model.list') ? 'model.list' : 'worklog.models';
++            const choices = (await callPanel(current, surface, nonce, listMethod, {}, ctrl.signal)) as {
++              agent: string;
++              model: string;
++            }[];
++            if (!Array.isArray(choices) || channel.current !== port || !isVisible() || document.hidden)
++              throw new Error('模型列表已失效，请重新打开插件');
++            if (pickerCall.current) throw new Error('请先关闭已打开的模型选择器');
++            const op = { id: data.id as number, ctrl: new AbortController() };
++            pickerCall.current = op;
++            try {
++              result = await chooseModel(node!, params, choices, op.ctrl.signal);
++            } finally {
++              if (pickerCall.current === op) pickerCall.current = null;
++            }
++          } else if (method === 'project.select') {
+             if (!navigator.userActivation?.isActive) throw new Error('请在插件面板中点击关联项目');
+             // Never forward picker arguments or the project catalog across the iframe port.
+             result = await chooseProjects(manifest.name, current, surface, nonce, ctrl.signal);
+@@ -492,7 +525,7 @@ export default function PluginFrame({
+           void PluginService.detachFrame(nonce).catch(() => {});
+           return;
+         }
+-        methods = list;
++        methods = list.some((m) => m === 'model.list' || m === 'worklog.models') ? [...list, 'model.pick'] : list;
+         if (page && list.includes('testing.desktop.select')) desktopInstance.current = nonce;
+         node.srcdoc = frameHTML(html, methods, nonce, doc ? 'editor' : page ? 'page' : 'panel', panelMethods(), pageState());
+       })
+@@ -517,6 +550,7 @@ export default function PluginFrame({
+     emit,
+     manifest.name,
+     chooseProjects,
++    chooseModel,
+     attempt,
+     reviewWeb,
+     dismissWeb,
+@@ -527,6 +561,7 @@ export default function PluginFrame({
+     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-plugin-surface={surface} data-plugin-renderer="iframe">
+       {dialog}
+       {projectDialog}
++      {modelPicker}
+       {desktopDialog}
+       {webDialog}
+       {!ready && !error && (
+diff --git a/src/chat/plugins/model-picker.tsx b/src/chat/plugins/model-picker.tsx
+new file mode 100644
+index 0000000..24b45f2
+--- /dev/null
++++ b/src/chat/plugins/model-picker.tsx
+@@ -0,0 +1,101 @@
++import { useCallback, useLayoutEffect, useRef, useState } from 'react';
++import { AGENT_ORDER } from '../data';
++import { AgentLaunchPicker, type LaunchOptions } from '../components/automations/agent-picker';
++import { projectAnchor } from './use-plugin-projects';
++
++type Choice = { agent: string; model: string; effort?: string; default?: boolean };
++type Picker = {
++  anchor: { current: { getBoundingClientRect(): DOMRect } };
++  models: Choice[];
++  choice: LaunchOptions;
++  changed: boolean;
++  finish: (cancel?: boolean) => void;
++};
++
++export function usePluginModelPicker(visible: boolean) {
++  const [picker, show] = useState<Picker | null>(null);
++  const [, redraw] = useState(0);
++  const pending = useRef<Picker | null>(null);
++  useLayoutEffect(() => {
++    const hide = () => {
++      if (!visible || document.hidden) pending.current?.finish(true);
++    };
++    hide();
++    document.addEventListener('visibilitychange', hide);
++    return () => document.removeEventListener('visibilitychange', hide);
++  }, [visible]);
++  useLayoutEffect(() => () => pending.current?.finish(true), []);
++  const chooseModel = useCallback((frame: HTMLIFrameElement, params: unknown, models: Choice[], signal: AbortSignal) => {
++    if (pending.current) throw new Error('请先关闭已打开的模型选择器');
++    const anchor = projectAnchor(frame, params);
++    if (!anchor) throw new Error('模型选择按钮的位置无效，请重新打开面板');
++    const input = (params ?? {}) as Partial<Choice>;
++    const allowed = models.filter((m) => AGENT_ORDER.some((a) => a === m.agent));
++    const selected = allowed.find((m) => m.agent === input.agent && m.model === input.model) ?? allowed[0];
++    if (!selected) throw new Error('暂无可用模型，请在 Work 中配置并登录智能体');
++    if (signal.aborted || document.hidden || !frame.isConnected) return Promise.resolve(null);
++    return new Promise<Choice | null>((resolve) => {
++      const cancel = () => next.finish(true);
++      const timer = window.setTimeout(cancel, 270000);
++      const next: Picker = {
++        anchor: { current: anchor },
++        models: allowed,
++        changed: false,
++        choice: {
++          agent: selected.agent,
++          model: selected.model,
++          effort: typeof input.effort === 'string' ? input.effort : '',
++          fast: false,
++          surface: 'chat',
++          allowEdits: false,
++          extraAgentArgs: '',
++        },
++        finish(cancelled = false) {
++          if (pending.current !== next) return;
++          pending.current = null;
++          show(null);
++          clearTimeout(timer);
++          signal.removeEventListener('abort', cancel);
++          const { agent, model, effort } = next.choice;
++          resolve(cancelled || !next.changed || signal.aborted ? null : { agent, model, ...(effort && { effort }) });
++          // Restore the original iframe button's focus after the host menu unmounts.
++          if (!cancelled && frame.isConnected)
++            requestAnimationFrame(() => {
++              if (frame.getClientRects().length) frame.focus();
++            });
++        },
++      };
++      pending.current = next;
++      signal.addEventListener('abort', cancel, { once: true });
++      show(next);
++    });
++  }, []);
++  return {
++    chooseModel,
++    modelPicker:
++      visible && picker ? (
++        <AgentLaunchPicker
++          c={picker.choice}
++          chatOnly
++          hidePermissions
++          hideFastMode
++          allowedModels={picker.models}
++          external={{ anchor: picker.anchor, close: () => picker.finish() }}
++          update={(patch) => {
++            if (pending.current !== picker) return;
++            const choice = { ...picker.choice, ...patch };
++            if (!choice.model) {
++              const model =
++                picker.models.find((m) => m.agent === choice.agent && m.default) ??
++                picker.models.find((m) => m.agent === choice.agent);
++              if (!model) return;
++              choice.model = model.model;
++            }
++            picker.choice = choice;
++            picker.changed = true;
++            redraw((n) => n + 1);
++          }}
++        />
++      ) : null,
++  };
++}
+diff --git a/src/chat/plugins/use-plugin-projects.ts b/src/chat/plugins/use-plugin-projects.ts
+index ab6f59f..2bee054 100644
+--- a/src/chat/plugins/use-plugin-projects.ts
++++ b/src/chat/plugins/use-plugin-projects.ts
+@@ -1,4 +1,4 @@
+-import { createContext, useContext, useState } from 'react';
++import { createContext, useContext, useLayoutEffect, useState } from 'react';
+ import { projectNameFor } from '../lib/sidebar-projects';
+ import { WorktreeCatalogContext } from '../lib/use-worktree-catalog';
+ import { useShellFields } from '../store';
+@@ -48,22 +48,25 @@ export function usePluginProjects(target: PluginPageTarget | null) {
+   const catalog = useContext(WorktreeCatalogContext);
+   const { shell } = useShellFields('workspace');
+   const { snapshot } = usePlugins();
+-  const [opened, show] = useState<{ target: PluginPageTarget; anchor: Anchor } | null>(null);
+-  const [blockedPage, block] = useState<PluginPageTarget | null>(null);
++  const [opened, show] = useState<{ key: string; anchor: Anchor } | null>(null);
++  const [blockedPage, block] = useState<string | null>(null);
+   const page = target && resolvePluginPage(snapshot, target);
++  const targetKey = page && target ? pageKey(target) : '';
++  useLayoutEffect(() => show(null), [targetKey]);
+   if (!target || !catalog || !page) return null;
+   const install = snapshot?.installed.find((i) => i.current.manifest.key === target.scope.key);
+   const path = target.scope.project;
+   if (!install || shell.workspace.path !== path) return null;
+   const name = catalog.projectMeta[path]?.displayName || projectNameFor(path, shell.workspace.recent);
+   const capability = projectCapability(page);
+-  const open = (anchor?: Anchor) => show({ target, anchor });
++  const key = targetKey;
++  const open = (anchor?: Anchor) => show({ key, anchor });
+   // All pages get the host toolbar. Only an authorized sandbox can read its name.
+   const bridge = {
+-    key: pageKey(target),
++    key,
+     displayName: capability && hasGrant(install, target.scope, capability) ? name : '',
+     open,
+-    setBlocked: (blocked: boolean) => block(blocked ? target : null),
++    setBlocked: (blocked: boolean) => block(blocked ? key : null),
+   };
+   // Message access is optional until the user explicitly selects a message.
+   const missing = pendingProjectGrants(install, target.scope).filter((cap) => cap !== 'chat:read');
+@@ -74,11 +77,11 @@ export function usePluginProjects(target: PluginPageTarget | null) {
+       name,
+       path,
+       open,
+-      expanded: opened?.target === target,
+-      anchor: opened?.target === target ? opened.anchor : undefined,
++      expanded: opened?.key === key,
++      anchor: opened?.key === key ? opened.anchor : undefined,
+       catalog,
+       target,
+-      blocked: blockedPage === target,
++      blocked: blockedPage === key,
+       close: () => show(null),
+     },
+   };
+diff --git a/tests/browser/plugin-model-picker.mjs b/tests/browser/plugin-model-picker.mjs
+new file mode 100644
+index 0000000..58451aa
+--- /dev/null
++++ b/tests/browser/plugin-model-picker.mjs
+@@ -0,0 +1,125 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { desktop } from './support/desktop.mjs';
++import { previewPage } from './support/preview.mjs';
++
++function fixture() {
++  if (window !== window.top) return;
++  const base = window.mygo.callWith;
++  const models = [
++    { agent: 'pi', value: 'mock/one', label: '模型一 · Mock', default: true, efforts: ['low', 'high', 'xhigh'] },
++    { agent: 'pi', value: 'mock/two', label: '模型二 · Mock', efforts: ['high', 'xhigh'] },
++    { agent: 'claude', value: 'claude-test', label: 'Claude 测试', default: true, efforts: ['high'], defaultEffort: 'high' },
++  ];
++  const manifest = {
++    key: 'local.model-picker',
++    hash: 'picker-v1',
++    name: '选模测试',
++    version: '1.0.0',
++    execution: 'sandboxed-ui',
++    capabilities: ['worklog:manage', 'workspace:read'],
++    problems: [],
++    images: [],
++    tasks: [],
++    kinds: ['panels', 'leftSidebar'],
++    items: [
++      { kind: 'panels', id: 'picker', title: '选模测试', entry: 'panel.html', frame: 'iframe', leftSidebarTitle: '选模测试' },
++    ],
++  };
++  window.modelCalls = [];
++  const html =
++    '<button id="pick" style="width:250px;margin:20px">选择模型</button>' +
++    '<button id="project" style="display:block;width:250px;margin:20px">左侧工作区</button><output></output><script>' +
++    'let selected={agent:"pi",model:"mock/one"};' +
++    'document.querySelector("button").onclick=async(e)=>{' +
++    'try{const result=await work.host.call("model.pick",{...selected,anchor:e.currentTarget.getBoundingClientRect().toJSON()});' +
++    'if(result)selected=result;document.querySelector("output").textContent=JSON.stringify(result)}' +
++    'catch(e){document.querySelector("output").textContent=e.message}};' +
++    'document.querySelector("#project").onclick=(e)=>work.host.call("work.openProjectPicker",{anchor:e.currentTarget.getBoundingClientRect().toJSON()});' +
++    '<' +
++    '/script>';
++  window.mygo.callWith = async (method, args, opts) => {
++    if (method === 'AppService.Catalog') return { models, unavailable: [] };
++    if (!method.startsWith('PluginService.')) return base(method, args, opts);
++    if (method === 'PluginService.List')
++      return {
++        project: '/alpha',
++        identity: 'alpha',
++        epoch: '1',
++        logs: [],
++        catalogs: [],
++        bundles: [],
++        selected: {},
++        installed: [
++          {
++            current: { manifest, source: { kind: 'folder', path: '/virtual/picker' } },
++            enabled: true,
++            trusted: false,
++            running: false,
++            settings: {},
++            grants: [],
++            worklogSince: 1,
++          },
++        ],
++      };
++    if (method === 'PluginService.Asset') return html;
++    if (method === 'PluginService.Methods') return ['worklog.models'];
++    if (method === 'PluginService.FrameCall') {
++      window.modelCalls.push(args[3]);
++      if (args[3] !== 'worklog.models') throw new Error('Unexpected model execution');
++      return JSON.stringify(models.map((m) => ({ ...m, model: m.value })));
++    }
++    return '';
++  };
++}
++
++for (const theme of ['light', 'dark'])
++  test(theme + ' · 插件调用 Work 共用智能体、模型和推理强度浮层', async (t) => {
++    const { page, url } = await previewPage(t);
++    await page.addInitScript({
++      content: 'if(window===window.top){(' + desktop + ')(' + JSON.stringify({ theme, agent: 'pi' }) + ');(' + fixture + ')()}',
++    });
++    await page.goto(url);
++    await page.locator('[data-app-rail-item="panel:local.model-picker/picker"]').click();
++    const frame = page.frameLocator('#plugin-page iframe');
++    const trigger = frame.getByRole('button', { name: '选择模型' });
++    const menu = page.locator('[data-agent-launch-picker]');
++    await trigger.click();
++    await menu.waitFor();
++    assert.equal(await menu.getByRole('tab').count(), 2);
++    assert.equal(await frame.locator('[data-agent-launch-picker]').count(), 0);
++    const box = await menu.boundingBox();
++    const anchor = await trigger.boundingBox();
++    assert(box.x >= 0 && box.y >= 0 && box.width >= 500);
++    assert(Math.abs(box.x - anchor.x) < 12, '宿主浮层应对齐 iframe 内的触发按钮');
++    await menu.getByText('模型二 · Mock', { exact: true }).click();
++    await menu.getByRole('button', { name: '极高', exact: true }).click();
++    assert.equal(await menu.getByRole('button', { name: '极高', exact: true }).getAttribute('aria-pressed'), 'true');
++    await page.screenshot({ path: '/tmp/work-model-picker-' + theme + '.png' });
++    await page.keyboard.press('Escape');
++    await frame.getByText(JSON.stringify({ agent: 'pi', model: 'mock/two', effort: 'xhigh' }), { exact: true }).waitFor();
++    await trigger.click();
++    const search = menu.getByRole('combobox');
++    await search.fill('Claude 测试');
++    await search.press('Enter');
++    await frame.getByText(JSON.stringify({ agent: 'claude', model: 'claude-test', effort: 'high' }), { exact: true }).waitFor();
++    await trigger.click();
++    await menu.waitFor();
++    await page.keyboard.press('Escape');
++    await frame.getByText('null', { exact: true }).waitFor();
++    assert.deepEqual(await page.evaluate(() => [...new Set(window.modelCalls)]), ['worklog.models']);
++    const projectTrigger = frame.getByRole('button', { name: '左侧工作区' });
++    const projects = page.locator('[data-plugin-project-picker]');
++    await projectTrigger.click();
++    await projects.waitFor();
++    const projectBox = await projects.boundingBox();
++    const projectAnchor = await projectTrigger.boundingBox();
++    assert(Math.abs(projectBox.x - projectAnchor.x) <= 1);
++    assert(Math.abs(projectBox.y - projectAnchor.y - projectAnchor.height - 4) <= 1);
++    // A host navigation can replace the target while the iframe menu is open.
++    await page.locator('[data-app-rail-item="workspaces"]').evaluate((button) => button.click());
++    await projects.waitFor({ state: 'hidden' });
++    await page.locator('[data-app-rail-item="panel:local.model-picker/picker"]').click();
++    await projectTrigger.waitFor();
++    assert.equal(await projects.count(), 0, '返回缓存插件页时不应重新打开旧菜单');
++  });

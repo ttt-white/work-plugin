@@ -118,7 +118,7 @@ function Rules({ value, change }: { value: Checks; change: (checks: Checks | und
   };
   const update = (i: number, patch: Partial<Mock>) => edit({ mocks: mocks.map((m, j) => (i === j ? { ...m, ...patch } : m)) });
   return (
-    <div className="grid min-w-0 gap-4">
+    <div className="grid min-w-0 gap-4 pointer-fine:gap-3">
       <Tick label="采集控制台、页面异常和网络摘要" checked={!!value.evidence} change={(evidence) => edit({ evidence })} />
       <Tick label="检查页面可访问性" checked={!!value.accessibility} change={(accessibility) => edit({ accessibility })} />
       <div className="flex items-center justify-between border-t pt-3">

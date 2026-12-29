@@ -23,6 +23,53 @@ const ui = async (t, options = {}, engine = chrome) => {
   return v;
 };
 const textBox = (f, name) => f.getByRole('textbox', { name, exact: true });
+for (const engine of ['chromium', 'webkit']) {
+  test(engine + ' · 紧凑属性浮层关闭时丢弃草稿，支持点击外部和嵌套选项', async (t) => {
+    const v = await ui(t, { methods: previewData().methods, width: 1160 }, engine === 'webkit' ? safari : chrome);
+    const { f, page, click, button } = v;
+    const popup = f.locator('[data-lightweight-popover]');
+    const tags = textBox(f, '标签');
+    const origin = button('编辑属性');
+    assert.equal(await textBox(f, '用例名称').evaluate((element) => getComputedStyle(element).fontSize), '20px');
+    await origin.click();
+    await popup.waitFor();
+    const anchor = await origin.boundingBox();
+    const floating = await popup.boundingBox();
+    assert.ok(floating.x + floating.width >= anchor.x && floating.x <= anchor.x + anchor.width);
+    assert.ok(Math.abs(floating.y - anchor.y - anchor.height - 4) <= 1, '属性浮层应贴近触发按钮');
+    assert.equal(await f.locator('[data-slot=dialog-overlay]').count(), 0);
+    const originalTags = await tags.inputValue();
+    const metrics = await tags.evaluate((element) => ({ height: element.getBoundingClientRect().height, font: getComputedStyle(element).fontSize }));
+    assert.deepEqual(metrics, { height: 32, font: '13px' });
+    assert.equal(await button('应用到草稿').evaluate((element) => element.getBoundingClientRect().height), 28);
+    assert.equal(await popup.evaluate((element) => getComputedStyle(element).rowGap), '12px');
+    await tags.fill('未保存的属性');
+    await page.keyboard.press('Escape');
+    await popup.waitFor({ state: 'hidden' });
+    assert.ok(await origin.evaluate((element) => document.activeElement === element));
+    await origin.click();
+    assert.equal(await tags.inputValue(), originalTags);
+    await tags.fill('点击外部也会丢弃');
+    await textBox(f, '用例名称').click();
+    await popup.waitFor({ state: 'hidden' });
+    assert.ok(await textBox(f, '用例名称').evaluate((element) => document.activeElement === element));
+    await origin.click();
+    assert.equal(await tags.inputValue(), originalTags);
+    await f.getByRole('combobox', { name: '优先级', exact: true }).click();
+    await f.getByRole('option', { name: 'P1', exact: true }).click();
+    await f.getByRole('listbox').waitFor({ state: 'hidden' });
+    assert.ok(await popup.isVisible());
+    await page.keyboard.press('Escape');
+    await popup.waitFor({ state: 'hidden' });
+    await origin.click();
+    await v.check();
+    await v.shot(engine + '-compact-properties');
+    await page.keyboard.press('Escape');
+    assert.equal(v.calls.filter(({ method }) => method === 'testing.assets.save').length, 0);
+    await click('测试设置');
+    await f.locator('[data-slot=dialog-overlay]').waitFor();
+  });
+}
 const openDialog = (f) => f.getByRole('dialog').waitFor();
 async function escapeDialog(v) {
   await v.page.keyboard.press('Escape');

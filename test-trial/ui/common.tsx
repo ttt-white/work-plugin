@@ -1,3 +1,4 @@
+import { ActionPopover } from '@/components/ui/action-popover';
 import { createRoot } from 'react-dom/client';
 import { useEffect, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
 import { AlertCircle, Check, ChevronRight, CircleAlert, RefreshCw, Square, X } from 'lucide-react';
@@ -82,15 +83,20 @@ export function Modal({
   close,
   wide = false,
   locked = false,
+  lightweight = false,
 }: {
   title: string;
   description: string;
   children: ReactNode;
   close: () => void;
   wide?: boolean;
+  lightweight?: boolean;
   locked?: boolean;
 }) {
   const [previous] = useState(() => document.activeElement);
+  if (lightweight) return <ActionPopover title={title} description={description} close={close} locked={locked}>
+    {children}
+  </ActionPopover>;
   return (
     <Dialog
       open
@@ -99,7 +105,7 @@ export function Modal({
       }}
     >
       <DialogContent
-        className={cn('gap-4 p-4 sm:p-5', wide && 'max-w-3xl')}
+        className={cn('gap-4 pointer-fine:gap-3 p-4 sm:p-5', wide && 'max-w-3xl')}
         showClose={!locked}
         onCloseAutoFocus={(e) => {
           if (previous instanceof HTMLElement && previous.isConnected) {

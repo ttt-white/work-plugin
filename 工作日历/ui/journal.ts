@@ -13,6 +13,7 @@ type Snapshot = {
   loadingDate: string;
   models: WorklogModel[] | null;
   model: string;
+  effort: string;
   pending: ReadonlySet<string>;
   writing: boolean;
   saving: boolean;
@@ -48,6 +49,7 @@ export function createJournal(api: JournalAPI, storage: PanelAPI['storage'], mod
     loadingDate: '',
     models: null,
     model: '',
+    effort: '',
     pending: new Set(),
     writing: false,
     saving: false,
@@ -82,10 +84,10 @@ export function createJournal(api: JournalAPI, storage: PanelAPI['storage'], mod
   }
   async function loadModels(request: number) {
     try {
-      const [models, saved] = await Promise.all([api.models(), storage.get('model').catch(() => null)]);
+      const [models, saved, savedEffort] = await Promise.all([api.models(), storage.get('model').catch(() => null), storage.get('model.effort').catch(() => null)]);
       if (request !== dayRequest) return;
       const selected = models.find((m) => modelKey(m) === saved) ?? models.find((m) => m.default) ?? models[0];
-      update({ models, model: selected ? modelKey(selected) : '' });
+      update({ models, model: selected ? modelKey(selected) : '', effort: selected && modelKey(selected) === saved && savedEffort && typeof savedEffort === 'object' && !Array.isArray(savedEffort) && savedEffort.model === saved && typeof savedEffort.effort === 'string' ? savedEffort.effort : '' });
     } catch (cause) {
       if (request === dayRequest) {
         update({ models: [], model: '' });
@@ -93,9 +95,12 @@ export function createJournal(api: JournalAPI, storage: PanelAPI['storage'], mod
       }
     }
   }
-  function selectModel(model: string) {
+  function selectModel(model: string, effort = '') {
     const request = dayRequest;
-    update({ model });
+    update({ model, effort });
+    void storage.set('model.effort', { model, effort }).catch((cause) => {
+      if (request === dayRequest && model === state.model) status(message(cause), true);
+    });
     void storage.set('model', model).catch((cause) => {
       if (request === dayRequest && model === state.model) status(message(cause), true);
     });
@@ -251,10 +256,11 @@ export function createJournal(api: JournalAPI, storage: PanelAPI['storage'], mod
   async function generate() {
     const selected = state.models?.find((m) => modelKey(m) === state.model);
     const date = state.day?.date;
-    if (!selected || !date || !(await save()) || state.day?.date !== date || state.pending.has(date) || isDirty(state)) return;
+    const effort = state.effort;
+    if (!selected || !date || !(await save()) || state.day?.date !== date || state.pending.has(date) || isDirty(state) || state.model !== modelKey(selected) || state.effort !== effort) return;
     update({ pending: new Set(state.pending).add(date), status: '正在生成总结…', error: false });
     try {
-      const next = await api.generate(date, selected.agent, selected.model);
+      const next = await api.generate(date, selected.agent, selected.model, effort || undefined);
       if (
         state.day?.date === date &&
         state.day.revision <= next.revision &&

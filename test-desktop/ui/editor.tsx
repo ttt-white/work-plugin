@@ -136,7 +136,7 @@ export function Editor({
   useImperativeHandle(ref, () => ({ focusLine, append: add }));
   const list = mode === 'list' && valid;
   return (
-    <section className="flex min-w-0 flex-col gap-4 sm:gap-5" aria-label="步骤编辑器">
+    <section className="flex min-w-0 flex-col gap-4 pointer-fine:gap-3 sm:gap-5" aria-label="步骤编辑器">
       <header className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className={cn('flex min-w-0 flex-1 items-center gap-2', scheme ? 'basis-48' : 'basis-20')}>
           <h2

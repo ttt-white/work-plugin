@@ -88,3 +88,10 @@ pnpm test:preview
 - `pnpm build` 更新离线资源和 `dist/work-calendar/`。源码与资源匹配时，`node build.mjs` 可直接离线生成安装目录。`node build.mjs --project "/项目路径"` 将含 SDK、Skill、测试和离线资源的可编辑项目导出到 `plugins/work-calendar/`，保留已有不同内容的目录。
 - 浏览器测试使用 Playwright。首次运行缺少浏览器时，执行 `pnpm exec playwright install chromium webkit`。
 - `pnpm test:ui` 使用实际安装包、模拟 Work 接口和临时日志，检查权限、保存、冲突、总结保护、导出及来源跳转。`pnpm test:preview` 检查预览的存储、重置、双入口和宿主隔离。设置 `WORK_CALENDAR_PREVIEW_SHOTS` 可指定预览截图目录。
+
+
+## 统一选择 Work 模型
+
+选择 Work 聊天模型时使用公共组件 `WorkModelPicker`（`ui/components/ui/work-model-picker.tsx`）。组件调用宿主 `model.pick`，直接复用 Work 的智能体图标栏、跨智能体搜索、模型列表和推理强度浮层；浮层由宿主定位，不受 iframe 或窄侧栏裁切。选中模型后点击外部或按 Esc 关闭并返回结果，按 Enter 也可确认；只浏览后关闭返回 `null`。选择器本身不调用模型，也不修改聊天默认设置。
+
+传入 `models`（每项含 `agent`、`model`、`value` 和 `label`）、`value`、`effort` 与 `change(value, effort)`，业务按原有方式保存并应用。旧版 Work 未提供 `model.pick` 时保留已有下拉框。此入口用于 Work 聊天模型；Midscene 测试模型继续由独立测试配置管理。

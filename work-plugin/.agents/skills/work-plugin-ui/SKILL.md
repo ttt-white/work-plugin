@@ -28,6 +28,7 @@ description: 在 Work 插件开发公共包或由它生成的插件中，新建�
 
 - 操作用 `Button`。工具栏优先 `size="toolbar"`、`size="icon-toolbar"` 和 `variant="ghost"` 或 `outline`。每组只突出主操作。图标按钮提供中文 `aria-label`，按钮内图标标注 `data-icon`。
 - 表单用 `FieldGroup`、`Field`、`FieldLabel` 和 `Input`、`Textarea`、`Switch`、`Checkbox`。`SelectItem` 放在 `SelectGroup` 内。保留输入法组合事件，提交、切换和关闭前处理未保存草稿。
+- Work 聊天模型统一用 `WorkModelPicker`（`@/components/ui/work-model-picker`），经 `model.pick` 复用宿主的搜索、智能体、模型与推理强度 UI。业务保存 `change(value, effort)` 的结果；不得调用模型来验证选择。普通字段仍使用 `SelectField`，Midscene 模型保留独立来源。
 - 卡片用 `Card` 及其 Header、Title、Content、Footer，数量与状态用 `Badge`。加载、空数据、出错分别用 `Spinner` 或 `Skeleton`、`Empty`、`Alert`。错误需给出可操作的恢复方式。
 - 模态框、侧抽屉、选单用 `Dialog`、`Sheet`、`DropdownMenu` 或 `Popover`。触发器用 `asChild` 组合 `Button`，提供标题、描述、Esc 关闭和焦点恢复。让浮层留在当前插件的 iframe 或 React 样式容器内。
 - 禁止在业务 TSX、HTML 或 JS 中直接使用原生交互控件、浏览器 `alert/confirm/prompt`、可点击的 div 或原始 Radix 控件。不要通过拼接 HTML、手写 DOM、覆盖基础组件或引入另一套 UI 库规避规范。原生控件只用于 shadcn 底层实现。语义布局与文本可用 `main`、`section`、`header`、`p`、`span` 等标签。

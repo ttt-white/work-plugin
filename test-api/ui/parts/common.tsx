@@ -1,3 +1,4 @@
+import { ActionPopover } from '@/components/ui/action-popover';
 import { type ComponentProps, type ReactNode, useId, useRef } from 'react'
 import {
   AlertCircle,
@@ -161,6 +162,7 @@ export function Modal({
   footer,
   wide,
   busy = false,
+  lightweight = false,
 }: {
   title: string
   description: string
@@ -168,10 +170,15 @@ export function Modal({
   children: ReactNode
   footer?: ReactNode
   wide?: boolean
+  lightweight?: boolean
   busy?: boolean
 }) {
   // Programmatic dialogs can be invoked from multiple toolbars. Restore the actual origin on close.
   const origin = useRef(document.activeElement)
+  if (lightweight) return <ActionPopover title={title} description={description} close={onClose} locked={busy}>
+    {children}
+    {footer && <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t pt-3">{footer}</div>}
+  </ActionPopover>;
   return (
     <Dialog
       open
@@ -187,7 +194,7 @@ export function Modal({
             origin.current.focus()
           }
         }}
-        className={cn('gap-4 overflow-hidden p-4 sm:p-5', wide && 'max-w-3xl')}
+        className={cn('gap-4 pointer-fine:gap-3 overflow-hidden p-4 sm:p-5', wide && 'max-w-3xl')}
       >
         <DialogHeader className="pr-5">
           <DialogTitle className="text-base font-semibold wrap-anywhere">{title}</DialogTitle>

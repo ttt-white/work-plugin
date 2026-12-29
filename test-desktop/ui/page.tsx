@@ -360,7 +360,7 @@ function Page({ work }: { work: PanelAPI }) {
                   </p>
                 )}
                 {run && (resultVisible || progress.busy) && (
-                  <section className="space-y-4 border-b pb-5" aria-label="本次运行">
+                  <section className="space-y-4 pointer-fine:space-y-3 border-b pb-5" aria-label="本次运行">
                     <header className="flex flex-wrap items-center gap-2">
                       <h2 className="flex items-center gap-2 text-base font-semibold">
                         <Activity className="size-4" aria-hidden />

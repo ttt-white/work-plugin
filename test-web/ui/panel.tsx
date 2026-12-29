@@ -109,7 +109,7 @@ export function SidePanel() {
   const failed = a.items.reduce((n, r) => n + (r.counts.failed ?? 0), 0);
   const open = () => void d.act(() => d.client.openPage());
   return (
-    <main className="scrollbar-sleek mx-auto flex h-dvh max-w-xl flex-col gap-4 overflow-y-auto p-4">
+    <main className="scrollbar-sleek mx-auto flex h-dvh max-w-xl flex-col gap-4 pointer-fine:gap-3 overflow-y-auto p-4">
       <header className="flex flex-wrap items-center gap-1">
         <img src={webIcon} className="mr-1 size-5" alt="" />
         <h1 className="mr-auto text-sm font-semibold">网页测试</h1>

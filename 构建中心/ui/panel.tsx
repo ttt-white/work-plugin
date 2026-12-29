@@ -2,14 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Columns2, FileJson, History as HistoryIcon, Maximize2, PlugZap } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
+import { ActionPopover } from '@/components/ui/action-popover';
 import { cn } from '@/lib/class-names';
 import { pending, type Build, type Library, type Preset } from '../shared/builds.ts';
 import jenkins from './assets/jenkins.png?inline';
@@ -28,32 +21,27 @@ const tabs = {
 };
 type Tab = keyof typeof tabs;
 function ConnectionInfo({ source }: { source: string }) {
+  const [open, setOpen] = useState(false);
   return (
-    <Dialog>
-      <DialogTrigger asChild>
-        <Button variant="ghost-muted" size="toolbar" aria-label="MCP 连接说明" className="gap-1.5 px-1.5 font-normal">
+    <>
+        <Button onClick={() => setOpen(true)} variant="ghost-muted" size="toolbar" aria-label="MCP 连接说明" className="gap-1.5 px-1.5 font-normal">
           {source ? <span className="bg-status-success size-1.5 rounded-full" /> : <PlugZap data-icon="inline-start" />}
           <span>{source === '示例' ? '模拟数据' : 'masterlink-ops'}</span>
         </Button>
-      </DialogTrigger>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle className="font-semibold">masterlink-ops</DialogTitle>
-          <DialogDescription className="text-muted-foreground text-sm">
+      {open && <ActionPopover title="masterlink-ops" close={() => setOpen(false)}><p className="text-muted-foreground text-[13px]">
             {source === '示例'
               ? '离线演示不会连接运维平台。'
               : source
                 ? '当前连接来自 ' + source + '。'
                 : '在 Work 内启动原生 Worker 后即可连接。'}
-          </DialogDescription>
-        </DialogHeader>
+      </p>
         <ol className="grid list-decimal gap-3 pl-5 text-[13px] leading-6 wrap-anywhere">
           <li>在 Work 插件详情审查并信任「构建中心」，启动 Worker。需要 Node.js 24 或以上。</li>
           <li>Worker 从用户配置中读取已启用的 masterlink-ops，依次查找 Codex 和 Pi。无需在面板中填写令牌。</li>
           <li>手动构建需在预览中确认。授权自动化后，Work 会按保存的参数在后台执行。</li>
         </ol>
-      </DialogContent>
-    </Dialog>
+      </ActionPopover>}
+    </>
   );
 }
 function Panel() {

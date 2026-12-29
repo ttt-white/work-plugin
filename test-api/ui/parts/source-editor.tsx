@@ -254,7 +254,7 @@ export function SourceEditor({
     setMode('')
   }
   return (
-    <div className="min-w-0 space-y-4">
+    <div className="min-w-0 space-y-4 pointer-fine:space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="flex items-center gap-2 font-semibold">
           <Globe2 className="size-4" />

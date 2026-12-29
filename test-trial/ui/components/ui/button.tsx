@@ -3,6 +3,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import * as Slot from 'radix-ui/slot';
 
 import { cn } from '@/lib/class-names';
+import { rememberActionTrigger } from './action-popover-anchor';
 
 const outlineButtonClasses =
   'border border-border bg-background text-foreground shadow-xs hover:border-muted-foreground/35 hover:bg-accent hover:text-accent-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50';
@@ -37,16 +38,16 @@ const buttonVariants = cva(
       },
       size: {
         landing: "max-w-full gap-1.5 px-4 py-2 @max-xs:w-full @max-xs:px-2 [&_svg:not([class*='size-'])]:size-3.5",
-        default: 'h-9 px-4 py-2 has-[>svg]:px-3',
+        default: 'h-9 pointer-fine:h-7 px-4 py-2 pointer-fine:py-1 has-[>svg]:px-3',
         xs: "h-6 gap-1 rounded-md px-2 text-xs has-[>svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3",
-        sm: 'h-8 gap-1.5 rounded-md px-3 has-[>svg]:px-2.5',
+        sm: 'h-8 pointer-fine:h-7 gap-1.5 rounded-md px-3 has-[>svg]:px-2.5',
         toolbar: 'h-7 gap-1.5 rounded-md px-2.5 text-xs has-[>svg]:px-2',
         'icon-toolbar': 'size-7 rounded-md',
         inline: 'h-6 gap-1 px-0 has-[>svg]:px-0',
         lg: 'h-10 rounded-md px-6 has-[>svg]:px-4',
-        icon: 'size-9',
+        icon: 'size-9 pointer-fine:size-7',
         'icon-xs': "size-6 rounded-md [&_svg:not([class*='size-'])]:size-3",
-        'icon-sm': 'size-8',
+        'icon-sm': 'size-8 pointer-fine:size-7',
         'icon-round': 'size-8 rounded-full pointer-coarse:size-10',
         'icon-round-compact': 'size-6 rounded-full pointer-coarse:size-8',
         'icon-lg': 'size-10',
@@ -65,7 +66,7 @@ const Button = React.forwardRef<
     VariantProps<typeof buttonVariants> & {
       asChild?: boolean;
     }
->(function Button({ className, variant = 'default', size = 'default', asChild = false, ...props }, ref) {
+>(function Button({ className, variant = 'default', size = 'default', asChild = false, onClickCapture, ...props }, ref) {
   const Comp = asChild ? Slot.Root : 'button';
 
   return (
@@ -82,6 +83,10 @@ const Button = React.forwardRef<
         className,
       )}
       {...props}
+      onClickCapture={(event) => {
+        rememberActionTrigger(event.currentTarget);
+        onClickCapture?.(event);
+      }}
     />
   );
 });

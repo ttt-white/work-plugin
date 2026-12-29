@@ -125,3 +125,10 @@ pnpm test:work-model
 ```
 
 未改动界面时可直接运行 `node build.mjs` 离线导出。浏览器测试需 Work 源码、Go 和 Playwright 的 Chromium 与 WebKit。宿主模型联调还需按上文构建 Work 前端，使用临时文档、真实 Worker、Work 审阅及本机模拟的模型进程。模拟进程在首段后等待页面断言通过才发送尾段，不需要付费模型。可用 `KB_WORK_DIST` 指定单独构建的 Work 前端目录。macOS 可另运行 `pnpm test:native` 检查原生窗口、双入口和撤销信任。已有本地 0.6B 向量与精排模型时，可运行 `pnpm test:models` 验证来源切换和本地索引恢复。
+
+
+## 统一选择 Work 模型
+
+选择 Work 聊天模型时使用公共组件 `WorkModelPicker`（`ui/components/ui/work-model-picker.tsx`）。组件调用宿主 `model.pick`，直接复用 Work 的智能体图标栏、跨智能体搜索、模型列表和推理强度浮层；浮层由宿主定位，不受 iframe 或窄侧栏裁切。选中模型后点击外部或按 Esc 关闭并返回结果，按 Enter 也可确认；只浏览后关闭返回 `null`。选择器本身不调用模型，也不修改聊天默认设置。
+
+传入 `models`（每项含 `agent`、`model`、`value` 和 `label`）、`value`、`effort` 与 `change(value, effort)`，业务按原有方式保存并应用。旧版 Work 未提供 `model.pick` 时保留已有下拉框。此入口用于 Work 聊天模型；Midscene 测试模型继续由独立测试配置管理。

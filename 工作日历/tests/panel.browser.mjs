@@ -47,6 +47,7 @@ async function fixture(t, browser) {
     'worklog.month': ({ month }) => log.month(month),
     'worklog.edit': (change) => log.edit(change),
     'worklog.models': () => models,
+    'model.pick': () => result.choice ?? null,
     'worklog.generate': ({ date, agent, model }) => log.generate(date, agent, model),
     'worklog.openSource': ({ date, id }) => {
       assert.ok(log.day(date).entries.some((entry) => entry.id === id));
@@ -197,6 +198,24 @@ for (const engine of [webkit, chromium]) {
       for (const frame of [page, panel]) {
         assert.ok(await frame.locator('main').evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
       }
+    });
+
+    test('总结选模调用 Work 共用入口，推理强度随生成提交，关闭不改变选择', async (t) => {
+      const host = await fixture(t, browser);
+      const page = await host.open('page');
+      host.choice = { agent: models[1].agent, model: models[1].model, effort: 'high' };
+      await page.locator('#model').click();
+      await page.locator('#model').filter({hasText: models[1].label}).waitFor();
+      assert.equal(host.calls.filter(c => c.method === 'worklog.generate').length, 0);
+      const pick = host.calls.find(c => c.method === 'model.pick');
+      assert(pick.input.anchor.width > 0 && pick.input.anchor.x >= 0);
+      host.choice = null;
+      await page.locator('#model').click();
+      await page.locator('#model:not([disabled])').waitFor();
+      await page.locator('#generate').click();
+      await page.getByText('总结已保存', {exact:true}).waitFor();
+      assert.deepEqual(host.calls.filter(c => c.method === 'worklog.generate').at(-1).input,
+        {date:localDate(),agent:models[1].agent,model:models[1].model,effort:'high'});
     });
 
     test('生成只传日期和模型，保护手改总结，导出排除预览，三类来源按 ID 跳转', async (t) => {

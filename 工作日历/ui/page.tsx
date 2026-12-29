@@ -99,7 +99,7 @@ export default function CalendarPage({ journal, state }: DiaryProps) {
           <SaveProblem journal={journal} state={state} />
           <FieldGroup
             key={day.date}
-            className="grid min-w-0 grid-cols-1 gap-4 @min-[39rem]/journal:grid-cols-2 @min-[52rem]/journal:gap-5"
+            className="grid min-w-0 grid-cols-1 gap-4 pointer-fine:gap-3 @min-[39rem]/journal:grid-cols-2 @min-[52rem]/journal:gap-5"
           >
             <Notes journal={journal} state={state} inputRef={notes} />
             <Summary journal={journal} state={state} />

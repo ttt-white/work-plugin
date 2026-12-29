@@ -63,6 +63,7 @@ export function AssetDialog({ editing, onClose, done }: { editing: Editing; onCl
   }
   return (
     <Modal
+      lightweight={kind === 'group' && !remove}
       title={(remove ? '移除' : id ? '编辑' : '新建') + names[kind]}
       onClose={onClose}
       busy={task.busy}

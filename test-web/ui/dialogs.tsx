@@ -71,7 +71,7 @@ function Preview({ s, d, dialog }: Props & { dialog: Extract<Modal, { kind: 'pre
             {plan.suite || '单独用例'} · {plan.environment || '原始站点'}
           </span>
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+        <div className="flex flex-wrap items-center gap-x-4 pointer-fine:gap-x-3 gap-y-1 text-xs">
           <span>{browsers[plan.browser]}</span>
           <span>并行 {plan.workers}</span>
           <span>{videos[p.video]}</span>

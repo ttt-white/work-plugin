@@ -97,7 +97,7 @@ export function TaskDialog({items,open,close,enabled}:{items:Hit[];open:boolean;
     }catch(e){setFailure(errorText(e));}finally{setBusy(false);}
   }
   return <Dialog open={open} onOpenChange={on=>{if(!on&&!busy){setFailure('');close();}}}>
-    <DialogContent className="gap-4 p-5">
+    <DialogContent className="gap-4 pointer-fine:gap-3 p-5">
       <DialogHeader><DialogTitle className="flex items-center gap-2 pr-6 text-base font-semibold"><ShieldCheck className="size-4"/>带入 Work 任务草稿</DialogTitle>
         <DialogDescription className="text-sm leading-6 text-muted-foreground">仅带入勾选的 {items.length} 条原文和出处。你可以在工作台编辑草稿，插件不会自动发送。</DialogDescription>
       </DialogHeader>

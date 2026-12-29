@@ -91,7 +91,7 @@ function FlowEditor({
     })
   }
   return (
-    <div className="min-w-0 space-y-4">
+    <div className="min-w-0 space-y-4 pointer-fine:space-y-3">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <Button variant="ghost-muted" size="toolbar" onClick={() => (draft ? setLeave(true) : close())}>
           <ArrowLeft data-icon="inline-start" />

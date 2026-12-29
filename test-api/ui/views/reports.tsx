@@ -332,7 +332,7 @@ function ReportDetail({
   if (detail.error) return <Notice error={detail.error} retry={detail.reload} />
   if (!run) return <Spinner />
   return (
-    <div className="@container min-w-0 space-y-4">
+    <div className="@container min-w-0 space-y-4 pointer-fine:space-y-3">
       <header className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1 basis-44 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
@@ -389,7 +389,7 @@ function ReportDetail({
           select(rows.find((r) => v === 'all' || r.status === v)?.rowId ?? '')
         }}
       />
-      <div className="grid min-w-0 items-start gap-4 @2xl:grid-cols-[minmax(12rem,2fr)_minmax(0,3fr)]">
+      <div className="grid min-w-0 items-start gap-4 pointer-fine:gap-3 @2xl:grid-cols-[minmax(12rem,2fr)_minmax(0,3fr)]">
         <div className="min-w-0 space-y-2">
           <div className="scrollbar-sleek max-h-64 min-w-0 space-y-0.5 overflow-y-auto @2xl:max-h-120">
             {visible.slice(offset, offset + 40).map((r) => (

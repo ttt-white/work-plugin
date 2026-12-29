@@ -1,3 +1,4 @@
+import { ActionPopover } from '@/components/ui/action-popover';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AlertTriangle, Bookmark, Check, Play, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -20,7 +21,7 @@ import { Problem } from './common.tsx';
 
 export function Details({ info, children }: { info: Summary; children?: ReactNode }) {
   return (
-    <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-[13px] leading-5 wrap-anywhere [&>dt]:text-muted-foreground">
+    <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-4 pointer-fine:gap-x-3 gap-y-2.5 text-[13px] leading-5 wrap-anywhere [&>dt]:text-muted-foreground">
       {children}
       {info.branch && (
         <>
@@ -87,7 +88,7 @@ export function ConfirmBuild({
       }}
     >
       <DialogContent
-        className="max-w-xl gap-4 p-4 sm:p-6"
+        className="max-w-xl gap-4 pointer-fine:gap-3 p-4 sm:p-6"
         showClose={!busy}
         onCloseAutoFocus={(e) => {
           e.preventDefault();
@@ -218,31 +219,7 @@ export function PresetDialog({
       setBusy(false);
     }
   }
-  return (
-    <Dialog
-      open
-      onOpenChange={(v) => {
-        if (!v && !busy) close();
-      }}
-    >
-      <DialogContent
-        className="max-w-md p-4 sm:p-6"
-        showClose={!busy}
-        onCloseAutoFocus={(e) => {
-          e.preventDefault();
-          restore();
-        }}
-      >
-        <DialogHeader>
-          <DialogTitle className="pr-6 font-semibold">
-            {remove ? '移除常用流水线' : current ? '编辑常用流水线' : '保存为常用'}
-          </DialogTitle>
-          <DialogDescription className="text-muted-foreground text-[13px] leading-5 wrap-anywhere">
-            {remove
-              ? '移除「' + current?.name + '」会删除本地配置。Jenkins 和执行记录不受影响。'
-              : '将 ' + draft.target.key + ' 的构建参数保存到 Work 私有存储。每次执行仍需确认。'}
-          </DialogDescription>
-        </DialogHeader>
+  const body = <>
         {!remove && (
           <div className="grid gap-2">
             <FieldLabel htmlFor="preset-name">流水线名称</FieldLabel>
@@ -284,6 +261,34 @@ export function PresetDialog({
             {remove ? '确认移除' : '保存'}
           </Button>
         </DialogFooter>
+  </>;
+  if (!remove) return <ActionPopover title={current ? '编辑常用流水线' : '保存为常用'} description={'将 ' + draft.target.key + ' 的构建参数保存到 Work 私有存储。每次执行仍需确认。'} close={close} locked={busy} restore={restore}>{body}</ActionPopover>;
+  return (
+    <Dialog
+      open
+      onOpenChange={(v) => {
+        if (!v && !busy) close();
+      }}
+    >
+      <DialogContent
+        className="max-w-md p-4 sm:p-6"
+        showClose={!busy}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          restore();
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle className="pr-6 font-semibold">
+            {remove ? '移除常用流水线' : current ? '编辑常用流水线' : '保存为常用'}
+          </DialogTitle>
+          <DialogDescription className="text-muted-foreground text-[13px] leading-5 wrap-anywhere">
+            {remove
+              ? '移除「' + current?.name + '」会删除本地配置。Jenkins 和执行记录不受影响。'
+              : '将 ' + draft.target.key + ' 的构建参数保存到 Work 私有存储。每次执行仍需确认。'}
+          </DialogDescription>
+        </DialogHeader>
+        {body}
       </DialogContent>
     </Dialog>
   );

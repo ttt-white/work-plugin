@@ -98,7 +98,7 @@ function Result({ run, watching, watch, replay, back, edits }: Actions & { run: 
     .filter(Boolean)
     .join('\n');
   return (
-    <section className="mx-auto grid w-full max-w-4xl min-w-0 gap-4 p-3 sm:p-6">
+    <section className="mx-auto grid w-full max-w-4xl min-w-0 gap-4 pointer-fine:gap-3 p-3 sm:p-6">
       <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="ghost-muted"
@@ -116,7 +116,7 @@ function Result({ run, watching, watch, replay, back, edits }: Actions & { run: 
         <StateBadge state={run.state} />
       </div>
       <Card className="min-w-0">
-        <CardContent className="grid min-w-0 gap-4">
+        <CardContent className="grid min-w-0 gap-4 pointer-fine:gap-3">
           <Details info={run}>
             <dt>流水线</dt>
             <dd className="font-mono">{run.job}</dd>

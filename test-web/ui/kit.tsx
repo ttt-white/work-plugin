@@ -1,3 +1,4 @@
+import { ActionPopover } from '@/components/ui/action-popover';
 import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import {
   AlertCircle,
@@ -364,6 +365,14 @@ export function Popup({
     const element = document.activeElement;
     if (element instanceof HTMLElement && !element.closest('[data-slot=dialog-content]')) previous.current = element;
   }, []);
+  if (s.modal && ['group', 'meta', 'move', 'versions', 'sharedPicker', 'unavailable'].includes(s.modal.kind))
+    return <ActionPopover title={title} description={description} close={onClose ?? d.close} locked={s.busy}>
+      {children}
+      {s.error && <Problem message={s.error} dismiss={() => d.patch({ error: '' })} />}
+      {footer && <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t pt-3">
+        <Button variant="ghost-muted" size="sm" disabled={s.busy} onClick={onClose ?? d.close}>取消</Button>{footer}
+      </div>}
+    </ActionPopover>;
   return (
     <Dialog
       open
@@ -390,7 +399,7 @@ export function Popup({
           <DialogTitle className="text-[15px] font-semibold">{title}</DialogTitle>
           <DialogDescription className={cn('hint', !description && 'sr-only')}>{description ?? title}</DialogDescription>
         </DialogHeader>
-        <div className="scrollbar-sleek flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain px-4 py-2 pb-5 sm:px-5 [&>*]:shrink-0">
+        <div className="scrollbar-sleek flex min-h-0 flex-col gap-4 pointer-fine:gap-3 overflow-y-auto overscroll-contain px-4 py-2 pb-5 sm:px-5 [&>*]:shrink-0">
           {children}
         </div>
         {s.error && (

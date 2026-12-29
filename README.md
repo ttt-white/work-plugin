@@ -25,6 +25,12 @@
 - [Work 开发版增量补丁](shared/work-plugin-projects.patch) 适用于已有项目选择弹框和 AI 试跑的宿主。
 - [独立测试版兼容补丁](shared/work-plugin-projects-lab.patch) 适用于已接入本机应用测试、尚无项目选择器的 Work 插件接口 1.7 源码。先应用此补丁，再构建网页或接口测试的独立运行版。两份补丁按源码版本选用其一。
 
+## 共用 Work 模型选择器
+
+知识库的检索模型设置与工作日历的总结模型统一使用 Work 的智能体 / 模型浮层，支持搜索、智能体切换与推理强度。共用组件位于 [work-plugin/ui/components/ui/work-model-picker.tsx](work-plugin/ui/components/ui/work-model-picker.tsx)，新插件可从开发公共包复用。Midscene 测试模型仍使用独立配置。
+
+配套宿主通过 `model.pick` 打开现有 `AgentLaunchPicker`，窄侧栏中的浮层也由 Work 渲染。宿主需同时接入 [模型选择器增量补丁](shared/work-plugin-model-picker.patch)，构建前可在对应 Work 源码上运行 `git apply --check`。只更新插件而未更新 Work 时保留原下拉框。选模不会启动模型调用。
+
 ## 添加目录与检查更新
 
 如果市场中没有这些插件，打开「插件设置 → 目录来源」，选中以下仓库并点「刷新目录」。如果还没有这个来源，先添加仓库，分支填 `main`。Work 从仓库根目录读取[目录清单](work-catalog.json)。
@@ -39,6 +45,8 @@ https://github.com/ttt-white/work-plugin.git
 - 市场提供接口测试和网页自动化测试的编辑版。实际执行需使用各自说明中的配套版本和宿主服务。AI 测试助手 0.1.0 仅支持预览。运行版 0.1.1 需要支持 `testing:trial` 的 Work 接口 1.7.0，可在助手顶部允许当前项目使用网页试跑。本机应用测试需要宿主支持 `testing:desktop`，操作窗口时还需授予 macOS 辅助功能权限。
 
 ## 本地安装与开发
+
+九个插件的桌面尺寸、轻量浮层边界、构建目录与移动端／SDK 后续事项见 [桌面界面调整说明](docs/desktop-plugin-ui.md)。
 
 也可以在「添加插件 → 从文件夹」中选择对应插件的 `src/` 目录，例如 [知识库/src](知识库/src/) 或 [test-web/src](test-web/src/)。文件夹安装的标识以 `local.` 开头，检查更新时读取原文件夹。市场安装以 `ttt-white.` 开头，两种安装的授权、私有存储和日志相互独立。切换来源前请备份数据。
 

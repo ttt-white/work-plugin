@@ -502,12 +502,12 @@ export function Workbench({ surface, wide = false, split = false, pageAction: Pa
         )}
       </div>
       {drawer && !wide && (
-        <PageDialog title="选择迭代" close={() => openDrawer(false)}>
+        <PageDialog lightweight title="选择迭代" close={() => openDrawer(false)}>
           {nav}
         </PageDialog>
       )}
       {settings && (
-        <PageDialog title="MCP 连接" close={() => configure(false)}>
+        <PageDialog lightweight title="MCP 连接" close={() => configure(false)}>
           <Settings
             source={preferences?.source ?? 'auto'}
             connection={connection}

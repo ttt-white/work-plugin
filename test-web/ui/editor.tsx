@@ -249,7 +249,7 @@ export function Editor({ d, s }: Props) {
       </header>
       <div
         key={s.focus}
-        className="editor-scroll scrollbar-sleek flex min-h-0 min-w-0 grow flex-col gap-4 overflow-y-auto px-4 pt-1 pb-4 min-[1100px]:px-6"
+        className="editor-scroll scrollbar-sleek flex min-h-0 min-w-0 grow flex-col gap-4 pointer-fine:gap-3 overflow-y-auto px-4 pt-1 pb-4 min-[1100px]:px-6"
       >
         <div className="flex shrink-0 flex-col gap-2.5">
           <div className="flex min-w-0 items-center gap-1.5">
@@ -258,7 +258,7 @@ export function Editor({ d, s }: Props) {
               autoComplete="off"
               placeholder="输入用例名称"
               variant="identity"
-              className="h-9 px-0 text-xl focus-visible:ring-1"
+              className="h-9 pointer-fine:h-8 px-0 text-xl focus-visible:ring-1"
               value={c.name}
               onChange={(e) => d.edit({ name: e.target.value })}
             />
@@ -276,7 +276,7 @@ export function Editor({ d, s }: Props) {
               type="url"
               aria-label="目标网址"
               spellCheck={false}
-              className="h-9 pl-9 text-[13px] shadow-none md:text-[13px]"
+              className="h-9 pointer-fine:h-8 pl-9 text-[13px] shadow-none md:text-[13px]"
               value={c.url}
               placeholder="输入目标网址，如 https://example.com"
               onChange={(e) => d.edit({ url: e.target.value })}

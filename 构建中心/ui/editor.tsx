@@ -203,7 +203,7 @@ export function Editor({
         role="region"
         aria-label="构建状态与参数"
       >
-        <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-4 px-3 pb-4 sm:gap-5 sm:px-6 sm:pb-5 lg:px-8">
+        <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-4 pointer-fine:gap-3 px-3 pb-4 sm:gap-5 sm:px-6 sm:pb-5 lg:px-8">
           <p className="text-muted-foreground text-xs leading-5 wrap-anywhere">
             <code className="text-foreground/80">{spec.key}</code>
             {spec.description && ' · ' + spec.description}

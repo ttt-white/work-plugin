@@ -1,3 +1,4 @@
+import { ActionPopover } from '@/components/ui/action-popover';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import { Field, FieldLabel } from '@/components/ui/field';
@@ -439,16 +440,7 @@ export function Modals({ modal: m }: { modal: Modal }) {
       }[m.destination];
       const close = () => show(null);
       return (
-        <Dialog
-          title="复制任务草稿"
-          onSave={close}
-          locked={false}
-          footer={() => (
-            <Button variant="solid" onClick={close}>
-              关闭
-            </Button>
-          )}
-        >
+        <ActionPopover title="复制任务草稿" close={close}>
           <p className="text-sm leading-6 text-secondary-foreground">
             当前工作区无法直接打开任务。请复制下方草稿，{hint}
           </p>
@@ -466,7 +458,8 @@ export function Modals({ modal: m }: { modal: Modal }) {
           <p className="text-xs text-muted-foreground">
             可用 {/Mac/.test(navigator.platform) ? '⌘C' : 'Ctrl+C'} 复制。
           </p>
-        </Dialog>
+          <div className="flex justify-end"><Button variant="solid" onClick={close}>关闭</Button></div>
+        </ActionPopover>
       );
     }
     case 'login':

@@ -177,7 +177,7 @@ function CustomerDetails({ m, full = false }: { m: Message; full?: boolean }) {
   return (
     <section className="customer-data">
       <h3 className="section-label mb-3">消息中的用户信息</h3>
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13px] leading-5">
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 pointer-fine:gap-x-3 gap-y-1.5 text-[13px] leading-5">
         {details.map((item, index) => (
           <div className="contents" key={index}>
             <dt className="text-muted-foreground">{item.label}</dt>
@@ -472,7 +472,7 @@ function TaskRow({ t }: { t: Task }) {
           >
             {t.draft.title}
           </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 pointer-fine:gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
             <Due task={t} />
             <Priority rank={t.draft.priority} />
             <span>{syncLabel(t)}</span>
@@ -585,7 +585,7 @@ export function PeopleView() {
         >
           {current ? (
             <article className="document" key={current.id}>
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-4 pointer-fine:gap-3">
                 <Avatar name={label(current)} id={active?.[0]} size={50} />
                 <div className="min-w-0">
                   <h2 className="wrap-anywhere text-lg font-semibold">{label(current)}</h2>

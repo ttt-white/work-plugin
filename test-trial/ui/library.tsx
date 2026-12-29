@@ -214,7 +214,7 @@ export function LibrarySheet({ state, session, show, edit, close, view, initialC
           <SheetDescription className="text-xs leading-5">{description}</SheetDescription>
         </SheetHeader>
         {which ? (
-          <div className="trial-pane flex flex-col gap-4 px-4 pb-5">
+          <div className="trial-pane flex flex-col gap-4 pointer-fine:gap-3 px-4 pb-5">
             <Button variant="ghost-muted" size="toolbar" className="self-start" onClick={() => setWhich(undefined)}>
               <ArrowLeft data-icon="inline-start" />
               返回列表

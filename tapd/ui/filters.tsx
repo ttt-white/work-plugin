@@ -29,7 +29,7 @@ export function Filters({
       <Button
         variant={related ? 'secondary' : 'outline'}
         size="toolbar"
-        className="h-8"
+        className="h-8 pointer-fine:h-7"
         aria-pressed={related}
         title={related ? '切换到全部人员' : '切换到' + person + '相关'}
         onClick={() => setRelated(!related)}
@@ -53,7 +53,7 @@ export function Filters({
             <Button
               variant="outline"
               size="toolbar"
-              className="h-8 w-full justify-start"
+              className="h-8 pointer-fine:h-7 w-full justify-start"
               aria-label="状态筛选"
               title={selected}
             >

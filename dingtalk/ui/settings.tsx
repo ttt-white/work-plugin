@@ -72,7 +72,7 @@ export function RulesView() {
       </PageHeader>
       <div className="scroll-pane">
         <div className="preferences">
-          <div className="flex flex-wrap items-center justify-between gap-4 pb-6">
+          <div className="flex flex-wrap items-center justify-between gap-4 pointer-fine:gap-3 pb-6">
             <div>
               <h2 className="flex items-center gap-2.5 text-lg font-semibold">
                 <span className={'dot ' + (status.ready ? 'live' : status.issue ? 'issue' : '')} />

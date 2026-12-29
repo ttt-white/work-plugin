@@ -391,6 +391,7 @@ body {
 }
 .dialog-content {
   gap: 13px;
+  @media (pointer: fine) { gap: 12px; }
   padding: 5px 13px 14px;
 }
 .desk-dialog .text-sm {
@@ -416,6 +417,7 @@ body {
 .field [data-slot='select-trigger'] {
   min-height: 32px;
   font-size: 12.5px;
+  @media (pointer: fine) { font-size: 13px; }
   padding-block: 6px;
 }
 .form-pair {

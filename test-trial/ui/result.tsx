@@ -225,7 +225,7 @@ export function Results({
   if (!current) return <Sample visible={state.visible} />;
   const showDraft = !viewed && !!script.source && !project.ticket;
   return (
-    <div className="trial-results flex min-w-0 flex-col gap-4">
+    <div className="trial-results flex min-w-0 flex-col gap-4 pointer-fine:gap-3">
       {viewed && (
         <div className="flex items-center justify-between gap-2">
           <Badge variant="secondary" className="rounded-md">

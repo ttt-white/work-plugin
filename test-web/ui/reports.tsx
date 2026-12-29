@@ -361,7 +361,7 @@ export function QualityPage({ s, d }: Props) {
         ) : (
           page && (
             <>
-              <dl className="bg-muted/30 grid grid-cols-2 gap-4 rounded-xl border p-4 sm:grid-cols-5">
+              <dl className="bg-muted/30 grid grid-cols-2 gap-4 pointer-fine:gap-3 rounded-xl border p-4 sm:grid-cols-5">
                 {metrics(page.summary).map(([label, value]) => (
                   <div key={label}>
                     <dt className="hint">{label}</dt>

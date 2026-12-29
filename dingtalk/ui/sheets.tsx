@@ -379,7 +379,7 @@ export function SheetsView() {
           {online && report && (!hasReport || settings) && !progress.busy && (
             <div
               className={cn(
-                'flex w-full flex-col gap-4',
+                'flex w-full flex-col gap-4 pointer-fine:gap-3',
                 hasReport ? 'border-b border-line py-4' : 'mx-auto my-auto max-w-lg py-5',
               )}
             >

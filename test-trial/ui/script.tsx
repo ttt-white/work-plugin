@@ -49,7 +49,7 @@ export function ScriptEditor({ session, state, open }: ScreenProps & { open: Ope
     }
   }
   return (
-    <section className="flex min-h-0 flex-col gap-4" aria-label="脚本编辑器">
+    <section className="flex min-h-0 flex-col gap-4 pointer-fine:gap-3" aria-label="脚本编辑器">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Tabs value={format} onValueChange={(v) => session.edit({ ...draft, format: v as Format })}>
           <TabsList aria-label="脚本格式" className="gap-1 bg-transparent p-0">

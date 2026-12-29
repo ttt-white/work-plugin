@@ -1,3 +1,4 @@
+import { ActionPopover } from '@/components/ui/action-popover';
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import {
   AlertCircle,
@@ -106,14 +107,19 @@ export function Modal({
   close,
   children,
   locked = false,
+  lightweight = false,
 }: {
   title: string;
   hint: string;
   close: () => void;
   children: ReactNode;
+  lightweight?: boolean;
   locked?: boolean;
 }) {
   const opener = useRef(document.activeElement);
+  if (lightweight) return <ActionPopover title={title} description={hint} close={close} locked={locked}>
+    {children}
+  </ActionPopover>;
   return (
     <Dialog
       open
@@ -122,7 +128,7 @@ export function Modal({
       }}
     >
       <DialogContent
-        className="gap-4 p-4 sm:p-5"
+        className="gap-4 pointer-fine:gap-3 p-4 sm:p-5"
         showClose={!locked}
         onCloseAutoFocus={(event) => {
           // Radix restores focus asynchronously. Importing a draft or inserting

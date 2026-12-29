@@ -9,7 +9,7 @@ const local={source:'local'};
 function preference(value){
   if(value?.source==='local')return local;
   const valid=s=>typeof s==='string' && s.trim()===s && s.length>0 && s.length<=256 && !/[\p{Cc}\p{Cf}]/u.test(s);
-  if(value?.source==='work' && valid(value.agent) && valid(value.model))return {source:'work',agent:value.agent,model:value.model};
+  if(value?.source==='work' && valid(value.agent) && valid(value.model))return {source:'work',agent:value.agent,model:value.model,...(valid(value.effort)?{effort:value.effort}:{})};
   return null;
 }
 const validID=id=>typeof id==='string' && /^[a-z0-9_-]{8,72}$/i.test(id);

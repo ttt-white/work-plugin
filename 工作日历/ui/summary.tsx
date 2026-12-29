@@ -3,7 +3,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { FieldLabel } from '@/components/ui/field';
-import { SelectField } from '@/components/ui/select';
+import { WorkModelPicker } from '@/components/ui/work-model-picker';
 import { Spinner } from '@/components/ui/spinner';
 import { JournalField } from './editor.tsx';
 import { modelKey } from './journal.ts';
@@ -39,16 +39,16 @@ export function Summary({ journal, state }: DiaryProps) {
   );
   const footer = !unavailable ? (
     <>
-      <SelectField
+      <WorkModelPicker
         id="model"
         size="sm"
-        density="compact"
         className="hover:bg-accent -ml-2 min-w-0 flex-1 justify-start border-transparent px-2 shadow-none dark:bg-transparent"
         label="总结模型"
         disabled={disabled || !models?.length}
         placeholder="读取模型…"
         value={model}
-        options={(models ?? []).map((m) => ({ value: modelKey(m), label: m.agent + ' · ' + (m.label || m.model) }))}
+        models={(models ?? []).map((m) => ({ ...m, value: modelKey(m), label: m.agent + ' · ' + (m.label || m.model) }))}
+        effort={state.effort}
         change={journal.selectModel}
       />
       <Button

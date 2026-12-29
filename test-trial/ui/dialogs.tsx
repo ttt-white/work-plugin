@@ -399,6 +399,7 @@ export function SaveDialog({ session, state, close }: Props) {
   const host = session.api.has('testing.assets.save');
   return (
     <Modal
+      lightweight
       title="另存为新用例"
       description={
         host ? '在当前项目创建一份新用例，保存前由 Work 确认。' : '保存在当前项目的插件私有存储中。卸载前请导出备份。'
