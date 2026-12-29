@@ -318,7 +318,7 @@
     },
     {
       "id": "ttt-white.knowledge-base",
-      "description": "本地查询业务规则、接口和跨系统流程。核对原文，勾选证据带到 Work 任务草稿。",
+      "description": "可选本地模型或 Work 宿主模型检索业务资料、核对引用并整理任务草稿。全文搜索始终在本机完成。",
       "categories": [
         "panels",
         "integrations"
@@ -332,11 +332,11 @@
       "releases": [
         {
           "name": "知识库",
-          "version": "0.2.0",
-          "commit": "41ef459cde52c27c3c156251b9af8e7b1556e6e5",
-          "contentHash": "657fb8ba71b16b7c2485fc14268a36f58fc180d4ccc74bd4d9cc6023b709ea9e",
-          "updatedAt": "2026-12-29T00:01:00+08:00",
-          "changelog": "检索本地文档，核对原文并将选中的证据加入 Work 任务草稿。",
+          "version": "0.3.0",
+          "commit": "caae77407339dc2bc8b728f61071bdb6645ac1a8",
+          "contentHash": "26ca4dec92c2e47ae5726f668faedc600a0d1335bab07b4fcc612d17c093321c",
+          "updatedAt": "2026-12-29T10:27:57+08:00",
+          "changelog": "新增智能检索，可选本地模型或 Work 宿主模型。配套 Work 支持逐次确认并按原文重排，全文搜索始终在本机完成。",
           "minimumWork": "1.5.0",
           "execution": "trusted-worker",
           "capabilities": [
@@ -441,11 +441,11 @@
       "releases": [
         {
           "name": "网页自动化测试",
-          "version": "0.1.0",
-          "commit": "41ef459cde52c27c3c156251b9af8e7b1556e6e5",
-          "contentHash": "21ac38a9a38b8e8963badabf34cd9e1202d4db9aeb4619200bbebd7c5c2a8482",
-          "updatedAt": "2026-12-29T00:01:00+08:00",
-          "changelog": "编写网页用例，管理数据集和回归套件。录制、执行和回放需使用运行版及宿主网页测试服务。",
+          "version": "0.1.1",
+          "commit": "caae77407339dc2bc8b728f61071bdb6645ac1a8",
+          "contentHash": "3e1778cdfc5f95748d074c1f7bb21db7ebe293222c697110e1f3b7523cf4652b",
+          "updatedAt": "2026-12-29T10:27:57+08:00",
+          "changelog": "支持从用例库切换工作区项目，按项目授权并加载用例。存在未保存的用例或正在录制时会提示先处理。",
           "minimumWork": "1.6.0",
           "execution": "sandboxed-ui",
           "capabilities": [
@@ -513,18 +513,19 @@
       "releases": [
         {
           "name": "AI 测试助手",
-          "version": "0.1.0",
-          "commit": "41ef459cde52c27c3c156251b9af8e7b1556e6e5",
-          "contentHash": "ff35546f8f199bfc26ef245dc7744a5600c3d5a5d9ef2cf56abac0fd9ea73e6f",
-          "updatedAt": "2026-12-29T00:01:00+08:00",
-          "changelog": "用自然语言整理网页测试步骤，预览回放并导出脚本。实际执行需宿主提供网页试跑服务。",
-          "minimumWork": "1.6.0",
+          "version": "0.1.1",
+          "commit": "caae77407339dc2bc8b728f61071bdb6645ac1a8",
+          "contentHash": "785ff3e053d025ac455e775421767944b00eaf498d8003dee416b537cdb90650",
+          "updatedAt": "2026-12-29T10:27:57+08:00",
+          "changelog": "在助手顶部为当前项目开启网页试跑。Work 负责安装组件、配置模型与逐次确认，支持回放和脚本复跑。当前运行包适用于 Apple 芯片 Mac。",
+          "minimumWork": "1.7.0",
           "execution": "sandboxed-ui",
           "capabilities": [
             "workspace:read",
             "storage:own",
             "chat:read",
-            "agent:launch"
+            "agent:launch",
+            "testing:trial"
           ],
           "contributes": [
             {
@@ -549,20 +550,20 @@
               "path": "test-trial/src/assets/cover.png",
               "alt": "AI 测试助手整页，左侧填写网页任务，右侧回放待办示例",
               "caption": "示例数据 · 核对任务并按步骤查看截图",
-              "sha256": "86496187a391347e60ad1c3834fa6e30bf64624bef33421440c0c1e3e0992ce4"
+              "sha256": "89a4c6f3516cbb446f52048e6fc1b8939a2fd66a116b66d9b20321f15567985c"
             },
             "screenshots": [
               {
                 "path": "test-trial/src/assets/script.png",
                 "alt": "深色模式下审阅 Playwright 脚本和可见文本断言",
                 "caption": "示例数据 · 按版本复跑脚本或导出测试文件",
-                "sha256": "d6e69b65f5e5a6b908b196dac655ae48df81b475bcafd1930a88b5e4ff3a14d0"
+                "sha256": "ffe37dfc394af06d5bed22f8b6f9fb843f4b91b62eff5b4b6f664dc2c9ce74dc"
               },
               {
                 "path": "test-trial/src/assets/panel.png",
                 "alt": "侧栏展示当前任务、AI 试跑进度和停止按钮",
                 "caption": "示例数据 · 在侧栏跟进执行进度",
-                "sha256": "96f47c8750b82fed4a7d6db1580fd477137dac6f3612d18b083ff0bd19fda56c"
+                "sha256": "2e069612e6db7b0a8b9eeb703fd0d4b8c5642eacf5626b671b9a7602f264cef4"
               }
             ]
           }
@@ -584,11 +585,11 @@
       "releases": [
         {
           "name": "本机应用测试",
-          "version": "0.1.0",
-          "commit": "41ef459cde52c27c3c156251b9af8e7b1556e6e5",
-          "contentHash": "0924a536cec86d7a516436d0f6bc13c87f3f81847b7efe6e918366221574719e",
-          "updatedAt": "2026-12-29T00:01:00+08:00",
-          "changelog": "在 macOS 上选择应用窗口，编排操作和检查步骤。经 Work 确认后执行，可回看脱敏记录。",
+          "version": "0.1.1",
+          "commit": "caae77407339dc2bc8b728f61071bdb6645ac1a8",
+          "contentHash": "8e7952db4656bcab4675cc8f4c004e078e7a4e62a6bfca101c14c52004472a92",
+          "updatedAt": "2026-12-29T10:27:57+08:00",
+          "changelog": "改进窄屏下的步骤编排和方案查找。调整窗口宽度时保留控件筛选和草稿，运行时自动滚动到当前步骤并保持停止按钮可见。",
           "minimumWork": "1.7.0",
           "execution": "sandboxed-ui",
           "capabilities": [
@@ -614,20 +615,20 @@
               "path": "test-desktop/src/assets/cover.png",
               "alt": "本机应用测试整页，左侧窗口控件和右侧中文五步样例",
               "caption": "示例数据 · 从窗口控件追加操作，确认前核对每一步",
-              "sha256": "368bc0b965125471e34c5430a1217d85f534988b6b053ba3b0ab64fe07c778b4"
+              "sha256": "ec5740bd999e41417c6637262b25bfc47360ac5b91bd43e672a6ed355689b841"
             },
             "screenshots": [
               {
                 "path": "test-desktop/src/assets/history.png",
                 "alt": "运行记录中的五步时间轴、各步耗时和状态",
                 "caption": "示例数据 · 回看运行记录时隐藏填写值和控件名称",
-                "sha256": "44f0ae27ff55feb6af6e0b39fc7b557124b7997ef98ffb43efb7194a1e4d37d4"
+                "sha256": "c00fa772327e4651352a81cc6a26aa89a433fe794e88881c7a0e0d6ad4de4649"
               },
               {
                 "path": "test-desktop/src/assets/panel.png",
                 "alt": "深色侧栏中的测试进度和停止入口",
                 "caption": "示例数据 · 从侧栏查看进度和停止后续操作",
-                "sha256": "91cc3132c7c8e21b9a4d4e6a72378dc3e4c67fd7663ce33072630b7c3b19eb19"
+                "sha256": "6dd01593a62de7a565c3dcb25e76d337ff47d463dd42863aba74ee5fd669bbc0"
               }
             ]
           }

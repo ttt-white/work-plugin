@@ -8,10 +8,10 @@
 | [TAPD](tapd/README.md) | `ttt-white.tapd` | 1.4.0 | 浏览迭代、需求和 Bug，处理评论及修复草稿 |
 | [工作日历](工作日历/README.md) | `ttt-white.work-calendar` | 1.4.0 | 记录工作、补充日志、生成总结和导出 Markdown |
 | [构建中心](构建中心/README.md) | `ttt-white.build-center` | 1.4.0 | 预览流水线参数、确认构建、查看执行结果和日志 |
-| [知识库](知识库/) | `ttt-white.knowledge-base` | 1.5.0 | 检索本地文档，核对原文并将证据加入任务草稿 |
+| [知识库](知识库/README.md) | `ttt-white.knowledge-base` | 1.5.0 | 检索本地文档，核对原文并整理任务草稿。选用宿主模型需配套 Work 接口 |
 | [接口测试](test-api/README.md) | `ttt-white.test-api` | 1.6.0 | 导入 OpenAPI，编辑 HTTP 请求和断言，复制 JSON |
 | [网页自动化测试](test-web/README.md) | `ttt-white.test-web` | 1.6.0 | 编写网页用例，管理数据集和回归套件 |
-| [AI 测试助手](test-trial/README.md) | `ttt-white.test-trial` | 1.6.0 | 编排网页任务，预览回放并导出脚本 |
+| [AI 测试助手](test-trial/README.md) | `ttt-white.test-trial` | 1.7.0 | 编排网页任务，确认试跑，查看回放并导出脚本 |
 | [本机应用测试](test-desktop/README.md) | `ttt-white.test-desktop` | 1.7.0 | 在 macOS 上选择窗口，编排并确认执行应用操作 |
 
 ## 添加目录与检查更新
@@ -25,7 +25,7 @@ https://github.com/ttt-white/work-plugin.git
 - Work 默认每天检查一次。可在已安装插件的「更多操作 → 检查更新」中立即查询。更新需要用户确认，移除目录后将停止从它检查更新。
 - 更新取决于同一来源的更高版本和新的内容哈希。下载时，Work 会校验固定提交、身份、版本、执行类型和整个安装目录的哈希。更新后需重新核对授权和 Worker 信任。
 - 钉钉助手、TAPD、构建中心和知识库的原生 Worker 需要 Node.js 24+，以当前用户身份运行。请先核对代码及本机配置。知识库默认读取 `~/Desktop/文档` 下的 CPS、DMP、FMS 文档，可在源码目录运行 `node 知识库/tools/setup.mjs --help` 查看配置选项。工作日历在沙箱中运行，需单独授予日志访问权限。
-- 市场提供接口测试和网页自动化测试的编辑版。实际执行需使用各自说明中的配套版本和宿主服务。AI 测试助手在宿主未提供网页试跑服务时可预览。本机应用测试需要宿主支持 `testing:desktop`，操作窗口时还需授予 macOS 辅助功能权限。
+- 市场提供接口测试和网页自动化测试的编辑版。实际执行需使用各自说明中的配套版本和宿主服务。AI 测试助手 0.1.0 仅支持预览。运行版 0.1.1 需要支持 `testing:trial` 的 Work 接口 1.7.0，可在助手顶部允许当前项目使用网页试跑。本机应用测试需要宿主支持 `testing:desktop`，操作窗口时还需授予 macOS 辅助功能权限。
 
 ## 本地安装与开发
 
