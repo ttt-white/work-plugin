@@ -318,7 +318,7 @@
     },
     {
       "id": "ttt-white.knowledge-base",
-      "description": "连续追问业务问题，点击引用核对原文。可选本地模型或支持实时流式输出的 Work 宿主模型，全文搜索始终在本机完成。",
+      "description": "结合业务文档和关联项目源码进行问答。可核对流程步骤、点击文件名预览原文，支持本地模型和 Work 流式回答。",
       "categories": [
         "panels",
         "integrations"
@@ -332,11 +332,11 @@
       "releases": [
         {
           "name": "知识库",
-          "version": "0.4.1",
-          "commit": "e7d8e49113e98380f622fd086593d5724cea0c10",
-          "contentHash": "655eed4aa56dcc56fbae5ffa198e79ed29970d358e39adc2613e77af65284f25",
-          "updatedAt": "2026-12-29T12:15:48+08:00",
-          "changelog": "整页和侧栏支持连续追问、停止、重试与原文引用。配套 Work 可实时显示宿主模型返回的正文。更新后请重新信任并启动知识库 Worker。",
+          "version": "0.5.0",
+          "commit": "9659c8bc672800c42f5c9923ee031ef923146b1b",
+          "contentHash": "123929c3d045faad58b1147a17e372180828a6ecdc15e0d13cc692d6cad427bc",
+          "updatedAt": "2026-12-29T13:33:57+08:00",
+          "changelog": "新增流程核对清单和文件名预览。配套 Work 支持多选项目检索源码，已关联模型直接流式回答。更新后请重新信任并启动 Worker。",
           "minimumWork": "1.5.0",
           "execution": "trusted-worker",
           "capabilities": [
