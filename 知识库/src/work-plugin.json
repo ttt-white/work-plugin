@@ -3,7 +3,7 @@
   "id": "knowledge-base",
   "publisher": "local",
   "name": "知识库",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "结合业务文档和关联项目源码进行问答。可核对流程步骤、点击文件名预览原文，支持本地模型和 Work 流式回答。",
   "execution": "trusted-worker",
   "main": "worker.mjs",

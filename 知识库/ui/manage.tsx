@@ -38,8 +38,11 @@ export function Management({open,close,status,progress,refresh,canWork,selectPro
     catch(e){setFailure(errorText(e));}finally{setBusy(false);}
   }
   return <Sheet open={open} onOpenChange={on=>{if(!on){setConfirm(false);close();}}}>
-    <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[480px]">
-      <SheetHeader className="gap-1 border-b"><SheetTitle className="flex items-center gap-2 text-base"><Database className="size-4"/>知识库管理</SheetTitle><SheetDescription className="text-xs">原文只读，文档索引保存在本机。</SheetDescription></SheetHeader>
+    <SheetContent onOpenAutoFocus={event=>{
+        event.preventDefault();
+        (event.currentTarget as HTMLElement).querySelector<HTMLElement>('[data-kb-management-title]')?.focus({preventScroll:true});
+      }} className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[480px]">
+      <SheetHeader className="gap-1 border-b"><SheetTitle tabIndex={-1} data-kb-management-title="" className="flex items-center gap-2 text-base outline-none"><Database className="size-4"/>知识库管理</SheetTitle><SheetDescription className="text-xs">原文只读，文档索引保存在本机。</SheetDescription></SheetHeader>
       <div className="scrollbar-sleek min-h-0 flex-1 space-y-6 overflow-y-auto p-4 [overflow-anchor:none]">
         {failure&&<Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert>}
         {!status?<Button onClick={()=>void refresh()} variant="outline">重新连接本地服务</Button>:<>
