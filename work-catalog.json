@@ -332,11 +332,11 @@
       "releases": [
         {
           "name": "知识库",
-          "version": "0.5.0",
-          "commit": "9659c8bc672800c42f5c9923ee031ef923146b1b",
-          "contentHash": "123929c3d045faad58b1147a17e372180828a6ecdc15e0d13cc692d6cad427bc",
-          "updatedAt": "2026-12-29T13:33:57+08:00",
-          "changelog": "新增流程核对清单和文件名预览。配套 Work 支持多选项目检索源码，已关联模型直接流式回答。更新后请重新信任并启动 Worker。",
+          "version": "0.5.1",
+          "commit": "1d90f001f9f9577c2eea8137c7793bb6de45db5f",
+          "contentHash": "cb204753a567f9ed629639b1b73a713a505141195e7750b0871b47e263a7c7ee",
+          "updatedAt": "2026-12-29T13:36:58+08:00",
+          "changelog": "新增流程清单和文件名预览，修复设置页定位。配套 Work 支持多项目源码检索，已关联模型直接流式回答。更新后请重新信任并启动 Worker。",
           "minimumWork": "1.5.0",
           "execution": "trusted-worker",
           "capabilities": [
