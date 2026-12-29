@@ -33,7 +33,7 @@ func apiTestPermission(t *testing.T, s *PluginService, ref PluginRef, grant bool
 	t.Helper()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if e := s.grantLocked(3, ref, apiCapability, ref.Project, grant); e != nil {
+	if e := s.grantLocked(3, ref, apiCapability, "", grant); e != nil {
 		t.Fatal(e)
 	}
 }
@@ -244,11 +244,8 @@ func TestAPIWorkHostProjects(t *testing.T) {
 		t.Fatal("separate project fixtures required")
 	}
 	apiTestPermission(t, s, first, true)
-	s.mu.Lock()
-	err := s.grantLocked(4, second, apiCapability, second.Project, true)
-	s.mu.Unlock()
-	if err != nil {
-		t.Fatal(err)
+	if !s.db.Installed[first.Key].granted(s.scope(4), apiCapability) {
+		t.Fatal("one unified grant must cover the second project")
 	}
 	type M = map[string]any
 	type page struct {
@@ -341,31 +338,27 @@ func TestAPIWorkHostProjects(t *testing.T) {
 		t.Fatal("closing a page stopped a formal run")
 	case <-time.After(100 * time.Millisecond):
 	}
-	// Revocation from a reopened settings window after the editor was detached.
+	// Revocation applies to both projects, including detached formal runs.
 	apiTestPermission(t, s, first, false)
-	select {
-	case path := <-stopped:
-		if path != "/first" {
-			t.Fatal("revoked another project", path)
+	seen := map[string]bool{}
+	for range 2 {
+		select {
+		case path := <-stopped:
+			seen[path] = true
+		case <-time.After(4 * time.Second):
+			t.Fatal("unified revocation did not stop both batches")
 		}
-	case <-time.After(4 * time.Second):
-		t.Fatal("background batch did not stop after revocation")
+	}
+	if !seen["/first"] || !seen["/second"] {
+		t.Fatal("missing revoked project", seen)
 	}
 	close(complete)
-	for range 100 {
-		if call(b, "runs.get", other)["status"] == "passed" {
-			break
-		}
-		time.Sleep(15 * time.Millisecond)
-	}
-	if call(b, "runs.get", other)["status"] != "passed" {
-		t.Fatal("unrelated project interrupted")
-	}
-	if call(b, "reports.list", M{})["total"] != float64(1) {
-		t.Fatal("other project history exposed")
-	}
 	apiTestPermission(t, s, first, true)
 	open(a)
+	open(b)
+	if call(b, "runs.get", other)["status"] == "running" || call(b, "reports.list", M{})["total"] != float64(1) {
+		t.Fatal("second project history missing after unified reauthorization")
+	}
 	if call(a, "reports.list", M{})["total"] != float64(1) || call(a, "runs.get", id)["status"] == "running" {
 		t.Fatal("history missing after reauthorization")
 	}

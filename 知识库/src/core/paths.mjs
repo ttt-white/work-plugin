@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join, resolve, sep, isAbsolute } from 'node:path';
 
 import { pathToFileURL } from 'node:url';
+import { assertWorkPath, workProjects } from './work-scope.mjs';
 
 export const home = resolve(process.env.KB_HOME || join(homedir(), 'Library/Application Support/work-knowledge-base'));
 export const models = JSON.parse(readFileSync(new URL('./models.json', import.meta.url), 'utf8'));
@@ -56,16 +57,21 @@ export function settings(overrides = {}) {
   // v1 writers index retired CPS drafts on every launch. Use a separate store so
   // an open Work 0.1.x snapshot cannot add them back or invalidate active vectors.
   const dir = join(home, 'indexes', hash(root).slice(0, 16) + '-v2');
+  let documentsAllowed = true;
+  try { assertWorkPath(root); } catch { documentsAllowed = false; }
   return {
     root,
-    dir,
+    // Never expose an earlier index when its source is outside Work's scope.
+    dir: documentsAllowed ? dir : dir + '-work-blocked',
+    documentsAllowed,
     embed,
-    watch: config.watch !== false,
+    watch: workProjects() === null && config.watch !== false,
     depth: [4, 6, 8, 10, 12, 16].includes(config.candidates) ? config.candidates : 8,
   };
 }
 export const isGuide = name => /^[^./\\\x00-\x1f][^/\\\x00-\x1f]*操作指南\.md$/i.test(name);
 export function safeFile(root, relative) {
+  assertWorkPath(root);
   if (
     !relative ||
     typeof relative !== 'string' ||

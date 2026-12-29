@@ -22,7 +22,6 @@ import {
 } from '@/components/ui/field';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import { StoryPreview } from './preview.tsx';
 import { Textarea } from '@/components/ui/textarea';
 
 function Control({
@@ -329,49 +328,45 @@ export function EditDialog({ target, close, complete }: { target: Target; close:
               <FieldGroup className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 {form.fields.filter((f) => f.group === 'main' && f.type !== 'description').map(render)}
               </FieldGroup>
-              {kind === 'story' ? (
-                <StoryPreview data={form.preview} target={target} />
-              ) : (
-                description && (
-                  <FormField className="min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <FieldLabel htmlFor="tapd-markdown">
-                        描述{' '}
-                        {(description.required || required.includes('description')) && (
-                          <span className="text-destructive" aria-hidden="true">
-                            *
-                          </span>
-                        )}
-                      </FieldLabel>
-                      <span className="text-xs text-muted-foreground">Markdown</span>
-                    </div>
-                    {(!description.reason || form.markdown) && (
-                      <Textarea
-                        id="tapd-markdown"
-                        readOnly={!!description.reason}
-                        aria-label="描述（Markdown）"
-                        aria-describedby="description-help"
-                        spellCheck={false}
-                        autoComplete="off"
-                        rows={14}
-                        className="max-h-[58vh] min-h-60 resize-y overflow-auto"
-                        value={changes.description ?? form.markdown}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          update({ ...changes, description: value === form.markdown ? undefined : value });
-                        }}
-                      />
-                    )}
-                    {description.reason ? (
-                      <FieldDescription id="description-help">{description.reason}</FieldDescription>
-                    ) : (
-                      <p id="description-help" className="text-xs leading-5 text-muted-foreground">
-                        支持标题、列表和表格。{form.markdown.includes('tapd-image-') ? '请保留原图标记及顺序。' : ''}
-                        {form.markdown.includes('tapd-link-') ? '原链接用编号引用。' : ''}
-                      </p>
-                    )}
-                  </FormField>
-                )
+              {kind === 'bug' && description && (
+                <FormField className="min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <FieldLabel htmlFor="tapd-markdown">
+                      描述{' '}
+                      {(description.required || required.includes('description')) && (
+                        <span className="text-destructive" aria-hidden="true">
+                          *
+                        </span>
+                      )}
+                    </FieldLabel>
+                    <span className="text-xs text-muted-foreground">Markdown</span>
+                  </div>
+                  {(!description.reason || form.markdown) && (
+                    <Textarea
+                      id="tapd-markdown"
+                      readOnly={!!description.reason}
+                      aria-label="描述（Markdown）"
+                      aria-describedby="description-help"
+                      spellCheck={false}
+                      autoComplete="off"
+                      rows={14}
+                      className="max-h-[58vh] min-h-60 resize-y overflow-auto"
+                      value={changes.description ?? form.markdown}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        update({ ...changes, description: value === form.markdown ? undefined : value });
+                      }}
+                    />
+                  )}
+                  {description.reason ? (
+                    <FieldDescription id="description-help">{description.reason}</FieldDescription>
+                  ) : (
+                    <p id="description-help" className="text-xs leading-5 text-muted-foreground">
+                      支持标题、列表和表格。{form.markdown.includes('tapd-image-') ? '请保留原图标记及顺序。' : ''}
+                      {form.markdown.includes('tapd-link-') ? '原链接用编号引用。' : ''}
+                    </p>
+                  )}
+                </FormField>
               )}
               {(['more', 'custom', 'system'] as const).map((group) => {
                 const fields = form.fields.filter((f) => f.group === group);

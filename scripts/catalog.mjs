@@ -11,6 +11,7 @@ const catalog = 'work-catalog.json';
 const owner = 'ttt-white';
 const url = 'https://github.com/' + owner + '/work-plugin.git';
 const packages = [
+  '消息',
   'dingtalk',
   'tapd',
   '工作日历',
@@ -22,6 +23,7 @@ const packages = [
   'test-desktop',
 ];
 const notes = {
+  'work-messages@0.1.0': 'Work Bot 助手对话、收件箱、派单和定时跟进独立交付，首次启用迁移旧消息记录。需要 Work 插件接口 1.11.0。',
   'chat-dingtalk@0.1.0': '从钉钉群聊、单聊和近期表格收集待办，支持在 Work 中继续处理。',
   'tapd@0.1.1': '需求和 Bug 列表接近底部时自动加载下一页。读取失败后可原位重试。',
   'work-calendar@0.1.1': '宽屏下并排编辑手写补充和总结，窄屏下改为上下排列。工作时间线在编辑区下方。',

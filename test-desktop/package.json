@@ -1,6 +1,6 @@
 {
   "name": "test-desktop",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Work 本机应用测试。编排中文步骤、审阅选定窗口并回看脱敏执行记录。",
   "type": "module",
   "exports": "./src/sdk.ts",

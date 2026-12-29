@@ -117,11 +117,11 @@ export function WorkPage() {
       <main className="work-web flex h-dvh flex-col">
         <div className="scrollbar-sleek grid min-h-0 flex-1 place-items-center overflow-auto p-4">
           <Blank
-            title="选择并授权工作区项目"
+            title="选择工作区并统一授权"
             icon={ShieldCheck}
             action={<ProjectPicker d={d} s={s} />}
           >
-            每个项目都有独立的用例库。在 Work 中点「允许当前项目」后，将自动加载用例。
+            每个项目都有独立的用例库。在 Work 中统一授权后，切换项目将自动加载各自的用例。
           </Blank>
         </div>
         {s.error && <Problem message={s.error} dismiss={() => d.patch({ error: '' })} />}

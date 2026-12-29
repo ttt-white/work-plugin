@@ -1,0 +1,7 @@
+{
+  "view": "chat",
+  "extends": "work.workspace.chat@1",
+  "title": "知识库",
+  "provider": "knowledge",
+  "tools": "knowledge-tools"
+}

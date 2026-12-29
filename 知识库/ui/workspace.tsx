@@ -1,3 +1,4 @@
+import { useConnection } from './lib/use-connection';
 import { useCallback,useEffect,useLayoutEffect,useRef,useState } from 'react';
 import { ArrowDown,ArrowUp,ArrowUpRight,Cpu,Database,Expand,FilePlus2,FolderGit2,FolderTree,HardDrive,Library,LockKeyhole,MessageCircle,MessageSquarePlus,PanelLeft,Search,SearchCheck,Square,X } from 'lucide-react';
 import { Alert,AlertDescription,AlertTitle } from '@/components/ui/alert';
@@ -8,8 +9,8 @@ import { Sheet,SheetContent,SheetDescription,SheetHeader,SheetTitle } from '@/co
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/class-names';
-import { api,call,empty,errorText,keyOf,layers,local,modelKey,modelName,number,progressText,snapshotWarning,systems,type EventMessage,type Focus,type Hit,type Progress,type Result,type Scope,type Status,type Turn } from '@/lib/kb';
-import { retrieveWithWork,supportsWorkModel,supportsModelStream } from '@/lib/work-model';
+import { api,call,empty,errorText,keyOf,layers,local,modelKey,modelName,number,progressText,snapshotWarning,systems,type EventMessage,type Focus,type Hit,type Result,type Scope,type Turn } from '@/lib/kb';
+import { retrieveWithWork,supportsModelStream } from '@/lib/work-model';
 import brandMark from '../src/knowledge-base.svg?inline';
 import { Catalog,Reader } from './library';
 import { Management,TaskDialog } from './manage';
@@ -24,45 +25,6 @@ const suggested:Record<string,string[]>={
   FMS:['修改工艺后，原订单为什么还显示旧程序？','独立 Web 和宿主插件的订单操作有什么区别？'],
 };
 const modes=[{name:'ask',title:'智能问答',Icon:MessageCircle},{name:'retrieve',title:'智能检索',Icon:SearchCheck},{name:'search',title:'全文搜索',Icon:Search}] as const;
-function useConnection(){
-  const [status,setStatus]=useState<Status>(),[progress,setProgress]=useState<Progress>(),[failure,setFailure]=useState('');
-  const [canTask,setTask]=useState(false),[canPage,setPage]=useState(false),[canWork,setWork]=useState(false),[visible,setVisible]=useState(true);
-  const [canSelect,setCanSelect]=useState(false);
-  const sequence=useRef(0);
-  const refresh=useCallback(async()=>{
-    const n=++sequence.current;
-    try{const s=await call<Status>('status');if(sequence.current===n){setStatus(s);setProgress(s.progress);setFailure('');}}
-    catch(e){if(sequence.current===n)setFailure(errorText(e));}
-  },[]);
-  useEffect(()=>{
-    try {
-      const work=api();
-      const permissions=()=>{setTask(!!work.host?.has?.('work.openTask'));setPage(!!work.host?.has?.('work.openPage'));setWork(supportsWorkModel());setCanSelect(!!work.host?.has?.('project.select'));};
-      permissions();
-      const listeners=[work.on('project.linksChanged',()=>void refresh()),work.on('host.methodsChanged',()=>{permissions();void refresh();}),work.on('visibility.changed',e=>{setVisible(e.visible);if(e.visible)permissions();})];
-      return ()=>listeners.forEach(l=>l.dispose());
-    } catch(e){setFailure(errorText(e));}
-  },[refresh]);
-  useEffect(()=>{
-    if(!visible)return;
-    void refresh();
-    try{
-      const progress=api().plugin.on('kb.progress',data=>{
-        const p=data as Progress;
-        if(p.phase==='idle'){void refresh();return;}
-        setProgress(p);setStatus(s=>s?{...s,active:true}:s);
-      });
-      const configured=api().plugin.on('kb.configured',()=>void refresh());
-      return ()=>{progress.dispose();configured.dispose();sequence.current++;};
-    }catch(e){setFailure(errorText(e));}
-  },[refresh,visible]);
-  useEffect(()=>{
-    if(!visible || failure)return;
-    const timer=setInterval(()=>void refresh(),status?.active?1800:35000);
-    return ()=>clearInterval(timer);
-  },[refresh,status?.active,visible,failure]);
-  return {status,progress,failure,refresh,canPage,canTask,canWork,canSelect,visible};
-}
 
 export function Workspace({panel=false}:{panel?:boolean}){
   const {status,progress,failure,refresh,canPage,canTask,canWork,canSelect,visible}=useConnection();

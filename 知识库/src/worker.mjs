@@ -1,5 +1,7 @@
+import { createKnowledgeChatProvider } from './chat-provider.mjs';
 import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { pinWorkProjects } from './core/work-scope.mjs';
 
 const panel='knowledge';
 // Keep the bridge independent of the daemon's SQLite and inference modules.
@@ -20,13 +22,16 @@ export function connect(work,initial){
   let selected=preference(initial)??local;
   // Serialize the authority lookup, not the actual search. Older replies cannot
   // restore a removed project after a newer selection reaches the daemon.
-  let links=Promise.resolve();
+  let links=Promise.resolve(),authority='',roots=[];
   const linked=async()=>{
-    if(!work.host?.has?.('project.linked'))return [];
-    try{return await work.host.call('project.linked',{});}catch{return [];}
+    if(!work.host?.has?.('project.roots'))throw Error('请更新至 Work 插件接口 1.12，并统一授权读取 Work 项目');
+    const projects=pinWorkProjects(await work.host.call('project.roots',{}));
+    const selected=await work.host.call('project.linked',{});
+    if(!Array.isArray(selected))throw Error('Work 关联项目无效');
+    return {roots:projects,projects:selected.filter(row=>projects.some(root=>root.id===row.id && root.path===row.path))};
   };
   function sendEvent(event,payload){
-    if(!closed && limit(payload,240*1024))work.panels.post(event,payload,{panel});
+    if(!closed && limit(payload,240*1024)){work.panels.post(event,payload,{panel});if(event==='kb.configured')work.panels.post(event,payload,{panel:'knowledge-tools'});}
   }
   async function configure(input){
     const next=preference(input);
@@ -54,7 +59,7 @@ export function connect(work,initial){
   function start(){
     if(child?.connected)return child;
     const proc=fork(fileURLToPath(new URL('./core/daemon.mjs',import.meta.url)),[],{
-      execArgv:[],silent:true,env:{...process.env,GGML_METAL_NO_RESIDENCY:'1',NODE_LLAMA_CPP_SKIP_DOWNLOAD:'true'}
+      execArgv:[],silent:true,env:{...process.env,KB_WORK_PROJECTS:JSON.stringify(roots),GGML_METAL_NO_RESIDENCY:'1',NODE_LLAMA_CPP_SKIP_DOWNLOAD:'true'}
     });
     child=proc;
     // Native libraries write diagnostics on both streams. Do not mix these with
@@ -65,7 +70,7 @@ export function connect(work,initial){
       if(m.type==='post' && m.event==='kb.progress'){sendEvent(m.event,m.value);return;}
       const req=pending.get(m.id);
       if(!req || req.proc!==proc || req.signal.aborted)return;
-      if(m.type==='stream' && req.token)sendEvent('kb.stream',{...m.value,requestId:req.token});
+      if(m.type==='stream' && req.token){sendEvent('kb.stream',{...m.value,requestId:req.token});req.stream?.(m.value);}
       if(m.type==='reply')req.finish(m.error?{error:m.error}:limit(m.value,920*1024)?{value:m.value}:{error:'返回的原文过长，请缩小阅读范围'});
     });
     const fail=()=>{
@@ -75,12 +80,12 @@ export function connect(work,initial){
     proc.once('exit',fail);proc.once('error',fail);proc.once('disconnect',fail);
     return proc;
   }
-  async function request(name,input,{panel:origin,signal}) {
-    if(closed || origin?.id!==panel || !methods.includes(name))return {error:'无效的知识库入口'};
+  async function request(name,input,{panel:origin,signal,stream}) {
+    if(closed || ![panel,'knowledge-tools'].includes(origin?.id) || !methods.includes(name))return {error:'无效的知识库入口'};
     if(signal.aborted)return {error:'已停止'};
     if(name==='kb.cancel'){
       if(!validID(input?.requestId))return {error:'无效的请求标识'};
-      const req=[...pending.values()].find(p=>p.token===input.requestId && p.view===origin.view);
+      const req=[...pending.values()].find(p=>p.token===input.requestId && p.view===origin.view && p.instance===origin.instance);
       req?.abort();return {value:{cancelled:!!req}};
     }
     if(!limit(input,28*1024)||pending.size>=16)return {error:'请求过大或过于频繁，请稍后重试'};
@@ -100,20 +105,30 @@ export function connect(work,initial){
       let proc;
       const abort=(timeout=false)=>{if(proc?.connected)proc.send({type:'cancel',id},()=>{});finish({error:timeout===true?'请求超时，请重试。':'已停止'});};
       const timer=setTimeout(()=>abort(true),110000);timer.unref();
-      const entry={finish,signal,token,abort,view:origin.view};
+      const entry={finish,signal,token,abort,view:origin.view,instance:origin.instance,stream};
       pending.set(id,entry);
       signal.addEventListener('abort',abort,{once:true});
       async function dispatch(){
-        const projects=await (links=links.then(linked));
+        const scope=await (links=links.catch(()=>{}).then(linked));
         if(changing)await changing;
         if(!pending.has(id))return;
         if(closed || signal.aborted)return abort();
+        const next=JSON.stringify(scope.roots);
+        if(next!==authority){
+          authority=next;roots=scope.roots;
+          if(child?.connected){child.send({type:'stop'},()=>{});child=null;}
+          for(const [other,req] of pending)if(other!==id)req.abort();
+        }
         if((name==='kb.prepare'||name==='kb.resolve') && (selected.source!=='work'||input?.agent!==selected.agent||input?.model!==selected.model))
           return finish({error:'检索模型已切换，请重新提交。'});
         entry.proc=proc=start();
-        proc.send({type:'request',id,name,projects,input:input??{},localModels:selected.source==='local'},err=>{if(err)finish({error:'无法连接本地进程'});});
+        proc.send({type:'request',id,name,projects:scope.projects,input:input??{},localModels:selected.source==='local'},err=>{if(err)finish({error:'无法连接本地进程'});});
       }
-      void dispatch().catch(()=>finish({error:'无法连接本地进程'}));
+      void dispatch().catch(error=>{
+        if(child?.connected)child.send({type:'stop'},()=>{});child=null;
+        for(const [other,req] of pending)if(other!==id)req.abort();
+        finish({error:/^[一-鿿]/.test(error?.message)?error.message:'无法读取 Work 项目，请在插件详情中统一授权后重试'});
+      });
     });
   }
   function close(){
@@ -121,17 +136,24 @@ export function connect(work,initial){
     if(child?.connected)child.send({type:'stop'},()=>{});
     for(const req of pending.values())req.finish({error:'已停止'});
   }
-  return {request,close};
+  return {request,close,preference:()=>selected};
 }
 export async function activate(work){
   if(work.automations){
     const {inventory}=await import('./core/automation.mjs');
-    work.automations.handle('inventory',inventory);
+    work.automations.handle('inventory',async(input,context)=>{
+      if(!work.host?.has?.('project.roots'))return {error:'请在 Work 中统一授权读取项目后重新预览巡检'};
+      try {
+        const roots=pinWorkProjects(await work.host.call('project.roots',{}));
+        return inventory(input,{...context,projects:roots});
+      } catch {return {error:'无法读取 Work 项目，请检查统一授权和资料目录'};}
+    });
     return;
   }
   const initial=work.host?.has?.('storage.get')?await work.storage.get(preferenceKey).catch(()=>null):null;
   const connection=connect(work,initial);
   for(const method of methods)work.panels.handle(method,(input,ctx)=>connection.request(method,input,ctx));
+  work.panels.handle('work.chat.knowledge',createKnowledgeChatProvider(connection,(payload)=>work.panels.post('work.chat.delta',payload,{panel}),work.storage));
   // On revocation Work terminates this Worker. The daemon observes IPC disconnect,
   // aborts outstanding inference and indexing, and releases the model contexts.
   process.once('exit',connection.close);

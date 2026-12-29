@@ -1,0 +1,1345 @@
+import assert from 'node:assert/strict';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
+import { desktop } from './support/desktop.mjs';
+import { activePane, newChat } from './support/panes.mjs';
+import { previewPage } from './support/preview.mjs';
+
+// Use the generated bindings with the actual Go service and Pi subprocesses.
+// The unrelated desktop APIs and WebView event transport are still simulated.
+async function nativeFixture(t, page) {
+  const folder = await mkdtemp(join(tmpdir(), 'work-bot-host-'));
+  const binary = join(folder, 'fixture');
+  try {
+    await promisify(execFile)('go', ['test', '-c', '-tags', 'bot_browser_fixture', '-o', binary, './tests/go']);
+  } catch (e) {
+    await rm(folder, { recursive: true, force: true });
+    throw e;
+  }
+  const child = spawn(binary, ['-test.run=^TestBotBrowser$', '-test.timeout=100s'], {
+    env: { ...process.env, WORK_BOT_FIXTURE: '1' },
+  });
+  const exited = once(child, 'exit');
+  const lines = createInterface({ input: child.stdout });
+  let counter = 0,
+    log = '';
+  const pending = new Map();
+  child.stderr.on('data', (data) => {
+    log += data;
+  });
+  const ready = Promise.withResolvers();
+  lines.on('line', (line) => {
+    if (!line.startsWith('{')) {
+      log += line + '\n';
+      return;
+    }
+    const result = JSON.parse(line);
+    if (result.scope) {
+      ready.resolve(result);
+      return;
+    }
+    const request = pending.get(result.id);
+    pending.delete(result.id);
+    if (result.error) request.reject(new Error(result.error));
+    else request.resolve(result.value);
+  });
+  void exited.then(() => {
+    ready.reject(new Error(log));
+    for (const req of pending.values()) req.reject(new Error(log));
+  });
+  t.after(async () => {
+    child.stdin.end();
+    const [code] = await exited;
+    await rm(folder, { recursive: true, force: true });
+    assert.equal(code, 0, log);
+  });
+  await page.exposeFunction('invokeBot', (method, args) => {
+    const id = ++counter;
+    const promise = Promise.withResolvers();
+    pending.set(id, promise);
+    child.stdin.write(JSON.stringify({ id, method, args }) + '\n');
+    return promise.promise;
+  });
+  return ready.promise;
+}
+function connect(scope) {
+  const original = window.mygo.callWith;
+  const project = { name: '验收', path: scope.workspacePath, branch: scope.branch };
+  const listeners = new Set();
+  const on = window.mygo.on;
+  window.mygo.on = (name, fn) => {
+    if (name !== 'bot-changed') return on(name, fn);
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  };
+  const notify = () => listeners.forEach((fn) => fn(true));
+  window.starts = [];
+  window.mygo.callWith = async (method, args, ...rest) => {
+    if (!method.startsWith('BotService.')) {
+      const value = await original(method, args, ...rest);
+      if (method === 'AppService.Catalog')
+        return {
+          ...value,
+          models: [
+            { agent: 'pi', value: 'demo/model', label: '测试模型', default: true, efforts: [] },
+            { agent: 'pi', value: 'demo/other', label: '备用模型', default: false, efforts: [] },
+          ],
+        };
+      if (/^AppService\.(Workspace|WorkspaceDetails|SelectWorkspace)$/.test(method))
+        return { ...value, ...project, recent: [project] };
+      return value;
+    }
+    const name = method.slice(11);
+    if (name === 'ConfirmPaneReady') {
+      const ref = args[0];
+      const cell = document.querySelector('[data-bot-cell="' + ref.dispatchId + '"]');
+      const element = cell ?? document.querySelector('[data-bot-pane="' + ref.dispatchId + '"]');
+      const box = element?.getBoundingClientRect();
+      window.starts.push({
+        dispatch: ref.dispatchId,
+        inbox: !!cell,
+        visible: !!box?.height && !!box?.width && !document.hidden && !element.closest('[hidden]'),
+      });
+    }
+    const result = await window.invokeBot(name, args);
+    if (
+      /^(SendMessage|SubmitPlan|ControlTask|ConfirmPaneReady|ConfirmSchedule|PauseSchedule|ConfirmFollowUp|ResumeFollowUp|RetryFollowUp|SaveBotPreferences|SaveBot|AddBotNote|RemoveBotNote|ArchiveBotEntry|SnoozeBotEntry|RespondToCard|CreateBotCard|ConfirmPlan|DeclinePlan|DismissSchedule)$/.test(
+        name,
+      )
+    )
+      notify();
+    return result;
+  };
+  // Native event delivery normally wakes subscribers on each saved transition.
+  setInterval(notify, 500);
+}
+const button = (where, name) => where.getByRole('button', { name, exact: true });
+const skip = process.platform === 'win32' || !process.env.MYGO_NATIVE_SQLITECORE;
+test('真实提及 Work Bot 查询配置模型，回复引用原问题，重开仍保留且不启动任务', { skip, timeout: 60000 }, async (t) => {
+  const { page, url } = await previewPage(t);
+  page.setDefaultTimeout(12000);
+  const { scope, dir } = await nativeFixture(t, page);
+  await page.addInitScript({
+    content: '(' + desktop + ")({theme:'light',agent:'pi'}); (" + connect + ')(' + JSON.stringify(scope) + ');',
+  });
+  await page.goto(url);
+  const rail = page.locator('[data-app-rail-item=messages]');
+  await rail.click();
+  const input = page.getByLabel('输入消息', { exact: true });
+  await input.click();
+  await page.keyboard.type('@');
+  const list = page.getByRole('listbox', { name: '提及候选' });
+  await list.getByRole('option', { name: 'Work Bot', exact: true }).waitFor();
+  assert.equal(await list.getByRole('option').count(), 1);
+  await input.press('Enter');
+  await page.keyboard.insertText('你是什么模型');
+  await page.locator('[data-bot-highlights] [data-mention=profile]').waitFor();
+  if (process.env.WORK_BOT_SHOTS) await page.screenshot({ path: process.env.WORK_BOT_SHOTS + '/mention-input.png' });
+  await input.press('Enter');
+  const messages = page.getByRole('region', { name: '消息记录' });
+  const reply = messages.getByText(/Work Bot 当前在 Pi 中配置的模型是 demo\/model/);
+  await reply.waitFor();
+  assert.deepEqual(await messages.locator('[data-mention="profile"]').allTextContents(), ['@Work Bot', '@Work Bot']);
+  assert.match(await messages.locator('[data-bot-quote]').innerText(), /@Work Bot 你是什么模型/);
+  await page.locator('[data-conversation][aria-current=true] [aria-label="1 条未读"]').waitFor({ state: 'detached' });
+  if (process.env.WORK_BOT_SHOTS) await page.screenshot({ path: process.env.WORK_BOT_SHOTS + '/mention-reply.png' });
+  await button(page, '关闭消息').click();
+  await rail.click();
+  await reply.waitFor();
+  assert.equal(await messages.locator('[data-bot-quote]').count(), 1);
+  assert.equal(await page.locator('[data-bot-plan]').count(), 0);
+  assert.equal(await page.evaluate(() => window.starts.length), 0);
+  await assert.rejects(readFile(join(dir, 'prompts')), { code: 'ENOENT' });
+});
+
+test('真实 BotService 在 5 个原窗格旁依次运行 6 个 Pi 子进程，回传结果并确认定时', { skip, timeout: 115000 }, async (t) => {
+  const { page, url } = await previewPage(t);
+  page.setDefaultTimeout(13000);
+  await page.setViewportSize({ width: 1512, height: 1000 });
+  const { scope, dir } = await nativeFixture(t, page);
+  await page.addInitScript({
+    content: '(' + desktop + ")({theme:'light',agent:'pi'}); (" + connect + ')(' + JSON.stringify(scope) + ');',
+  });
+  await page.goto(url);
+  for (let i = 0; i < 5; i++) {
+    if (i) await newChat(page);
+    await activePane(page)
+      .locator('[data-native-chat-prompt-editor]')
+      .fill('草稿 ' + i);
+  }
+  await page.locator('[data-app-rail-item=messages]').click();
+  await page.getByLabel('输入消息', { exact: true }).fill('帮我核对六个模块，分别询问验收标准');
+  await button(page, '发送消息').click();
+  await button(page, '查看派单话题').waitFor();
+  const prompts = async () => (await readFile(join(dir, 'prompts'), 'utf8')).trim().split('\n');
+  await page.locator('[data-bot-cell][data-task-status=waiting]').nth(3).waitFor();
+  assert.equal(await page.locator('[data-conversation][aria-current=true]').getAttribute('data-conversation'), 'dm_work');
+  assert.equal(await page.locator('[data-bot-pane]:visible').count(), 0);
+  assert.ok(
+    await page.evaluate(() => window.starts.length === 4 && window.starts.every((s) => s.inbox && s.visible)),
+    await page.evaluate(() => JSON.stringify(window.starts)),
+  );
+  if (process.env.WORK_BOT_SHOTS) await page.screenshot({ path: process.env.WORK_BOT_SHOTS + '/dispatch-messages.png' });
+  await page.locator('[data-app-rail-item=workspaces]').click();
+  const waiting = page.locator('[data-bot-pane][data-task-status=waiting]:visible');
+  await waiting.nth(3).waitFor();
+  assert.equal(await page.locator('[data-tab-group-id]:visible').count(), 9);
+  assert.equal((await prompts()).length, 5);
+  for (let i = 0; i < 6; i++) {
+    const task = page.locator('[data-bot-pane][data-task-index="' + i + '"]');
+    await task.getByText('使用哪个字段？', { exact: true }).waitFor();
+    assert.doesNotMatch(await task.innerText(), /"orchestration"|"worker_done"/);
+    await task.getByLabel('答复助手').fill('通过 ' + i);
+    await button(task, '答复').click();
+  }
+  await page.locator('[data-bot-pane][data-task-status=completed]:visible').nth(3).waitFor();
+  const starts = await page.evaluate(() => window.starts);
+  assert.equal(starts.length, 6);
+  assert.equal(new Set(starts.map((s) => s.dispatch)).size, 6);
+  assert.ok(starts.every((s) => s.visible));
+  assert.equal((await prompts()).length, 13, '每项仅执行一次，并接收一次答复');
+  assert.equal(await page.evaluate(() => window.requests.length), 0);
+  assert.equal(await page.locator('[data-native-chat-prompt-editor]:visible').count(), 5);
+  await button(page, '查看所属话题').first().click();
+  const body = page.getByRole('region', { name: '消息记录' });
+  await body.getByText('执行结果', { exact: true }).waitFor();
+  assert.equal(await body.getByText('收到了回复', { exact: true }).count(), 6);
+  const preview = page.locator('[data-conversation][aria-current=true]');
+  await preview.getByText(/^执行结果 /).waitFor();
+  assert.doesNotMatch(await preview.innerText(), /\*\*/);
+  await button(page, '定时执行').click();
+  await button(page, '预览定时计划').click();
+  await button(page, '确认创建').click();
+  await button(page, '暂停定时').click();
+  await body.getByText('定时已暂停').waitFor();
+});
+
+test('真实简报在九格满员时按时后台执行，在消息内只读查看且不重复启动', { skip, timeout: 115000 }, async (t) => {
+  const { page, url } = await previewPage(t);
+  page.setDefaultTimeout(13000);
+  await page.setViewportSize({ width: 1512, height: 1000 });
+  const { scope, dir } = await nativeFixture(t, page);
+  await page.addInitScript({
+    content: '(' + desktop + ")({theme:'light',agent:'pi'}); (" + connect + ')(' + JSON.stringify(scope) + ');',
+  });
+  await page.goto(url);
+  const rail = page.locator('[data-app-rail-item=messages]');
+  const draft = page.locator('[data-native-chat-prompt-editor]:visible');
+  const panes = page.locator('[data-bot-pane]:visible');
+  const prompts = async () => (await readFile(join(dir, 'prompts'), 'utf8')).trim().split('\n');
+  const fill = async (from, to) => {
+    for (let i = from; i < to; i++) {
+      if (i) await newChat(page);
+      await activePane(page)
+        .locator('[data-native-chat-prompt-editor]')
+        .fill('保留 ' + i);
+    }
+  };
+  await fill(0, 5);
+  await rail.click();
+  await button(page, 'Hacker News 与 GitHub 简报').click();
+  await button(page, '发送消息').click();
+  await button(page, '查看派单话题').waitFor();
+  const topic = await page.evaluate(
+    async () => (await window.invokeBot('ListConversations', [''])).conversations.find((c) => c.kind === 'topic').id,
+  );
+  const read = () => page.evaluate((id) => window.invokeBot('ReadTopic', [id, 0]), topic);
+  await page
+    .locator('[data-conversation="' + topic + '"]')
+    .filter({ hasText: '已完成' })
+    .waitFor();
+  assert.equal((await read()).tasks.filter((t) => t.status === 'completed').length, 4);
+  assert.equal(await page.locator('[data-conversation][aria-current=true]').getAttribute('data-conversation'), 'dm_work');
+  assert.ok(
+    await page.evaluate(() => window.starts.length === 4 && window.starts.every((s) => s.inbox && s.visible)),
+    await page.evaluate(() => JSON.stringify(window.starts)),
+  );
+  await button(page, '查看派单话题').click();
+  await page.locator('summary').filter({ hasText: '执行计划' }).click();
+  await page
+    .locator('[data-bot-plan]')
+    .getByText(/默认没有联网工具/)
+    .waitFor();
+  if (process.env.WORK_BOT_SHOTS) await page.screenshot({ path: process.env.WORK_BOT_SHOTS + '/plan-0.png' });
+  await page.locator('[data-app-rail-item=workspaces]').click();
+  await page.locator('[data-bot-pane][data-task-status=completed]:visible').nth(3).waitFor();
+  const initial = await read();
+  assert.equal(initial.schedule, undefined);
+  assert.equal(initial.tasks.length, 4);
+  assert.equal(initial.messages.at(-1).body.match(/https:\/\//g).length, 8);
+  assert.equal((await prompts()).length, 4);
+  const starts = await page.evaluate(() => window.starts);
+  assert.equal(starts.length, 4);
+  assert.ok(starts.every((s) => s.visible));
+  for (let i = 0; i < 4; i++) await page.locator('[data-active-kind=bot] [data-tab-close-button]:visible').first().click();
+  await fill(5, 9);
+  const originals = await draft.allInnerTexts();
+  assert.equal(originals.length, 9);
+  const open = async () => {
+    await rail.click();
+    await page.locator('[data-conversation="' + topic + '"]').click();
+  };
+  await open();
+  await button(page, '预览定时计划').click();
+  await button(page, '确认创建').waitFor();
+  assert.equal((await read()).schedule, undefined);
+  await button(page, '确认创建').click();
+  await button(page, '暂停定时').waitFor();
+  const { schedule } = await read();
+  await page.locator('[data-app-rail-item=workspaces]').click();
+  await draft.nth(8).waitFor();
+  await draft.first().focus();
+  const gate = join(dir, 'hold-research');
+  await writeFile(gate, '');
+  try {
+    for (let i = 0; i < 2; i++) await page.evaluate((due) => window.invokeBot('TickFixture', [due]), schedule.nextRunAt);
+    // Wait for both subprocesses to receive their prompts, past the scheduler
+    // transition and the asynchronous Git baseline capture.
+    const until = Date.now() + 13000;
+    while ((await prompts()).length < 6 && Date.now() < until) await delay(50);
+    const active = await read();
+    assert.equal(active.tasks.filter((task) => task.scheduled && task.status === 'running').length, 2);
+    assert.equal(active.tasks.length, 8);
+    assert.ok(active.tasks.slice(0, 4).every((task) => task.scheduled && task.permission === 'read'));
+    assert.deepEqual(await draft.allInnerTexts(), originals);
+    assert.equal(await draft.first().evaluate((el) => el.contains(document.activeElement)), true);
+    assert.equal(await panes.count(), 0);
+    await open();
+    await button(page, '打开工作区对话').first().click();
+    await panes.first().waitFor();
+    assert.equal(await rail.getAttribute('data-active'), 'true');
+    assert.equal(await panes.count(), 1);
+    assert.equal(await page.locator('[data-tab-group-id]:visible').count(), 0);
+    assert.equal(await panes.getByLabel('追加要求').count(), 0);
+    assert.equal(await panes.first().getAttribute('data-bot-pane'), active.tasks[0].ref.dispatchId);
+    await panes.locator('summary').first().click();
+    await panes.getByText(/定时只读/).waitFor();
+    assert.equal((await prompts()).length, 6);
+  } finally {
+    await rm(gate, { force: true });
+  }
+  await button(page, '关闭工作区对话').click();
+  await page.getByRole('region', { name: '消息记录' }).getByText('定时执行结果', { exact: true }).waitFor();
+  const result = await read();
+  assert.equal(result.messages.length, initial.messages.length + 1);
+  assert.equal(result.messages.at(-1).body.match(/https:\/\//g).length, 8);
+  assert.equal((await prompts()).length, 8);
+  assert.deepEqual(await page.evaluate(() => window.starts), starts);
+  assert.equal(await page.evaluate(() => window.requests.length), 0);
+  await button(page, '暂停定时').click();
+  await page.getByText('定时已暂停', { exact: true }).waitFor();
+});
+
+// Run the migrated views against an isolated BotService, including its
+// SQLite revisions. The only model is the deterministic Pi test process.
+async function migratedView(t, theme = 'light') {
+  const { page, url } = await previewPage(t);
+  page.setDefaultTimeout(9000);
+  const { scope, dir } = await nativeFixture(t, page);
+  await page.addInitScript({
+    content:
+      '(' + desktop + ')(' + JSON.stringify({ theme, agent: 'pi' }) + '); (' + connect + ')(' + JSON.stringify(scope) + ');',
+  });
+  await page.goto(url);
+  await page.locator('[data-app-rail-item=messages]').click();
+  const input = page.getByLabel('输入消息', { exact: true });
+  await input.waitFor();
+  const call = (method, ...args) => page.evaluate(([m, a]) => window.invokeBot(m, a), [method, args]);
+  const shot = async (name) => {
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+    if (process.env.WORK_BOT_SHOTS)
+      await page.screenshot({ path: join(process.env.WORK_BOT_SHOTS, 'work-' + name + '.png'), animations: 'disabled' });
+  };
+  const choose = async (where, label, name) => {
+    await where.getByRole('combobox', { name: label, exact: true }).click();
+    await page.getByRole('option', { name, exact: true }).click();
+  };
+  const dialog = page.getByRole('dialog');
+  const card = async (title, type) => {
+    await button(page, '添加内容').click();
+    await page.getByRole('menuitem', { name: '新建协作卡片' }).click();
+    if (type) await choose(dialog, '卡片类型', type);
+    await dialog.getByLabel('标题', { exact: true }).fill(title);
+    return dialog;
+  };
+  const send = async (text) => {
+    await input.fill(text);
+    await button(page, '发送消息').click();
+  };
+  const width = async (where) =>
+    assert.ok(
+      await where.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      await where.evaluate((el) => [el.scrollWidth, el.clientWidth].join('/')),
+    );
+  const panel = page.locator('[data-bot-panel]');
+  const rows = panel.getByLabel('收件箱条目');
+  const mail = async () => panel.getByRole('tab', { name: '消息', exact: true }).click();
+  const pick = async (title) => rows.getByText(title, { exact: true }).click();
+  return { page, dialog, panel, rows, mail, pick, call, input, shot, card, send, choose, width, scope, dir };
+}
+
+test('迁移 · 创建收集、修改、取消代填、确认代填、关闭、汇总和收件箱归档恢复', { skip, timeout: 90000 }, async (t) => {
+  const { page, panel, mail, pick, card, dialog, shot, choose, call, width } = await migratedView(t);
+  await card('发布排期意见');
+  await dialog.getByLabel('备选答案').fill('周一\n周三');
+  await dialog.getByLabel('附加问题').fill('验收标准');
+  await dialog.getByLabel('参与人').fill('我、小林');
+  await dialog.getByText('允许多选', { exact: true }).click();
+  await shot('collect-editor');
+  await button(dialog, '创建卡片').click();
+  const view = page.locator('[data-bot-card=collect]');
+  await button(view, '周一').click();
+  await button(view, '周三').click();
+  await view.getByLabel('验收标准').fill('检查界面');
+  await view.getByLabel('补充回答').fill('上午优先');
+  await button(view, '提交回答').click();
+  await button(view, '修改答复').click();
+  assert.equal(await view.getByLabel('验收标准').inputValue(), '检查界面');
+  await view.getByLabel('补充回答').fill('改为下午');
+  await button(view, '保存修改').click();
+  await button(view, '修改答复').waitFor();
+  await choose(view, '答复人', '小林');
+  await button(view, '周一').click();
+  await view.getByLabel('验收标准').fill('检查功能');
+  await button(view, '提交回答').click();
+  await button(dialog, '取消').click();
+  assert.equal((await call('ReadTopic', 'dm_work', 0)).messages[0].card.answers.length, 1);
+  await button(view, '提交回答').click();
+  await dialog.getByText(/将记录为你代「小林」/).waitFor();
+  await shot('proxy');
+  await button(dialog, '确认代答').click();
+  await view.getByText('2 人已提交').click();
+  await view.getByText('改为下午').waitFor();
+  await view.getByText('我代 小林 填写').waitFor();
+  await width(view);
+  await shot('collect');
+  await button(view, '关闭收集').click();
+  await view.getByText('已关闭', { exact: true }).waitFor();
+  await button(view, '交给助手汇总').click();
+  await page.getByRole('region', { name: '消息记录' }).getByText('汇总完成，两人已填写。', { exact: true }).waitFor();
+  await button(page, '收件箱').click();
+  await mail();
+  await pick('发布排期意见');
+  const detail = panel.locator('[data-bot-inbox-entry]');
+  await button(detail, '归档').click();
+  await panel.getByText('暂无待看内容').waitFor();
+  await panel.getByRole('tab', { name: '已归档' }).click();
+  await pick('发布排期意见');
+  await button(detail, '恢复').click();
+  await panel.getByText('暂无归档记录').waitFor();
+  await panel.getByRole('tab', { name: '待看' }).click();
+  await pick('发布排期意见');
+  await detail.getByRole('heading', { name: '发布排期意见' }).waitFor();
+  await shot('inbox');
+  await button(detail, '打开原话题').click();
+  await page.locator('[data-located=true] [data-bot-card=collect]').waitFor();
+  await page.locator('[data-located=true]').waitFor({ state: 'hidden' });
+  await button(page, '收件箱').click();
+  await mail();
+  await pick('发布排期意见');
+  await button(panel, '打开原话题').click();
+  await page.locator('[data-located=true] [data-bot-card=collect]').waitFor();
+  assert.equal((await call('ReadBotInbox', false, 0)).entries[0].card.state, 'closed');
+  assert.equal(await page.evaluate(() => window.starts.length), 0);
+});
+
+test('迁移 · 窄窗口表单代填与跟进事项验收，深色收件箱偏好、笔记和按需 AI 整理', { skip, timeout: 90000 }, async (t) => {
+  const { page, panel, mail, pick, card, dialog, shot, call, width } = await migratedView(t, 'dark');
+  await page.setViewportSize({ width: 570, height: 720 });
+  await page.locator('[data-conversation=dm_work]').click();
+  await card('设计复核意见', '填写表单');
+  await dialog.getByLabel('参与人').fill('小林');
+  await dialog.getByLabel('附加问题').fill('主色方案\n对比度');
+  await button(dialog, '创建卡片').click();
+  const form = page.locator('[data-bot-card=form]');
+  await form.getByLabel('主色方案').fill('海蓝');
+  await form.getByLabel('对比度').fill('达标');
+  await shot('form-dark');
+  await button(form, '提交回答').click();
+  await button(dialog, '确认代答').click();
+  await form.getByText('已回答').waitFor();
+  await card('复核发布说明', '跟进事项');
+  await button(dialog, '创建卡片').click();
+  const follow = page.locator('[data-bot-card=follow]');
+  await follow.getByLabel('负责人').fill('小林、我');
+  await follow.getByLabel('本机分组（可选）').fill('本周验收');
+  await button(follow, '分组并建事项').click();
+  const item = page.locator('[data-bot-card=item]');
+  await item.getByLabel('验收意见').fill('两种主题均已通过，准备交付。');
+  await item.getByText('同时标记完成', { exact: true }).click();
+  await width(item);
+  await shot('item-dark');
+  await button(item, '发送反馈').click();
+  await item.getByText('已完成', { exact: true }).waitFor();
+  await button(page, '返回消息列表').click();
+  await button(page, 'Work Bot 设置').click();
+  await panel.getByRole('tab', { name: '动态与笔记' }).click();
+  await panel.getByLabel('笔记内容').fill('下次复查夜间对比度。');
+  await button(panel, '添加笔记').click();
+  await panel.getByText('下次复查夜间对比度。').waitFor();
+  await shot('notes-dark');
+  await panel.getByRole('tab', { name: '收件箱' }).click();
+  await panel.getByRole('switch', { name: '用 AI 整理要点' }).click();
+  await panel.getByLabel('每日调用上限').fill('1');
+  await panel.getByLabel('整理守则').fill('标明交付状态');
+  await width(panel);
+  await shot('settings-dark');
+  await button(panel, '保存偏好').click();
+  await panel.waitFor({ state: 'hidden' });
+  assert.equal((await call('BotActivity')).notes[0].body, '下次复查夜间对比度。');
+  await button(page, '收件箱').click();
+  await mail();
+  await pick('复核发布说明');
+  await button(panel, '整理要点').click();
+  await panel
+    .locator('[data-bot-inbox-entry]')
+    .getByText(/要点已核对，请确认最终方案/)
+    .waitFor();
+  await panel.getByText(/今日已用 1\/1/).waitFor();
+  await width(panel);
+  await width(panel.locator('[data-bot-inbox-entry]'));
+  await shot('inbox-dark');
+  await button(panel, '下一条').click();
+  assert.equal(await button(panel, '整理要点').isDisabled(), true);
+  await button(panel, '上一条').click();
+  await button(panel, '打开原话题').click();
+  await page.locator('[data-located=true] [data-bot-card=item]').waitFor();
+  assert.equal((await call('ReadBotInbox', false, 0)).entries[0].card.answers[0].text, '两种主题均已通过，准备交付。');
+});
+
+test('迁移 · 偏好控制派单，回复原执行者，保留回复草稿，预览和暂停原话题跟进', { skip, timeout: 95000 }, async (t) => {
+  const { page, panel, dialog, input, call, shot, send, choose, width } = await migratedView(t);
+  await button(page, 'Work Bot 设置').click();
+  await panel.getByRole('switch', { name: '派单前先确认建议' }).click();
+  await panel.getByLabel('我的规矩').fill('优先说明用户要确认的内容。');
+  await button(panel, '保存偏好').click();
+  await panel.waitFor({ state: 'hidden' });
+  assert.equal((await call('BotPreferences')).reviewPlans, true);
+  await send('验证派单建议');
+  await button(page, '确认并执行').waitFor();
+  await shot('proposal');
+  assert.equal(await page.evaluate(() => window.starts.length), 0);
+  const linked = (await call('ReadTopic', 'dm_work', 0)).messages.at(-1).link;
+  assert.ok(linked);
+  await button(page, '确认并执行').click();
+  await page.locator('[data-bot-dispatch-update]').getByText('首屏颜色候选已整理。', { exact: true }).waitFor();
+  await button(page, '查看派单话题').click();
+  const transcript = page.getByRole('region', { name: '消息记录' });
+  await transcript.getByText(/等你回复 · 蓝色还是绿色/).waitFor();
+  await button(page, '回复结果').click();
+  await input.fill('补充绿色方案');
+  await shot('asking');
+  await page.locator('[data-conversation=dm_work]').click();
+  await page.locator('[data-conversation="' + linked + '"]').click();
+  await button(page, '取消回复').waitFor();
+  assert.equal(await input.inputValue(), '补充绿色方案');
+  await button(page, '发送消息').click();
+  await transcript.getByText('已补充绿色方案', { exact: true }).waitFor();
+  await transcript.getByText(/等你回复 · 蓝色还是绿色/).waitFor({ state: 'hidden' });
+  const history = await call('ReadTopic', linked, 0);
+  const reports = history.messages.filter((m) => m.role === 'report');
+  assert.equal(reports.length, 2);
+  assert.equal(reports[0].context.answered, true);
+  assert.equal(reports[1].quote.body, '补充绿色方案');
+  assert.equal(history.tasks[0].permission, 'read');
+  assert.equal(await page.evaluate(() => window.starts.length), 2);
+  await button(page, '定时跟进').click();
+  assert.equal(await button(dialog, '预览跟进').isDisabled(), true);
+  await dialog.getByLabel('名称', { exact: true }).fill('项目周报');
+  await dialog.getByLabel('一句话说清楚').fill('每周一上午 10 点整理上周的周报');
+  await button(dialog, '填入').click();
+  assert.equal(await dialog.getByLabel('名称', { exact: true }).inputValue(), '项目周报');
+  assert.equal(await dialog.getByLabel('跟进指令').inputValue(), '整理上周的周报');
+  const cron = dialog.getByLabel('跟进 cron');
+  assert.equal(await cron.inputValue(), '0 10 * * 1');
+  await choose(dialog, '运行时间', '只执行一次');
+  await dialog.locator('input[type=datetime-local]').fill('2020-01-01T08:00');
+  await dialog.getByText('请选择晚于现在的有效本机时间。').waitFor();
+  assert.equal(await button(dialog, '预览跟进').isDisabled(), true);
+  await choose(dialog, '运行时间', '每天 09:00');
+  await choose(dialog, '运行时间', '自定义 cron');
+  await cron.fill('0 9 * * 1-5');
+  assert.equal(await cron.inputValue(), '0 9 * * 1-5');
+  await cron.fill('*/5 * * * *');
+  await button(dialog, '预览跟进').click();
+  await dialog
+    .getByRole('alert')
+    .getByText(/间隔 10 分钟/)
+    .or(dialog.getByText(/至少间隔 10 分钟/))
+    .first()
+    .waitFor();
+  await cron.fill('0 10 * * 1');
+  await button(dialog, '预览跟进').click();
+  await button(dialog, '创建').waitFor();
+  await width(dialog);
+  await shot('follow-preview');
+  await dialog.locator('summary').filter({ hasText: '高级设置' }).click();
+  await shot('follow-compact');
+  assert.equal((await call('ReadTopic', linked, 0)).followUps?.length ?? 0, 0);
+  await dialog.getByLabel('跟进指令').fill('整理项目最近的合并记录');
+  await button(dialog, '预览跟进').click();
+  await button(dialog, '创建').click();
+  const plan = page.locator('[data-bot-follow]');
+  await button(plan, '暂停跟进').click();
+  await button(plan, '恢复跟进').click();
+  await button(plan, '暂停跟进').waitFor();
+  const schedule = (await call('ReadTopic', linked, 0)).followUps[0].schedule;
+  assert.equal(schedule.rule, '0 10 * * 1');
+  assert.equal(schedule.enabled, true);
+  await call('TickFixture', schedule.nextRunAt);
+  await transcript.getByText('定时执行结果', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.starts.length), 2);
+  await shot('follow-result');
+  await page.locator('[data-conversation=dm_work]').click();
+  const dm = page.locator('[data-bot-dispatch-update]');
+  await dm.getByText('首屏颜色候选已整理。', { exact: true }).waitFor();
+  assert.doesNotMatch(await dm.innerText(), /定时执行结果|已补充绿色方案/);
+});
+
+test('迁移 · 收件箱并行提问只展示原问题并在作答后失效', { skip, timeout: 80000 }, async (t) => {
+  const { page, rows, mail, panel, send, shot, call } = await migratedView(t);
+  await send('发起并列问答');
+  await page.locator('[data-bot-cell][data-task-status=waiting]').nth(1).waitFor();
+  await button(page, '收件箱').click();
+  const entry = panel.locator('[data-bot-inbox-entry]');
+  await panel.getByRole('tab', { name: /^待处理\s*2/ }).click();
+  await rows.getByText('要核对哪些标题？', { exact: true }).waitFor();
+  await rows.getByText('使用哪个字段？', { exact: true }).waitFor();
+  assert.equal(await rows.locator('[data-bot-inbox-row]').count(), 2);
+  await shot('inbox-running');
+
+  await rows.getByText('要核对哪些标题？', { exact: true }).click();
+  await button(entry, '导航').click();
+  await button(entry, '详情').click();
+  await entry.getByLabel('补充回答').fill('同时复核空状态');
+  assert.equal(await entry.getByLabel('答复助手').count(), 0);
+  await shot('inbox-ask');
+  await button(entry, '提交回答').click();
+  await entry.getByText('当前状态 · 已处理').waitFor();
+  await button(panel, '返回收件箱').click();
+  await rows.getByText('使用哪个字段？', { exact: true }).click();
+  await entry.getByLabel('答复助手').fill('参考标题');
+  await button(entry, '答复').click();
+  await entry.getByText('当前状态 · 已处理').waitFor();
+  await button(panel, '返回收件箱').click();
+  await mail();
+  await rows.getByText('要核对哪些标题？', { exact: true }).click();
+  assert.equal(await button(entry, '提交回答').count(), 0);
+  await button(panel, '返回收件箱').click();
+  await rows.getByText('交付', { exact: true }).waitFor();
+  await panel.getByRole('tab', { name: /^事项/ }).click();
+  await panel.getByRole('tab', { name: '进行中' }).click();
+  await panel.getByText('暂无进行中的话题').waitFor();
+  const asks = (await call('ReadBotInbox', false, 0)).entries.filter((r) => r.kind === 'attention');
+  assert.equal(asks.length, 2);
+  assert.ok(asks.every((r) => r.status === 'answered'));
+  assert.notEqual(asks[0].ref.taskId, asks[1].ref.taskId);
+  assert.notEqual(asks[0].exchangeId, asks[1].exchangeId);
+});
+
+test('迁移 · 问答失败切换模型后重试，不改变助手配置，不生成执行任务', { skip, timeout: 80000 }, async (t) => {
+  const { page, call, choose, send, shot } = await migratedView(t);
+  await send('测试问答重试');
+  const retry = page.locator('[data-bot-message-retry]');
+  await choose(retry, '重试模型', '备用模型');
+  await retry.getByText(/仅用于本次问答与规划/).waitFor();
+  await shot('retry');
+  await button(retry, '重试消息').click();
+  await page.getByRole('region', { name: '消息记录' }).getByText('重试已恢复。', { exact: true }).waitFor();
+  await retry.waitFor({ state: 'hidden' });
+  assert.equal((await call('ListBots'))[0].model, 'demo/model');
+  assert.equal(await page.evaluate(() => window.starts.length), 0);
+  const history = await call('ReadTopic', 'dm_work', 0);
+  assert.equal(history.messages.length, 4);
+  assert.equal(history.messages[1].context.retry.used, true);
+  assert.equal(history.messages[3].quote.body, '测试问答重试');
+});
+
+test('迁移 · 早于消息首页的卡片可从收件箱跨页定位，外部更新后显示最新版本', { skip, timeout: 95000 }, async (t) => {
+  const { page, rows, pick, call, panel } = await migratedView(t);
+  await call('CreateBotCard', 'dm_work', 'old_card', { kind: 'collect', title: '旧的复核卡', allowText: true, allowEdit: true });
+  const old = (await call('ReadTopic', 'dm_work', 0)).messages[0];
+  await page.evaluate(async () => {
+    for (let i = 0; i < 102; i++)
+      await window.invokeBot('CreateBotCard', ['dm_work', 'c_' + i, { kind: 'follow', title: '测试事项 ' + i }]);
+  });
+  await page.reload();
+  await page.locator('[data-app-rail-item=messages]').click();
+  await button(page, '加载更早的消息').waitFor();
+  assert.equal(await page.locator('[data-bot-card=collect]').count(), 0);
+  await button(page, '收件箱').click();
+  await panel.getByRole('tab', { name: /^事项\s*103/ }).waitFor();
+  await pick('测试事项 101');
+  for (let i = 0; i < 8; i++) await button(panel, '下一条').click();
+  await panel.getByRole('heading', { name: '测试事项 93', exact: true }).waitFor();
+  await button(panel, '返回收件箱').click();
+  assert.ok(
+    await rows
+      .getByText('测试事项 93', { exact: true })
+      .evaluate(
+        (el) =>
+          el.closest('button') === document.activeElement &&
+          el.getBoundingClientRect().bottom <= el.closest('[aria-label="收件箱条目"]').getBoundingClientRect().bottom + 1,
+      ),
+  );
+  await button(panel, '加载更多').click();
+  await rows.getByText('测试事项 2', { exact: true }).waitFor();
+  await button(panel, '搜索收件箱').click();
+  await panel.getByRole('searchbox').fill('旧的复核');
+  await pick('旧的复核卡');
+  await button(panel, '打开原话题').click();
+
+  const card = page.locator('[data-bot-card=collect]');
+  await page.locator('[data-located=true] [data-bot-card=collect]').waitFor();
+  await call('RespondToCard', {
+    topicId: 'dm_work',
+    seq: old.seq,
+    revision: 1,
+    requestId: 'second_window',
+    action: 'answer',
+    answer: { person: '我', text: '另一窗口已核对' },
+  });
+  await button(card, '修改答复').click();
+  assert.equal(await card.getByLabel('补充回答').inputValue(), '另一窗口已核对');
+  await card.getByLabel('补充回答').fill('当前窗口重新核对');
+  await button(card, '保存修改').click();
+  await page.locator('[data-bot-card=collect][data-card-revision="3"]').waitFor();
+  assert.equal((await call('ReadMessageStates', 'dm_work', [old.seq]))[0].card.answers[0].text, '当前窗口重新核对');
+});
+
+test('迁移 · 添加助手引导跟在内置私信后，取消新建仍可再次使用，显式关闭后保留选择', { skip, timeout: 60000 }, async (t) => {
+  const { page, dialog, shot, call } = await migratedView(t);
+  const hint = page.locator('[data-bot-add-hint]');
+  await page.locator('[data-conversation=dm_work] + [data-bot-add-hint]').waitFor();
+  await shot('onboarding');
+  await page.getByRole('tab', { name: '私信', exact: true }).click();
+  await hint.waitFor({ state: 'detached' });
+  await page.getByRole('tab', { name: '全部', exact: true }).click();
+  const search = page.getByLabel('搜索消息');
+  await search.fill('Work');
+  await hint.waitFor({ state: 'detached' });
+  await search.fill('');
+  await button(hint, '添加助手').click();
+  await dialog.getByLabel('助手名称').waitFor();
+  await button(dialog, '取消').click();
+  await hint.waitFor();
+  assert.equal((await call('ListBots')).length, 1);
+  await hint.hover();
+  await button(hint, '关闭添加助手提示').click();
+  await hint.waitFor({ state: 'detached' });
+  await page.reload();
+  await page.locator('[data-app-rail-item=messages]').click();
+  await page.getByLabel('输入消息', { exact: true }).waitFor();
+  assert.equal(await hint.count(), 0);
+  assert.equal(await button(page, '新建助手').isEnabled(), true);
+});
+
+test('迁移 · 收件箱拒绝、检查、确认派单，并带原交付回话题，只有手动发送才执行', { skip, timeout: 95000 }, async (t) => {
+  const { page, panel, pick, dialog, input, call, send, shot, width } = await migratedView(t);
+  await button(page, 'Work Bot 设置').click();
+  await panel.getByRole('switch', { name: '派单前先确认建议' }).click();
+  await button(panel, '保存偏好').click();
+  await panel.waitFor({ state: 'hidden' });
+  const detail = page.locator('[data-bot-inbox-entry]');
+  const propose = async () => {
+    await send('验证派单建议');
+    await button(page, '确认并执行').waitFor();
+    const topic = (await call('ReadTopic', 'dm_work', 0)).messages.at(-1).link;
+    const draft = await call('ReadTopic', topic, 0);
+    assert.match(draft.messages.at(-1).body, /确认后才会执行/);
+    assert.equal(draft.tasks.length, 0);
+    await button(page, '收件箱').click();
+    await pick('配色巡检');
+    await detail.getByText('准备首屏颜色候选', { exact: true }).waitFor();
+    await detail.getByText('只读', { exact: true }).waitFor();
+    await width(detail);
+    return topic;
+  };
+  const first = await propose();
+  await button(detail, '拒绝建议').click();
+  await detail.getByText('当前状态 · 已拒绝').waitFor();
+  assert.equal((await call('ReadTopic', first, 0)).conversation.status, 'declined');
+  assert.equal(await page.evaluate(() => window.starts.length), 0);
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'hidden' });
+  const topic = await propose();
+  assert.notEqual(topic, first);
+  await shot('inbox-plan');
+  await button(detail, '调整任务').click();
+  const editor = dialog.filter({ has: page.getByLabel('任务目标', { exact: true }) });
+  assert.equal(await editor.getByLabel('任务 1 要求', { exact: true }).inputValue(), '准备首屏颜色候选');
+  await button(editor, '取消').click();
+  await button(detail, '确认并执行').click();
+  // Confirmation returns to the original visible message grid.
+  await panel.waitFor({ state: 'hidden' });
+  await page
+    .getByRole('region', { name: '消息记录' })
+    .getByText(/等你回复 · 蓝色还是绿色/)
+    .waitFor();
+  await button(page, '收件箱').click();
+  const rows = panel.getByLabel('收件箱条目');
+  await rows.getByText('蓝色还是绿色？', { exact: true }).click();
+  await detail.getByText('等你回复 · 蓝色还是绿色？', { exact: true }).waitFor();
+  const report = (await call('ReadTopic', topic, 0)).messages.at(-1);
+  assert.equal(report.role, 'report');
+  await shot('inbox-reply');
+  await button(detail, '回复结果').click();
+  await button(page, '取消回复').waitFor();
+  assert.equal(await input.inputValue(), '');
+  assert.equal(await page.evaluate(() => window.starts.length), 1);
+  assert.equal((await call('ReadTopic', topic, 0)).messages.at(-1).seq, report.seq);
+  await send('补充绿色方案');
+  await page.getByRole('region', { name: '消息记录' }).getByText('已补充绿色方案', { exact: true }).waitFor();
+  const history = await call('ReadTopic', topic, 0);
+  const answer = history.messages.find((m) => m.role === 'user' && m.body === '补充绿色方案');
+  assert.equal(answer.context.parent, report.seq);
+  assert.equal(answer.quote.seq, report.seq);
+  assert.equal(history.messages.find((m) => m.seq === report.seq).context.answered, true);
+  assert.equal(history.tasks[0].permission, 'read');
+  assert.equal(await page.evaluate(() => window.starts.length), 2);
+  await page.locator('[data-conversation=dm_work]').click();
+  await page.locator('[data-conversation="' + topic + '"]').click();
+  await page.getByRole('region', { name: '消息记录' }).getByText('已补充绿色方案', { exact: true }).waitFor();
+  assert.equal(await button(page, '取消回复').count(), 0);
+});
+
+test('迁移 · 单选问题即点即答，允许跳过的卡片不提交残留文字', { skip, timeout: 60000 }, async (t) => {
+  const { page, card, dialog, call } = await migratedView(t);
+  await card('选择主色', '提问');
+  await dialog.getByLabel('备选答案').fill('蓝色\n绿色');
+  await dialog.getByText('允许补充文字', { exact: true }).click();
+  await button(dialog, '创建卡片').click();
+  const view = page.locator('[data-bot-card=question]');
+  await button(view, '绿色').click();
+  await view.getByText('已回答', { exact: true }).waitFor();
+  assert.equal(await button(view, '提交回答').count(), 0);
+  await card('需要通知吗', '提问');
+  await dialog.getByText('允许跳过', { exact: true }).click();
+  await button(dialog, '创建卡片').click();
+  const next = view.filter({ hasText: '需要通知吗' });
+  await next.getByLabel('补充回答').fill('还未决定');
+  await button(next, '跳过').click();
+  await next.getByText('已跳过', { exact: true }).waitFor();
+  const cards = (await call('ReadTopic', 'dm_work', 0)).messages.map((m) => m.card).filter(Boolean);
+  assert.deepEqual(cards[0].answers[0].selected, ['绿色']);
+  assert.equal(cards[1].state, 'skipped');
+  assert.doesNotMatch(JSON.stringify(cards[1]), /还未决定/);
+  assert.equal(await page.evaluate(() => window.starts.length), 0);
+});
+
+test('迁移 · 只读定时跟进失败可重跑一次，成功后不再重放旧记录', { skip, timeout: 90000 }, async (t) => {
+  const { page, call, send, shot } = await migratedView(t);
+  await send('验证派单建议');
+  await page.locator('[data-bot-dispatch-update]').getByText('首屏颜色候选已整理。', { exact: true }).waitFor();
+  const topicId = (await call('ReadTopic', 'dm_work', 0)).messages.at(-1).link;
+  await button(page, '查看派单话题').click();
+  const profile = (await call('ListBots')).find((p) => p.id === 'work');
+  const draft = await call('PreviewFollowUp', {
+    requestId: 'follow_retry_test',
+    profileId: profile.id,
+    profileRevision: profile.revision,
+    agent: 'pi',
+    model: 'demo/model',
+    prompt: '模拟跟进重跑',
+    schedule: { id: '', topicId, revision: 0, name: '交付复查', rule: '0 * * * *', timezone: 'UTC', enabled: true, nextRunAt: 0 },
+  });
+  const schedule = await call('ConfirmFollowUp', draft);
+  const plan = page.locator('[data-bot-follow]');
+  await plan.getByText('交付复查').waitFor();
+  await call('TickFixture', schedule.nextRunAt);
+  await button(plan, '重跑').waitFor();
+  const follow = async () => (await call('ReadTopic', topicId, 0)).followUps[0];
+  const previous = (await follow()).runs[0];
+  assert.equal(previous.status, 'failed');
+  await shot('follow-failed');
+  await button(plan, '重跑').click();
+  await page.getByRole('region', { name: '消息记录' }).getByText('跟进重跑已完成', { exact: true }).waitFor();
+  await button(plan, '重跑').waitFor({ state: 'hidden' });
+  // The report can arrive before the scheduler commits its terminal state.
+  let result = await follow();
+  const until = Date.now() + 9000;
+  while (result.runs[0].status === 'running' && Date.now() < until) {
+    await delay(100);
+    result = await follow();
+  }
+  assert.equal(result.runs.length, 2);
+  assert.equal(result.runs[0].status, 'completed');
+  assert.ok(result.runs[0].messageSeq);
+  assert.equal(result.runs[1].id, previous.id);
+  await assert.rejects(call('RetryFollowUp', result.schedule, previous.id), /最新失败记录/);
+  assert.equal((await follow()).runs.length, 2);
+  assert.equal(await page.evaluate(() => window.starts.length), 1);
+});
+
+test('迁移 · 私信显示两份待决定的交付，选定一份后仍可回复另一份', { skip, timeout: 90000 }, async (t) => {
+  const { page, call, send, input, shot } = await migratedView(t);
+  await send('核对两项交付');
+  const updates = page.locator('[data-bot-dispatch-update]');
+  await updates.getByText('等你回复 · 蓝色还是绿色？', { exact: true }).waitFor();
+  await updates.getByText('等你回复 · 周一还是周三？', { exact: true }).waitFor();
+  const id = (await call('ReadTopic', 'dm_work', 0)).messages.at(-1).link;
+  const reports = (await call('ReadTopic', id, 0)).messages.filter((m) => m.role === 'report');
+  assert.equal(reports.length, 2);
+  await shot('two-answers');
+  await button(updates.locator('section').filter({ hasText: '周一还是周三' }), '回复结果').click();
+  await button(page, '取消回复').waitFor();
+  await button(page, '取消回复').click();
+  await send('周三发布');
+  await page.getByText(/有多份交付等你回复/).waitFor();
+  assert.equal(await input.inputValue(), '周三发布');
+  assert.equal(await page.evaluate(() => window.starts.length), 2);
+  await page.locator('[data-conversation=dm_work]').click();
+  await button(updates.locator('section').filter({ hasText: '周一还是周三' }), '回复结果').click();
+  await button(page, '取消回复').waitFor();
+  assert.equal(await input.inputValue(), '周三发布');
+  await button(page, '发送消息').click();
+  const thread = page.getByRole('region', { name: '消息记录' });
+  await thread.getByText('已确定周三发布', { exact: true }).waitFor();
+  await thread.getByText(/等你回复 · 周一还是周三/).waitFor({ state: 'hidden' });
+  await thread.getByText(/等你回复 · 蓝色还是绿色/).waitFor();
+  await send('补充绿色方案');
+  await thread.getByText('已补充绿色方案', { exact: true }).waitFor();
+  const result = await call('ReadTopic', id, 0);
+  assert.equal(result.conversation.status, 'completed');
+  assert.deepEqual(
+    result.messages.filter((m) => m.role === 'user' && m.context?.parent).map((m) => m.context.parent),
+    [reports[1].seq, reports[0].seq],
+  );
+  assert.equal(await page.evaluate(() => window.starts.length), 4);
+});
+
+test('迁移 · 收件箱调整建议后提交新版本，只执行修改后的要求', { skip, timeout: 80000 }, async (t) => {
+  const { page, panel, pick, dialog, send, call } = await migratedView(t);
+  await button(page, 'Work Bot 设置').click();
+  await panel.getByRole('switch', { name: '派单前先确认建议' }).click();
+  await button(panel, '保存偏好').click();
+  await panel.waitFor({ state: 'hidden' });
+  await send('验证派单建议');
+  await button(page, '确认并执行').waitFor();
+  const topic = (await call('ReadTopic', 'dm_work', 0)).messages.at(-1).link;
+  await button(page, '收件箱').click();
+  await pick('配色巡检');
+  await button(panel, '调整任务').click();
+  const editor = dialog.filter({ has: page.getByLabel('任务目标', { exact: true }) });
+  await editor.getByLabel('任务目标', { exact: true }).fill('调整发布配色');
+  await editor.getByLabel('任务 1 要求', { exact: true }).fill('补充绿色方案');
+  await button(editor, '开始执行').click();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.getByRole('region', { name: '消息记录' }).getByText('已补充绿色方案', { exact: true }).waitFor();
+  const current = await call('ReadTopic', topic, 0);
+  assert.equal(current.conversation.title, '调整发布配色');
+  assert.equal(current.plan.revision, 2);
+  assert.equal(current.tasks.length, 1);
+  assert.equal(current.tasks[0].prompt, '补充绿色方案');
+  assert.equal(current.tasks[0].permission, 'read');
+  assert.equal(await page.evaluate(() => window.starts.length), 1);
+});
+
+test('迁移 · 右侧栏工具、调整尺寸和折叠保留对话、设置草稿和收件箱状态', { skip, timeout: 95000 }, async (t) => {
+  const { page, panel, dialog, input, shot, call, rows, pick, scope, width } = await migratedView(t);
+  const host = page.locator('[data-bot-sidebar]');
+  const inbox = button(host, '收件箱');
+  const settings = button(host, 'Work Bot 设置');
+  const toggle = button(host, '切换消息右侧栏');
+  const main = page.getByRole('main', { name: '消息' });
+  const title = '今日 AI 编程工具热榜简报';
+  await page.setViewportSize({ width: 1500, height: 920 });
+  const plan = await call('PreviewPlan', scope, 'work', {
+    goal: title,
+    steps: [{ profileId: 'work', permission: 'read', prompt: '整理今天的本机记录' }],
+  });
+  await page.locator('[data-conversation="' + plan.topicId + '"]').waitFor();
+  assert.equal(await main.getByRole('button', { name: '收件箱', exact: true }).count(), 1);
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+  const original = await input.boundingBox();
+  await inbox.click();
+  await rows.getByText(title, { exact: true }).waitFor();
+  assert.equal(await dialog.count(), 0);
+  assert.equal(await inbox.getAttribute('aria-expanded'), 'true');
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+  const box = await host.boundingBox();
+  const full = await main.boundingBox();
+  const editor = await input.boundingBox();
+  assert.equal(box.width, 440);
+  assert.ok(Math.abs(box.x + box.width - full.x - full.width) < 1 && Math.abs(box.height - full.height) < 1);
+  assert.ok(editor.x + editor.width <= box.x && editor.width <= original.width);
+  assert.ok((await inbox.boundingBox()).x >= box.x);
+  assert.ok((await settings.boundingBox()).x >= box.x);
+  assert.ok((await toggle.boundingBox()).x > box.x + box.width - 52);
+  await width(panel);
+  await panel.getByRole('tab', { name: /^事项\s*1/ }).waitFor();
+  await page.mouse.move(400, 350);
+  await shot('inbox-panel');
+  await input.fill('保留在对话里，暂不发送');
+  await settings.click();
+  const field = panel.getByLabel('我的规矩');
+  await field.waitFor();
+  assert.equal(await inbox.getAttribute('aria-expanded'), 'false');
+  assert.equal(await settings.getAttribute('aria-expanded'), 'true');
+  await field.fill('先说明结论，再给出建议和依据。');
+  await panel.getByRole('switch', { name: '主动提醒' }).click();
+  await page.mouse.move(400, 350);
+  await shot('settings-panel');
+  await toggle.click();
+  await panel.waitFor({ state: 'hidden' });
+  assert.equal((await input.boundingBox()).width, original.width);
+  assert.equal(await input.inputValue(), '保留在对话里，暂不发送');
+  await shot('panel-collapsed');
+  await toggle.click();
+  assert.equal(await field.inputValue(), '先说明结论，再给出建议和依据。');
+  await page.locator('[data-conversation="' + plan.topicId + '"]').click();
+  await page.locator('[data-conversation=dm_work]').click();
+  assert.equal(await field.inputValue(), '先说明结论，再给出建议和依据。');
+  await inbox.click();
+  const group = rows.getByRole('button', { name: /^待处理\s*1$/ });
+  await group.click();
+  assert.equal(await rows.locator('[data-bot-inbox-row]').count(), 0);
+  await group.click();
+  await button(panel, '搜索收件箱').click();
+  const search = panel.getByRole('searchbox');
+  await search.fill('根本没有');
+  await panel.getByText('没有匹配的条目').waitFor();
+  await search.fill('ai 编程');
+  await rows.getByText(title, { exact: true }).waitFor();
+  await inbox.click();
+  await panel.waitFor({ state: 'hidden' });
+  await inbox.click();
+  assert.equal(await search.inputValue(), 'ai 编程');
+  await search.press('Escape');
+  await search.waitFor({ state: 'hidden' });
+  await button(panel, '展开收件箱').click();
+  await button(panel, '还原收件箱').waitFor();
+  assert.equal((await host.boundingBox()).width, full.width);
+  await button(panel, '还原收件箱').click();
+  const handle = host.getByRole('separator');
+  await handle.press('ArrowLeft');
+  assert.equal((await host.boundingBox()).width, 450);
+  const divider = await handle.boundingBox();
+  await page.mouse.move(divider.x + 4, divider.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(divider.x - 56, divider.y + 100, { steps: 4 });
+  await page.mouse.up();
+  assert.equal((await host.boundingBox()).width, 510);
+  await button(panel, '收件箱更多操作').click();
+  await page.getByRole('menuitem', { name: '收件箱设置' }).click();
+  await panel.getByRole('tab', { name: '收件箱', selected: true }).waitFor();
+  await panel.getByRole('tab', { name: '本机' }).click();
+  assert.equal(await field.inputValue(), '先说明结论，再给出建议和依据。');
+  await button(panel, '取消').click();
+  assert.equal((await call('BotPreferences')).rules, '');
+  await inbox.click();
+  await pick(title);
+  await button(panel, '延后').click();
+  await page.getByRole('menuitem', { name: '1 小时后' }).click();
+  await panel.locator('[data-inbox-group=snoozed]').getByText(title).waitFor();
+  const [entry] = (await call('ReadBotInboxIndex')).entries;
+  assert.ok(entry.snoozedUntil > Date.now());
+  await panel.getByRole('tab', { name: '已延后' }).click();
+  await pick(title);
+  await toggle.click();
+  await toggle.click();
+  await button(panel, '取消延后').click();
+  await panel.getByText('暂无已延后事项').waitFor();
+  await panel.getByRole('tab', { name: /^待处理/ }).click();
+  await rows.getByText(title, { exact: true }).waitFor();
+  assert.equal((await call('ReadTopic', plan.topicId, 0)).conversation.status, 'draft');
+  assert.equal(await page.evaluate(() => window.starts.length), 0);
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'hidden' });
+  assert.equal(await input.inputValue(), '保留在对话里，暂不发送');
+  const shortcut = await page.evaluate(() => (/Mac|iPhone|iPad/i.test(navigator.platform) ? 'Meta+l' : 'Control+l'));
+  await page.keyboard.press(shortcut);
+  await panel.waitFor();
+  assert.equal((await host.boundingBox()).width, 510);
+  await page.keyboard.press(shortcut);
+  await panel.waitFor({ state: 'hidden' });
+  await page.reload();
+  await page.locator('[data-app-rail-item=messages]').click();
+  await inbox.click();
+  await rows.getByText(title, { exact: true }).waitFor();
+  assert.equal((await host.boundingBox()).width, 510);
+  await host.getByRole('separator').dblclick();
+  assert.equal((await host.boundingBox()).width, 440);
+});
+
+test('迁移 · 右侧栏在不同窗口宽度始终可操作，收起不改对话与工作区设置', { skip, timeout: 90000 }, async (t) => {
+  const { page, panel, call, input, rows, shot, width } = await migratedView(t, 'dark');
+  const main = page.getByRole('main', { name: '消息' });
+  const sidebar = page.locator('[data-bot-sidebar]');
+  const inbox = button(sidebar, '收件箱');
+  const settings = button(sidebar, 'Work Bot 设置');
+  const toggle = button(sidebar, '切换消息右侧栏');
+  const before = await page.evaluate(() => localStorage.getItem('work-shell-preferences'));
+  await call('CreateBotCard', 'dm_work', 'note_width', {
+    kind: 'question',
+    title: '下一轮需要检查哪些视图？',
+    options: ['详情', '收件箱'],
+    multiple: true,
+  });
+  await page.locator('[data-conversation=dm_work]').click();
+  await input.fill('待补充的意见');
+  await inbox.click();
+  await rows.getByText('下一轮需要检查哪些视图？', { exact: true }).waitFor();
+  const sizes = [1280, 1060, 1030, 990, 940, 820, 768, 740, 570, 450, 390, 360, 320];
+  const problems = [];
+  const checkHeader = async (size, stage) => {
+    const issues = await main.evaluate((el) => {
+      const header = el.querySelector('[data-rail-page-header]');
+      if (!header?.getClientRects().length) return [];
+      const errors = [];
+      const rect = header.getBoundingClientRect();
+      const titlebar = document.querySelector('[data-titlebar-left]').getBoundingClientRect();
+      const next = el.querySelector('[data-bot-sidebar]').getBoundingClientRect();
+      const visibleList = el.querySelector('aside[aria-label="消息列表"]').getClientRects().length > 0;
+      if (visibleList && (rect.y !== next.y || rect.height !== titlebar.height || rect.x < titlebar.right - 1))
+        errors.push(['align', rect.toJSON(), titlebar.toJSON()]);
+      if (!visibleList && rect.y < titlebar.bottom) errors.push(['navigation', rect.y, titlebar.bottom]);
+      for (const control of header.querySelectorAll(':scope > span,h2,span[title],button')) {
+        if (!control.getClientRects().length) continue;
+        const r = control.getBoundingClientRect();
+        if (!r.width || !r.height || !control.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)))
+          errors.push(['hit', control.ariaLabel || control.textContent, r.toJSON()]);
+        if (control.tagName === 'BUTTON' && getComputedStyle(control).getPropertyValue('--app-region').trim() !== 'no-drag')
+          errors.push(['drag', control.ariaLabel]);
+      }
+      return errors;
+    });
+    if (issues.length) problems.push([size, stage, issues]);
+  };
+  for (const size of sizes) {
+    await page.setViewportSize({ width: size, height: 660 });
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true)))));
+    const side = await sidebar.boundingBox(),
+      body = await main.boundingBox();
+    if (body.width < 720 ? side.width !== body.width || (await input.isVisible()) : !(await input.isVisible()))
+      problems.push([size, 'layout', body.width, side.width]);
+    const hit = async (kind) => {
+      const blocked = await sidebar.evaluate((el) =>
+        Array.from(el.querySelectorAll('button'))
+          .filter((b) => {
+            if (!b.getClientRects().length) return false;
+            const r = b.getBoundingClientRect();
+            if (r.bottom > window.innerHeight || r.y < 0) return false;
+            return !b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+          })
+          .map((b) => b.ariaLabel || b.textContent),
+      );
+      if (blocked.length) problems.push([size, kind, blocked]);
+    };
+    await hit('inbox');
+    await checkHeader(size, 'inbox');
+    await width(panel);
+    if (size === 820 || size === 390) await shot('inbox-' + size);
+    if (size === 820 || size === 390) {
+      await settings.click();
+      await panel.getByLabel('我的规矩').waitFor();
+      await width(panel);
+      await width(panel.locator('.scrollbar-sleek:visible').first());
+      await shot('settings-' + size);
+      await inbox.click();
+    }
+    await toggle.click();
+    await panel.waitFor({ state: 'hidden' });
+    await hit('collapsed');
+    await checkHeader(size, 'collapsed');
+    if ((await input.inputValue()) !== '待补充的意见') problems.push([size, 'draft']);
+    await toggle.click();
+    await rows.getByText('下一轮需要检查哪些视图？', { exact: true }).waitFor();
+  }
+  assert.deepEqual(problems, []);
+  await button(panel, '关闭收件箱').click();
+  await panel.waitFor({ state: 'hidden' });
+  assert.equal(await input.inputValue(), '待补充的意见');
+  const after = await page.evaluate(() => localStorage.getItem('work-shell-preferences'));
+  assert.equal(JSON.parse(after).rightSidebarWidth, JSON.parse(before).rightSidebarWidth);
+  assert.equal(JSON.parse(after).rightSidebarTab, JSON.parse(before).rightSidebarTab);
+});
+
+for (const theme of ['light', 'dark'])
+  test('迁移 · 消息搜索、分类与工作区的布局和主题一致 · ' + theme, { skip, timeout: 70000 }, async (t) => {
+    const { page, shot, input, dialog } = await migratedView(t, theme);
+    const rail = (id) => page.locator('[data-app-rail-item="' + id + '"]');
+    const main = page.getByRole('main', { name: '消息' });
+    const list = main.getByLabel('消息列表', { exact: true });
+    const search = list.getByRole('searchbox', { name: '搜索消息' });
+    const layout = async (container) => {
+      await container.locator('.app-sidebar-search').waitFor();
+      await page.mouse.move(900, 400);
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+      return container.evaluate(async (el) => {
+        const area = el.getBoundingClientRect();
+        const field = el.querySelector('.app-sidebar-search');
+        const switcher = el.querySelector('[role="tablist"],[role="radiogroup"]');
+        const metrics = (node) => {
+          const { x, y, width, height } = node.getBoundingClientRect();
+          const css = getComputedStyle(node);
+          return { x, y, width, height, background: css.backgroundColor, radius: css.borderRadius, font: css.fontSize };
+        };
+        const active = switcher.querySelector('[data-state=on],[data-state=active]');
+        await Promise.all(active.getAnimations().map((animation) => animation.finished.catch(() => {})));
+        const css = getComputedStyle(active);
+        return {
+          active: [css.color, css.backgroundColor, css.boxShadow, css.borderRadius, css.fontSize, css.fontWeight, css.height],
+          left: area.left,
+          width: area.width,
+          surface: getComputedStyle(el).backgroundColor,
+          field: metrics(field),
+          icon: metrics(field.querySelector('svg')),
+          switcher: metrics(switcher),
+          gutter: getComputedStyle(el.querySelector('.app-projects')).paddingLeft,
+        };
+      });
+    };
+    await rail('workspaces').click();
+    await page.locator('[data-left-view=workspaces]').click();
+    const expected = await layout(page.locator('[data-sidebar-content-shell]'));
+    await shot('reference-' + theme);
+    await rail('messages').click();
+    await input.waitFor();
+    const actual = await layout(list);
+    assert.deepEqual(actual, expected);
+    assert.equal(actual.field.height, 28);
+    assert.equal(actual.field.x - actual.left, 8);
+    assert.equal(actual.icon.width, 16);
+    assert.equal(actual.gutter, '6px');
+    const current = list.locator('[data-conversation][aria-current=true]');
+    await current.waitFor();
+    const header = main.locator('[data-rail-page-header]');
+    assert.equal((await header.boundingBox()).y, 0);
+    assert.equal((await main.locator('[data-bot-thread]').boundingBox()).y, 36);
+    assert.equal(await header.locator('h2').innerText(), 'Work Bot');
+    await header.getByText('demo/model', { exact: true }).waitFor();
+    await shot('messages-' + theme);
+    const palette = () =>
+      main.evaluate((el) => {
+        const style = (selector) => getComputedStyle(el.querySelector(selector));
+        const token = (name) => {
+          const probe = document.createElement('i');
+          probe.style.backgroundColor = 'var(--' + name + ')';
+          el.append(probe);
+          const value = getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          return value;
+        };
+        return {
+          selected: style('[data-conversation][aria-current=true]').backgroundColor === token('work-active'),
+          avatar: style('[data-rail-page-header] svg[viewBox="0 0 32 32"]').color === token('primary'),
+        };
+      });
+    assert.deepEqual(await palette(), { selected: true, avatar: true });
+    await input.fill('切换时保留');
+    const shortcut = await search.getAttribute('aria-keyshortcuts');
+    assert.ok(shortcut);
+    await page.keyboard.press(shortcut.toLowerCase().replace('meta', 'Meta').replace('control', 'Control'));
+    assert.ok(await search.evaluate((el) => el === document.activeElement));
+    await search.fill('查无此消息');
+    await list.getByText('没有匹配的消息').waitFor();
+    await search.press('Escape');
+    await current.waitFor();
+    assert.equal(await search.inputValue(), '');
+    assert.equal(await input.inputValue(), '切换时保留');
+    await button(header, '编辑助手').click();
+    await button(dialog, '取消').click();
+    await page.setViewportSize({ width: 940, height: 720 });
+    await button(main, '收件箱').click();
+    await main.locator('[data-bot-inbox]').waitFor();
+    assert.equal(await input.isVisible(), true);
+    assert.equal(await input.inputValue(), '切换时保留');
+    await button(header, '返回消息列表').click();
+    await current.waitFor();
+    assert.equal(await input.isVisible(), false);
+    await current.click();
+    assert.equal(await input.inputValue(), '切换时保留');
+    await button(main, '切换消息右侧栏').click();
+    await button(header, '关闭消息').click();
+    await page.locator('[data-sidebar-content-shell] .app-sidebar-search').waitFor();
+  });
+
+test('事项引用只读显示取消状态，需明确点击查询钉钉和确认重试', { skip, timeout: 70000 }, async (t) => {
+  const { page, call, scope, shot, width, dir } = await migratedView(t);
+  const title = '汇总与我相关的钉钉待办';
+  const plan = await call('PreviewPlan', scope, 'work', {
+    goal: title,
+    steps: [{ profileId: 'work', permission: 'read', prompt: '需要验收文字' }],
+  });
+  await call('ConfirmPlan', plan.topicId, plan.revision);
+  const topic = () => call('ReadTopic', plan.topicId, 0);
+  const task = (await topic()).tasks[0];
+  await call('ControlTask', { ref: task.ref, action: 'stop' });
+  await page.waitForFunction(
+    async (id) => (await window.invokeBot('ReadTopic', [id, 0])).conversation.status === 'cancelled',
+    plan.topicId,
+  );
+  const label = '事项「' + title + '」';
+  await call('SendMessage', {
+    requestId: crypto.randomUUID(),
+    profileId: 'work',
+    body: '@' + label,
+    mentions: [{ id: plan.topicId, kind: 'item', label, start: 0 }],
+  });
+  const card = page.getByRole('region', { name: '事项状态' });
+  await card
+    .getByText(/已停止/)
+    .first()
+    .waitFor();
+  await button(card, '重新执行').click();
+  await button(card, '取消').click();
+  assert.equal((await topic()).conversation.status, 'cancelled');
+  const log = join(dir, 'dws-calls');
+  await assert.rejects(readFile(log), { code: 'ENOENT' });
+  await button(card, '读取钉钉待办').click();
+  await card.getByText('复核交付', { exact: true }).waitFor();
+  await card.getByText('更新说明', { exact: true }).waitFor();
+  assert.equal((await topic()).conversation.status, 'cancelled');
+  assert.equal(await readFile(log, 'utf8'), 'called\n');
+  await shot('item-retry');
+  await button(card, '刷新钉钉待办').click();
+  await card.getByText('复核交付', { exact: true }).waitFor();
+  assert.equal(await readFile(log, 'utf8'), 'called\ncalled\n');
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.locator('[data-conversation="dm_work"]:visible').click();
+  await width(card);
+  await button(card, '清除结果').click();
+  assert.equal(await card.getByText('复核交付').count(), 0);
+  await button(card, '重新执行').click();
+  await card.getByText(/需要验收文字/).waitFor();
+  await button(card, '确认重新执行').click();
+  await page.waitForFunction(
+    async (id) => (await window.invokeBot('ReadTopic', [id, 0])).tasks[0].status === 'waiting',
+    plan.topicId,
+  );
+  assert.notEqual((await topic()).tasks[0].ref.dispatchId, task.ref.dispatchId);
+  await button(card, '查看原话题').click();
+  const query = page.getByRole('region', { name: '钉钉待办查询' });
+  await query.waitFor();
+  assert.equal(await query.count(), 1);
+  assert.equal(await readFile(log, 'utf8'), 'called\ncalled\n');
+});
+
+test('钉钉待办独立查询保留草稿，直接提问不启动 Pi', { skip, timeout: 60000 }, async (t) => {
+  const { page, input, send, call, shot } = await migratedView(t, 'dark');
+  await input.fill('保留这条草稿');
+  await button(page, '添加内容').click();
+  await page.getByRole('menuitem', { name: '查询钉钉待办' }).click();
+  const panel = page.getByLabel('我的钉钉待办');
+  await button(panel, '读取钉钉待办').click();
+  await panel.getByText('复核交付').waitFor();
+  await button(panel, '关闭查询').click();
+  assert.equal(await input.inputValue(), '保留这条草稿');
+  await send('收集并汇总当前与我相关的钉钉待办事项（未完成、今天到期、已逾期），输出清晰清单。');
+  const card = page.getByRole('region', { name: '钉钉待办查询' });
+  await button(card, '读取钉钉待办').click();
+  await card.getByText('更新说明').waitFor();
+  await shot('todo-dark');
+  const history = await call('ReadTopic', 'dm_work', 0);
+  assert.equal(history.messages.at(-1).context.status, 'dingtalk_todos');
+  assert.ok(!JSON.stringify(history).includes('复核交付'));
+  assert.equal(await page.evaluate(() => window.starts.length), 0);
+});

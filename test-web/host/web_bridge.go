@@ -53,7 +53,7 @@ func webScope(key string, i PluginInstall, project pluginScope) string {
 }
 func (s *PluginService) webOwnerLocked(instance string, f pluginFrame, i PluginInstall) (webOwner, error) {
 	if s.webTests == nil || s.closed || f.react || f.storageField != "" || !isPanelSurface(f.surface) || !i.featureEnabled(f.surface, f.entry) || s.scope(f.scope.window) != f.scope || !i.granted(f.scope, webTestingCapability) {
-		return webOwner{}, errors.New("请在插件详情中授权当前项目的网页自动化测试")
+		return webOwner{}, errors.New("请在插件详情中统一授权网页自动化测试")
 	}
 	return webOwner{f.key, f.hash, f.surface, f.entry, instance, webScope(f.key, i, f.scope), f.scope, s.revisions[f.key]}, nil
 }
@@ -317,14 +317,11 @@ func (s *PluginService) webScheduleTargetsLocked() []webOwner {
 	// a cached iframe can keep or duplicate a timer. No regular plugin is opened.
 	targets := map[string]webOwner{}
 	for key, i := range s.db.Installed {
-		if !i.Enabled || !i.has(webTestingCapability) || i.Current.Manifest.Execution != "sandboxed-ui" {
+		if !i.Enabled || !i.authorized(webTestingCapability) || i.Current.Manifest.Execution != "sandboxed-ui" {
 			continue
 		}
-		for _, g := range i.Grants {
-			if g.Capability != webTestingCapability || g.Project == "" || g.Identity == "" {
-				continue
-			}
-			project := pluginScope{path: g.Project, identity: g.Identity}
+		for _, root := range s.linkedProjectsLocked(i, false) {
+			project := pluginScope{path: root.Path, identity: root.ID}
 			scope := webScope(key, i, project)
 			for _, item := range i.Current.Manifest.Items {
 				if item.Kind != "panels" || item.LeftSidebarTitle == "" {

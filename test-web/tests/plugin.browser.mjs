@@ -355,7 +355,7 @@ test('工作区选择交由 Work，授权后加载旧用例，未保存时保护
   const picker = button('切换工作区项目');
   const lastBlocked = () => calls.findLast((c) => c.method === 'work.setProjectSwitchBlocked')?.payload.blocked;
   const name = textBox(f, '用例名称');
-  await f.getByText('选择并授权工作区项目', { exact: true }).waitFor();
+  await f.getByText('选择工作区并统一授权', { exact: true }).waitFor();
   assert.equal(await name.count(), 0);
   assert.ok(!calls.some(({ method }) => method.startsWith('storage.')));
   const anchor = () => picker.evaluate((el) => {
@@ -391,7 +391,7 @@ test('工作区选择交由 Work，授权后加载旧用例，未保存时保护
   await click('用例');
   granted = false;
   await emit('host.methodsChanged');
-  await f.getByText('选择并授权工作区项目', { exact: true }).waitFor();
+  await f.getByText('选择工作区并统一授权', { exact: true }).waitFor();
   assert.equal(await name.count(), 0);
   granted = true;
   await emit('host.methodsChanged');

@@ -145,7 +145,7 @@ export function message(error: unknown) {
   if (/timed out|timeout/i.test(text)) return 'Work 回复超时，请刷新状态核对';
   if (/过期|失效/.test(text)) return '本次授权或预览已失效，请重新选择窗口并核对';
   if (/辅助功能/.test(text)) return '请核对 Work 的本机测试项目权限和 macOS 辅助功能授权，再刷新状态';
-  if (/权限|授权|未允许/.test(text)) return '请在 Work 的插件权限中允许当前项目访问，再刷新状态';
+  if (/权限|授权|未允许/.test(text)) return '请在 Work 的插件权限中统一授权全部 Work 项目，再刷新状态';
   if (/cancel|取消/i.test(text)) return '已取消操作';
   if (text && text.length <= 180 && !/[\r\n]/.test(text)) return text;
   return '暂时无法完成，请刷新后重试';

@@ -305,16 +305,11 @@ for (const engine of [webkit, chromium]) {
     await field.fill('修改后的模拟标题');
     await editor.getByLabel('处理人', { exact: true }).fill('陈');
     await editor.getByRole('option', { name: '陈晓' }).click();
-    const preview = editor.getByRole('region', { name: '需求描述预览' });
-    await preview.getByText('只读预览').waitFor();
-    await preview.getByRole('heading', { name: '场景与目标' }).waitFor();
-    await preview.getByRole('cell', { name: '实时更新' }).waitFor();
+    await editor.getByRole('heading', { name: '编辑需求', exact: true }).click();
+    await editor.getByRole('option', { name: '陈晓' }).waitFor({ state: 'hidden' });
+    assert.equal(await editor.getByRole('region', { name: '需求描述预览' }).count(), 0);
+    assert.equal(await editor.getByText('需求描述', { exact: true }).count(), 0);
     assert.equal(await editor.locator('textarea,[contenteditable=true]').count(), 0);
-    await preview.getByRole('button', { name: '放大查看 示意图' }).click();
-    await page.getByRole('dialog', { name: '图片预览' }).waitFor();
-    await page.keyboard.press('Escape');
-    await page.getByRole('dialog', { name: '图片预览' }).waitFor({ state: 'detached' });
-    await editor.waitFor();
     assert.equal(await field.inputValue(), '修改后的模拟标题');
     assert.equal(await button('放弃草稿').count(), 0);
     await shot(page, name + '-edit');
@@ -333,7 +328,7 @@ for (const engine of [webkit, chromium]) {
     await button('确认保存').click();
     await editor.getByText('TAPD 拒绝访问').waitFor();
     assert.equal(await field.inputValue(), '修改后的模拟标题');
-    await preview.getByText('只读预览').waitFor();
+    assert.equal(await editor.getByText('需求描述', { exact: true }).count(), 0);
     switches.deny = false;
     switches.conflict = true;
     await button('预览修改').click();
@@ -524,7 +519,7 @@ for (const engine of [webkit, chromium]) {
     assert.ok(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 339 && box.y + box.height <= 641);
     await search.press('Escape');
     await search.waitFor({ state: 'hidden' });
-    await dialog.getByRole('region', { name: '需求描述预览' }).waitFor();
+    assert.equal(await dialog.getByText('需求描述', { exact: true }).count(), 0);
     await button('预览修改').click();
     const changes = calls.find((c) => c.name === 'tapd.review')?.input.changes as { fields: Record<string, string> };
     assert.deepEqual(changes.fields, {

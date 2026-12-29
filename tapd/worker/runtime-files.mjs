@@ -2,7 +2,7 @@
 export function runtimeFiles(work, version) {
   if (
     work?.manifestVersion !== 2 ||
-    work.engines?.work !== '>=1.4.0' ||
+    work.engines?.work !== '>=1.11.0' ||
     Object.keys(work.engines).length !== 1 ||
     Object.hasOwn(work, 'icon')
   )

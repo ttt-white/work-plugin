@@ -6,7 +6,7 @@ export function buildWebVariant() {
   const from = join(dist, 'test-web');
   const manifest = JSON.parse(readFileSync(join(from, 'work-plugin.json'), 'utf8'));
   if (manifest.id !== 'test-web' || manifest.execution !== 'sandboxed-ui') throw Error('请先构建网页测试插件');
-  manifest.engines.work = '>=1.7.0';
+  manifest.engines.work = '>=1.12.0';
   manifest.description =
     '编写或录制网页用例，使用 Playwright 或 ego lite 回归。按数据、视口和明暗组合查看失败证据，单独复测。需要 Work 网页测试服务。';
   manifest.capabilities = ['testing:web', 'chat:read', 'agent:launch'];

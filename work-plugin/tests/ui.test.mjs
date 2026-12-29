@@ -3,7 +3,39 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { whilePanelVisible } from '../src/sdk.ts';
 import { checkSource, checkUI, fingerprint, hasDeclarativeView, reactEntries, uiEntries } from '../check-ui.mjs';
+
+test('只在菜单可见时启动工作，重复通知和清理不会重复注册', () => {
+  const calls = [];
+  const listeners = new Set();
+  const panel = {
+    visible: false,
+    on(name, listener) {
+      assert.equal(name, 'visibility.changed');
+      listeners.add(listener);
+      return { dispose: () => listeners.delete(listener) };
+    },
+  };
+  const show = (visible) => {
+    for (const listener of listeners) listener({ visible });
+  };
+  const task = whilePanelVisible(panel, () => {
+    calls.push('start');
+    return () => calls.push('stop');
+  });
+  assert.deepEqual(calls, []);
+  show(true);
+  show(true);
+  show(false);
+  show(false);
+  show(true);
+  task.dispose();
+  task.dispose();
+  show(true);
+  assert.deepEqual(calls, ['start', 'stop', 'start', 'stop']);
+  assert.equal(listeners.size, 0);
+});
 
 test('业务控件必须使用 shadcn，定位到具体文件和行号', async () => {
   for (const [source, suggestion] of [
@@ -308,26 +340,169 @@ test('React 入口复用注入的 hooks 与 JSX，支持双入口和独立菜单
   assert.match(invalid.stderr, /createRoot/);
 });
 
-test('声明式入口支持独立 JSON、共享面板和纯数据项目，错误配置保留上一版', t=>{
-  const {dir,build}=sandbox(t);
-  const path=join(dir,'src/work-plugin.json');
-  const manifest=JSON.parse(readFileSync(path,'utf8'));
-  const entry='views/note.json';
-  const file=join(dir,'src',entry);
-  const write=(m,view)=>{writeFileSync(path,JSON.stringify(m));writeFileSync(file,JSON.stringify(view));};
-  const note={view:'note',title:'我的笔记',field:'note'};
-  const mixed={...manifest,engines:{work:'>=1.7.0'},capabilities:['storage:own'],leftSidebar:[{panel:'mini',title:'菜单',entry,frame:'declarative'}]};
-  for(const view of [note,{...note,view:'list'},{...note,view:'form',fields:[{id:'name',type:'text',label:'名字'}]},{...note,view:'dashboard',fields:[{id:'count',label:'总数'}]}]){
-    write(mixed,view);
-    const result=build();assert.equal(result.status,0,result.stderr);
-    assert.deepEqual(JSON.parse(readFileSync(join(dir,'dist/test-plugin',entry),'utf8')),view);
+test('声明式入口支持独立 JSON、共享面板和纯数据项目，错误配置保留上一版', (t) => {
+  const { dir, build } = sandbox(t);
+  const path = join(dir, 'src/work-plugin.json');
+  const manifest = JSON.parse(readFileSync(path, 'utf8'));
+  const entry = 'views/note.json';
+  const file = join(dir, 'src', entry);
+  const write = (m, view) => {
+    writeFileSync(path, JSON.stringify(m));
+    writeFileSync(file, JSON.stringify(view));
+  };
+  const note = { view: 'note', title: '我的笔记', field: 'note' };
+  const mixed = {
+    ...manifest,
+    engines: { work: '>=1.7.0' },
+    capabilities: ['storage:own'],
+    leftSidebar: [{ panel: 'mini', title: '菜单', entry, frame: 'declarative' }],
+  };
+  for (const view of [
+    note,
+    { ...note, view: 'list' },
+    { ...note, view: 'form', fields: [{ id: 'name', type: 'text', label: '名字' }] },
+    { ...note, view: 'dashboard', fields: [{ id: 'count', label: '总数' }] },
+  ]) {
+    write(mixed, view);
+    const result = build();
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, 'dist/test-plugin', entry), 'utf8')), view);
   }
-  const pure={...mixed,execution:'declarative',contributes:{panels:[{id:'mini',title:'模板',frame:'declarative',entry}]},leftSidebar:[{panel:'mini',title:'菜单'}]};
+  const pure = {
+    ...mixed,
+    execution: 'declarative',
+    contributes: { panels: [{ id: 'mini', title: '模板', frame: 'declarative', entry }] },
+    leftSidebar: [{ panel: 'mini', title: '菜单' }],
+  };
   for (const path of ['ui/mini.tsx', 'src/mini.html', 'src/mini.css', 'src/mini.js']) rmSync(join(dir, path));
-  write(pure,note);
-  const result=build();assert.equal(result.status,0,result.stderr);
-  for(const [m,v] of [[pure,{...note,script:'unexpected'}],[pure,{...note,view:'form',fields:[]}],[pure,{...note,field:'constructor'}],[pure,{...note,view:'dashboard',fields:[{id:'a',label:'A'},{id:'a',label:'B'}]}],[{...pure,capabilities:[]},note],[{...pure,engines:{work:'>=1.6.0'}},note]]){
-    write(m,v);const result=build();assert.equal(result.status,1,JSON.stringify(v));
-    assert.deepEqual(JSON.parse(readFileSync(join(dir,'dist/test-plugin',entry),'utf8')),note);
+  write(pure, note);
+  const result = build();
+  assert.equal(result.status, 0, result.stderr);
+  for (const [m, v] of [
+    [pure, { ...note, script: 'unexpected' }],
+    [pure, { ...note, view: 'form', fields: [] }],
+    [pure, { ...note, field: 'constructor' }],
+    [
+      pure,
+      {
+        ...note,
+        view: 'dashboard',
+        fields: [
+          { id: 'a', label: 'A' },
+          { id: 'a', label: 'B' },
+        ],
+      },
+    ],
+    [{ ...pure, main: 'mini.js' }, note],
+    [{ ...pure, capabilities: [] }, note],
+    [{ ...pure, engines: { work: '>=1.6.0' } }, note],
+  ]) {
+    write(m, v);
+    const result = build();
+    assert.equal(result.status, 1, JSON.stringify(v));
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, 'dist/test-plugin', entry), 'utf8')), note);
   }
+});
+
+test('聊天模板离线构建验证接口、Worker、固定 provider 和管理面板', (t) => {
+  const { dir, build } = sandbox(t);
+  const file = join(dir, 'src/work-plugin.json');
+  const previous = JSON.parse(readFileSync(file, 'utf8'));
+  const entry = 'chat.json';
+  writeFileSync(
+    join(dir, 'src/worker.mjs'),
+    "export function activate(work){work.panels.handle('work.chat.business',()=>({state:{revision:'one'}}));}",
+  );
+  const view = { view: 'chat', extends: 'work.workspace.chat@1', title: '业务问答', provider: 'business', tools: 'mini' };
+  const manifest = {
+    ...previous,
+    execution: 'trusted-worker',
+    main: 'worker.mjs',
+    capabilities: ['storage:own', 'agent:launch'],
+    engines: { work: '>=1.10.0' },
+    leftSidebar: [{ panel: 'mini', title: '业务问答', entry, frame: 'declarative' }],
+  };
+  const write = (m, v) => {
+    writeFileSync(file, JSON.stringify(m));
+    writeFileSync(join(dir, 'src', entry), JSON.stringify(v));
+  };
+  write(manifest, view);
+  let result = build();
+  assert.equal(result.status, 0, result.stderr);
+  const artifact = join(dir, 'dist/test-plugin', entry);
+  for (const [m, v] of [
+    [{ ...manifest, engines: { work: '>=1.9.0' } }, view],
+    [{ ...manifest, execution: 'sandboxed-ui' }, view],
+    [{ ...manifest, capabilities: ['storage:own'] }, view],
+    [manifest, { ...view, extends: 'work.workspace.chat@2' }],
+    [manifest, { ...view, field: 'private' }],
+    [manifest, { ...view, provider: 'arbitrary.method' }],
+    [manifest, { ...view, tools: 'missing' }],
+  ]) {
+    write(m, v);
+    result = build();
+    assert.equal(result.status, 1, JSON.stringify(v));
+    assert.deepEqual(JSON.parse(readFileSync(artifact, 'utf8')), view);
+  }
+});
+
+test('1.11 React 入口与宿主共用焦点和 Esc 栈', async (t) => {
+  const { dir, build } = sandbox(t);
+  const file = join(dir, 'src/work-plugin.json');
+  const m = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(
+    file,
+    JSON.stringify({
+      ...m,
+      engines: { work: '>=1.11.0' },
+      execution: 'trusted-ui',
+      contributes: { panels: [{ id: 'mini', title: '层', entry: 'layer.react.js', frame: 'react' }] },
+    }),
+  );
+  mkdirSync(join(dir,'ui/components/ui'),{recursive:true});
+  writeFileSync(join(dir,'ui/components/ui/layer.tsx'),"import {FocusScope} from '@radix-ui/react-focus-scope';import {DismissableLayer} from '@radix-ui/react-dismissable-layer';export function Layer(){return <FocusScope><DismissableLayer>共享弹层</DismissableLayer></FocusScope>}");
+  writeFileSync(join(dir,'ui/layer.react.tsx'),"export {Layer as default} from '@/components/ui/layer';import './theme.css';");
+  const result = build();
+  assert.equal(result.status, 0, result.stderr);
+  const { default: create } = await import(join(dir, 'dist/test-plugin/layer.react.js'));
+  const jsx = (tag, props) => ({ tag, props });
+  const { Component } = create({
+    React: {},
+    ReactDOM: { WorkFocusScope: { FocusScope: 'host-scope' }, WorkDismissableLayer: { DismissableLayer: 'host-layer' } },
+    jsxRuntime: { jsx, jsxs: jsx },
+  });
+  const view = Component();
+  assert.equal(view.tag, 'host-scope');
+  assert.equal(view.props.children.tag, 'host-layer');
+});
+
+test('应用服务校验版本、执行模式、握手协议和迁移声明', (t) => {
+  const { dir, build } = sandbox(t);
+  const file = join(dir, 'src/work-plugin.json');
+  const m = JSON.parse(readFileSync(file, 'utf8'));
+  const base = {
+    ...m,
+    engines: { work: '>=1.11.0' },
+    execution: 'trusted-worker',
+    main: 'worker.mjs',
+    service: { scope: 'application', protocol: 1, migrations: ['work.messages.v1'] },
+  };
+  writeFileSync(join(dir, 'src/worker.mjs'), 'export function activate(){}');
+  for (const bad of [
+    { ...base, engines: { work: '>=1.10.0' } },
+    { ...base, execution: 'trusted-ui' },
+    { ...base, main: undefined },
+    { ...base, service: { scope: 'window', protocol: 1 } },
+    { ...base, service: { scope: 'application', protocol: 2 } },
+    { ...base, service: { ...base.service, migrations: ['../data'] } },
+    { ...base, service: { ...base.service, unknown: true } },
+  ]) {
+    writeFileSync(file, JSON.stringify(bad));
+    const r = build();
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /应用级服务/);
+  }
+  writeFileSync(file, JSON.stringify(base));
+  const r = build();
+  assert.equal(r.status, 0, r.stderr);
 });

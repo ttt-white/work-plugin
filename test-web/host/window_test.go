@@ -42,7 +42,7 @@ func webWindow(t *testing.T, engine string) {
 	const window = 3
 	ref := pluginTestRef(s, window, r.Manifest.Key)
 	scope := s.scope(window)
-	if e := s.grantLocked(window, ref, webTestingCapability, ref.Project, true); e != nil {
+	if e := s.grantLocked(window, ref, webTestingCapability, "", true); e != nil {
 		t.Fatal(e)
 	}
 	_, tr, e := r.Verify(s.versions)

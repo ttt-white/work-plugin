@@ -484,7 +484,7 @@ for (const engine of [chromium, webkit]) {
       assert.equal(f.starts, 1);
       f.denied = true;
       await click(frame, '复跑脚本');
-      await visible(frame, '当前项目未授权测试');
+      await visible(frame, '尚未统一授权网页试跑');
       assert.equal(f.starts, 1);
       assert.match(await frame.locator('#scriptBody').inputValue(), /准备周报/);
       f.denied = false;

@@ -359,7 +359,7 @@ export class TrialSession {
       if (message(error).includes('workspace:read') && this.api.has('testing.trial.status')) {
         this.patch({
           loading: false,
-          accessIssue: '请在页面顶部允许当前项目访问。也可以先仅读取项目，稍后开启网页试跑。',
+          accessIssue: '请在页面顶部统一授权全部 Work 项目。也可以先统一允许读取项目，稍后开启网页试跑。',
           draftError: '',
           conflict: false,
         });

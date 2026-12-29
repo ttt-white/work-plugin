@@ -3,6 +3,11 @@ export type FeatureOptions = { defaultEnabled?: boolean };
 export type PanelSurface = 'panel' | 'page' | 'editor';
 export type PanelFrame = 'iframe' | 'react';
 /** React 模式的默认导出组件接收实例专属的接口和当前可见性。 */
+export type DeclarativeDataView = { title: string; field: string } & (
+ | { view: 'note' | 'list'; placeholder?: string }
+ | { view: 'form'; fields: { id:string;label:string;type:'text'|'textarea'|'switch' }[] }
+ | { view: 'dashboard'; fields: {id:string;label:string}[] }
+);
 export type ReactPanelProps = { readonly work: PanelAPI; readonly visible: boolean };
 /** contributes.panels 注册右侧的侧栏面板。 */
 export type PanelContribution = FeatureOptions & { id: string; title: string; entry: string; frame?: PanelFrame; icon?: string };
@@ -76,10 +81,16 @@ export function getWorklogAPI(panel = getPanelAPI()) {
 }
 
 type DataChanges = { onDidChange(listener: Listener<{ key: string }>): Disposable };
+/** 1.12 · 仅可信 Worker 可调用 project.roots / project.linked。
+ * workspace:read 统一授权覆盖 Work 当前已加入及以后加入的项目。
+ * roots 是实时范围，linked 仅为业务子集；不得把路径缓存当作持续授权。
+ */
+export type WorkProjectRoot = { id: string; name: string; path: string };
 export interface PluginAPI {
   readonly api: { readonly major: 1; readonly minor: number };
   readonly host: {
     has(method: string): boolean;
+    call(method: 'project.roots' | 'project.linked', params?: Record<string, never>): Promise<WorkProjectRoot[]>;
     call(method: 'workspace.readContext'): Promise<{ workspaceId: string; branch: string; displayName: string } | null>;
     call(method: 'notifications.show', params: { title: string; body?: string }): Promise<{ delivered: boolean }>;
     call(method: string, params?: JSONValue, options?: RequestOptions): Promise<unknown>;
@@ -151,7 +162,7 @@ export interface WorkerAPI extends PluginAPI {
       name: string,
       handler: (
         input: unknown,
-        context: { panel: { id: string; surface: string; view?: PanelSurface }; signal: AbortSignal },
+        context: { panel: { id: string; surface: string; view?: PanelSurface; /** Work 1.10 chat frames only. */ instance?: string }; signal: AbortSignal },
       ) => unknown,
     ): Disposable;
     post(event: string, payload: JSONValue, options?: { panel?: string }): void;
@@ -163,3 +174,36 @@ export function getPanelAPI(): PanelAPI {
   if (api?.api.major !== 1) throw new Error('请在 Work 桌面端的插件面板中打开此页面');
   return api;
 }
+
+/** Work 1.10: host-owned complete conversation. Provider is a fixed Worker handler. */
+export type DeclarativeChatView = {
+  view: 'chat'; extends: 'work.workspace.chat@1'; title: string; provider: string;
+  /** Optional registered iframe panel for document management. */
+  tools?: string;
+};
+export type DeclarativeView = DeclarativeDataView | DeclarativeChatView;
+/** Only verified text and bounded, structured business data reach the shared transcript. */
+export type ChatProviderResult = {
+  markdown: string;
+  citations?: { id: string; title: string; detail?: string; input: JSONValue; evidence?: JSONValue }[];
+  procedure?: { title: string; items: { kind: string; text: string; title?: string; ref?: number; variant?: string; requires?: string }[] };
+  warnings?: string[];
+  evidence?: JSONValue;
+};
+export type ChatProviderState = {
+  revision: string;
+  controls?: { id: string; label: string; value: string; options: { value: string; label: string }[] }[];
+  model?: { key: string; agent: string; model: string; effort?: string };
+  modelLabel?: string;
+};
+export type ChatProviderReply = { result?: ChatProviderResult; state?: ChatProviderState;
+  generation?: { prompt: string }; preview?: { title: string; content: string };
+  draft?: { taskId: string; input: string };
+};
+export type ChatProviderInput = {
+  op: 'state' | 'configure' | 'submit' | 'update' | 'complete' | 'release' | 'document' | 'evidence';
+  requestId?: string; query?: string; history?: string[]; controls?: Record<string, string>;
+  text?: string; model?: { agent: string; model: string; effort?: string }; input?: JSONValue;
+};
+
+export type ChatProviderEvent = { instance: string; requestId: string; sequence: number; reply: ChatProviderReply };

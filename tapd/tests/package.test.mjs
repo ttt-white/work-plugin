@@ -31,7 +31,7 @@ test('TAPD 的两个 SDK 入口沿用同一标识、权限与任务，清单中�
   assert.equal(work.publisher + '.' + work.id, 'local.tapd');
   assert.equal(work.manifestVersion, 2);
   assert.equal(work.version, version);
-  assert.deepEqual(work.engines, { work: '>=1.4.0' });
+  assert.deepEqual(work.engines, { work: '>=1.11.0' });
   assert.deepEqual(work.capabilities, ['storage:own', 'agent:launch', 'automation:write']);
   assert.deepEqual(work.contributes.panels, [
     { id: 'tapd', title: 'TAPD', icon: 'tapd', entry: 'panel.html', frame: 'iframe' },

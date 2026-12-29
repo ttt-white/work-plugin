@@ -184,7 +184,7 @@ async function build() {
     // Older Work builds reject unknown capabilities at install time. Never
     // offer desktop calls or downgrade a native authorization on those builds.
     const legacy = manifest(files);
-    legacy.engines.work = '>=1.6.0';
+    legacy.engines.work = '>=1.12.0';
     legacy.name = '本机应用测试 · 编排版';
     // Full-edition screenshots show controls unavailable in the older editor.
     for (const image of [legacy.cover, ...(legacy.screenshots ?? [])]) {

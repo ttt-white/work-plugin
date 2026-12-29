@@ -90,6 +90,54 @@ function manifest(files) {
   return value;
 }
 
+function validateDeclarative(bytes, entry) {
+  const invalid = () => {
+    throw new Error('声明式界面配置无效 ' + entry);
+  };
+  if (!bytes || bytes.length > 32 * 1024 || !entry.endsWith('.json')) invalid();
+  const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  const validID = (s) =>
+    typeof s === 'string' && s.length <= 64 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(s) && !['prototype', 'constructor'].includes(s);
+  const title = (s) => typeof s === 'string' && !!s.trim() && Buffer.byteLength(s) <= 1024 && !/[\p{Cc}\p{Cf}]/u.test(s);
+  const keys = (item, names) =>
+    item && typeof item === 'object' && !Array.isArray(item) && Object.keys(item).every((k) => names.includes(k));
+  if (!title(data?.title)) invalid();
+  if (data.view === 'chat') {
+    if (!keys(data,['view','extends','title','provider','tools']) || data.extends !== 'work.workspace.chat@1' || !validID(data.provider) || data.tools !== undefined && !validID(data.tools)) invalid();
+    return data;
+  }
+  if (!validID(data.field)) invalid();
+  if (['note', 'list'].includes(data.view)) {
+    if (
+      !keys(data, ['view', 'title', 'field', 'placeholder']) ||
+      (data.placeholder !== undefined && data.placeholder !== '' && !title(data.placeholder))
+    )
+      invalid();
+    return;
+  }
+  const form = data.view === 'form';
+  if (
+    (!form && data.view !== 'dashboard') ||
+    !keys(data, ['view', 'title', 'field', 'fields']) ||
+    !Array.isArray(data.fields) ||
+    !data.fields.length ||
+    data.fields.length > 32
+  )
+    invalid();
+  const seen = new Set();
+  for (const field of data.fields) {
+    if (
+      !keys(field, form ? ['label', 'id', 'type'] : ['label', 'id']) ||
+      !validID(field.id) ||
+      !title(field.label) ||
+      seen.has(field.id)
+    )
+      invalid();
+    if (form && !['text', 'textarea', 'switch'].includes(field.type)) invalid();
+    seen.add(field.id);
+  }
+}
+
 function developmentFiles(runtime) {
   const files = new Map();
   for (const [name, data] of runtime) files.set('src/' + name, data);
@@ -133,7 +181,7 @@ async function build() {
     }
   }
   let files = readSource(join(root, 'src'));
-  const { id, name, contributes, main, leftSidebar = [], execution, capabilities = [] } = manifest(files);
+  const { id, name, contributes, main, leftSidebar = [], execution, capabilities = [], engines } = manifest(files);
   if (
     typeof id !== 'string' ||
     id.length > 64 ||
@@ -147,7 +195,22 @@ async function build() {
     throw new Error('请输入有效的插件名称');
   }
   function validateView(label, entry, frame = 'iframe') {
-    if (frame === 'react') {
+    if (execution === 'declarative' && frame !== 'declarative') throw new Error('声明式插件只能使用声明式界面');
+    if (frame === 'declarative') {
+      const [major, minor] = engines.work.slice(2).split('.').map(Number);
+      if (major < 1 || (major === 1 && minor < 7)) throw new Error('声明式界面需要 Work 插件接口 >=1.7.0');
+      if (
+        !['declarative', 'sandboxed-ui', 'trusted-ui', 'trusted-worker'].includes(execution) ||
+        !capabilities.includes('storage:own') ||
+        capabilities.includes('worklog:manage')
+      )
+        throw new Error('声明式界面需声明 storage:own，且不能用于工作日志');
+      const view = validateDeclarative(files.get(entry), entry);
+      if (view?.view === 'chat') {
+        if (major < 1 || major === 1 && minor < 10 || execution !== 'trusted-worker' || !main || !capabilities.includes('agent:launch')) throw new Error('声明式聊天需要接口 >=1.10.0、trusted-worker、main 和 agent:launch');
+        if (view.tools && !contributes?.panels?.some(panel => panel.id === view.tools && (panel.frame ?? 'iframe') === 'iframe')) throw new Error('聊天 tools 必须引用当前插件注册的 iframe 面板');
+      }
+    } else if (frame === 'react') {
       if (!['trusted-ui', 'trusted-worker'].includes(execution)) throw new Error(label + '使用 React 需声明 trusted-ui 或 trusted-worker');
       if (capabilities.includes('worklog:manage')) throw new Error('工作日志仅可由沙箱面板使用');
       if (typeof entry !== 'string' || !/\.m?js$/.test(entry) || !files.has(entry)) throw new Error(label + '入口必须是包内已有的 JS 模块 ' + entry);

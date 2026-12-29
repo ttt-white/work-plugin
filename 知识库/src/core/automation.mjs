@@ -1,17 +1,19 @@
 import { settings, systems, hash } from './paths.mjs';
 import { sources } from './corpus.mjs';
 import { isDeepStrictEqual } from 'node:util';
+import { assertWorkPath } from './work-scope.mjs';
 
-export function inventory(input, { signal }) {
+export function inventory(input, { signal, projects = [] }) {
   try {
     signal.throwIfAborted();
     const { root } = settings();
+    assertWorkPath(root, projects);
     const params = input.kind === 'preview' ? input.input : input.plan.params;
     const system = params.系统 ?? '全部';
     if (system !== '全部' && !systems.includes(system)) return { error: '系统请填写全部、CPS、DMP 或 FMS。' };
     const plan = {
       title: '巡检知识库文档',
-      impact: '按知识库收录规则统计本机文档数量，不修改索引或调用模型。目录标识 ' + hash(root).slice(0, 16),
+      impact: '按知识库收录规则统计 Work 已加入项目中的文档数量，不修改索引或调用模型。目录标识 ' + hash(root).slice(0, 16),
       write: false,
       params: { 系统: system, 包含全量扫描: params.包含全量扫描 === true },
     };

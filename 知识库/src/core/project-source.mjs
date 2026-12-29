@@ -16,6 +16,7 @@ import { promisify } from 'node:util';
 import { hash } from './paths.mjs';
 import { canon } from './markdown.mjs';
 import { analyze } from './search.mjs';
+import { assertWorkPath } from './work-scope.mjs';
 
 const git = promisify(execFile);
 const maxBytes = 1024 * 1024;
@@ -43,6 +44,7 @@ function eligible(relative) {
 // Git supplies its own ignore rules, including for untracked source files. A
 // failed enumeration must not turn into a less restrictive walk of a checkout.
 async function* files(root, signal) {
+  assertWorkPath(root);
   if (existsSync(join(root, '.git'))) {
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k)));
     const { stdout } = await git(
@@ -87,6 +89,7 @@ async function* files(root, signal) {
 }
 
 function readSource(root, relative) {
+  assertWorkPath(root);
   if (!eligible(relative)) return;
   const file = join(root, relative);
   if (!file.startsWith(root + sep) || realpathSync.native(file) !== file) return;

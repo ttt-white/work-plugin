@@ -6,16 +6,18 @@
 
 | 文件或目录 | 用途 |
 | --- | --- |
-| `dist/test-web` | 兼容版，接口 1.6 起。`workspace:read` 确认本机项目，`storage:own` 保存当前项目的用例库 |
-| `dist/integration/test-web` | 运行版，接口 1.7 起。`testing:web` 由 Work 按项目授权，读写资产、预览和执行、录制、回放及定时回归 |
+| `dist/test-web` | 当前 0.1.2 编辑版，接口 1.12 起。`workspace:read` 统一授权后确认当前本机项目，`storage:own` 分项目保存用例库 |
+| `dist/integration/test-web` | 当前 0.1.2 运行插件目录，接口 1.12 起；另需接入 `testing:web` 服务。按插件统一授权，读写资产、预览和执行、录制、回放及定时回归 |
 | `dist/lab/Work Web Lab.app` | 仅供本地验收的 macOS 应用。标识 `local.work.web-lab`，使用单独配置目录，关闭正式更新配置 |
-| `dist/release/work-web.patch` | Work 清单、项目授权、宿主审阅、通信、运行包安装及定时调度接入，固定所配运行包的文件名与摘要 |
+| `dist/release/work-web.patch` | Work 清单、能力授权、宿主审阅、通信、运行包安装及定时调度接入，固定所配运行包的文件名与摘要 |
 | `host/work-web-icon.patch` | 面向未收录此图标的 Work 源码。已有 `test-web` 注册的项目跳过 |
 | `dist/integration/work-desktop-slot.patch` | 可选，多个本机测试插件共享并发名额。先生成网页测试补丁，再生成并应用此补丁 |
 | `dist/release/runtime.json` | 运行包的名称、平台、组件版本、清单摘要、压缩包 SHA-256 及字节数 |
 | `dist/base` | 无 Node 的基础运行程序供纯 HTTP 联调，无法执行网页脚本 |
 
 两个插件均为 v2 `sandboxed-ui`，使用独立 iframe。可选权限 `chat:read` 用于选中内容，`agent:launch` 用于打开聊天任务。右侧栏的测试权限仅包含 `reports.list`、`runs.get` 和 `runs.stop`。整页可执行的操作仍由 Work 核对项目、安装来源、版本、窗口、权限与可见性。
+
+当前源码的统一授权适配与插件目录已更新；`dist/lab/` 应用和 `dist/release/` 完整套件仍是历史产物，未重新构建验收，不能与新插件目录混用。历史文档中的接口 1.7 表示旧集成基线，新版还需接口 1.12 及当前宿主的源码适配。
 
 ## 图标
 
@@ -63,7 +65,7 @@ pnpm test:kit
 1. 使用准备好的 Work 开发分支，分别审阅图标文件和 `work-web.patch`。先执行 `git apply --check /absolute/path/to/work-web.patch`，确认后在相同目录用 `git apply /absolute/path/to/work-web.patch` 应用。需要时按相同方法追加共享名额补丁。已接入的工作树不要二次应用。
 2. 将 `runtime.json` 中标明的网页运行包原样放在平台资源 `work-testing/` 中，或放入 Work 配置目录下的 `plugins/testing-web/incoming/`。macOS 的配置目录通常为 `~/Library/Application Support/com.ttjl.work/`。没有新目录且已有旧配置时沿用 `com.ttjl.chat/`。独立版使用 `~/Library/Application Support/local.work.web-lab/`，已内置该 ZIP。
 3. 如需在线提供**运行包**，在生成宿主补丁前设置 `WORK_WEB_RELEASE_URL` 为以准确 ZIP 文件名结尾的固定 HTTPS 地址。不能包含用户名、密码、查询参数和片段，不跟随重定向。本次未配置外部发行地址。浏览器由单独的 Playwright 组件安装流程准备。
-4. 在 Work 项目中运行 `pnpm generate`、`pnpm typecheck` 和应用构建。安装运行版插件并按本项目授权。不要把网页运行程序、浏览器或 Work 应用塞进 50 MiB 的插件安装目录。
+4. 在 Work 项目中运行 `pnpm generate`、`pnpm typecheck` 和应用构建。核对接口至少 1.12，安装运行版插件并统一授予全部 Work 项目对应能力。不要把网页运行程序、浏览器或 Work 应用塞进 50 MiB 的插件安装目录。
 
 ## 通信、存储和恢复
 

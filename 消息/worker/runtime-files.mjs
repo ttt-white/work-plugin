@@ -1,0 +1,29 @@
+export const targets = [
+  "darwin-amd64",
+  "darwin-arm64",
+  "linux-amd64",
+  "linux-arm64",
+  "windows-amd64",
+  "windows-arm64",
+];
+export function runtimeFiles(work, version) {
+  if (
+    work.id !== "work-messages" ||
+    work.version !== version ||
+    work.engines?.work !== ">=1.13.0" ||
+    work.service?.protocol !== 1 ||
+    work.service?.scope !== "application" ||
+    work.execution !== "trusted-worker" ||
+    work.main !== "worker.mjs"
+  )
+    throw Error("消息服务清单无效");
+  return new Set([
+    "work-plugin.json",
+    "sdk.ts",
+    work.main,
+    "messages.react.js",
+    "messages.react.css",
+    "bin/checksums.json",
+    ...targets.map((t) => "bin/" + t + ".gz"),
+  ]);
+}

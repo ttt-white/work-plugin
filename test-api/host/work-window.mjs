@@ -42,7 +42,7 @@ await page.exposeBinding('orderFixture', ({ frame }, request) => {
 })
 function init({ release, html }) {
   const other = window.mygo.callWith
-  const grants = ['testing:api', 'chat:read'].map((capability) => ({ capability, project: '/alpha', identity: 'alpha' }))
+  const grants = ['testing:api', 'chat:read'].map((capability) => ({ capability, project: '', identity: '' }))
   const state = {
     project: '/alpha',
     identity: 'alpha',

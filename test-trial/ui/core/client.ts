@@ -65,7 +65,7 @@ export const id = () =>
 export const bytes = (text: string) => new TextEncoder().encode(text).byteLength;
 export const upgrade = '当前 Work 没有提供网页试跑接口，只能本地预览。请使用支持网页试跑的 Work 版本。';
 export const grantTrial =
-  '请点击页面顶部的「允许网页试跑」。也可以在「插件 → 已安装 → AI 测试助手 → 权限」中允许当前项目使用网页试跑。';
+  '请点击页面顶部的「允许网页试跑」。也可以在「插件 → 已安装 → AI 测试助手 → 权限」中统一允许全部 Work 项目使用网页试跑。';
 export const message = (err: unknown) =>
   err instanceof Error ? err.message : typeof err === 'string' ? err : '未能完成操作，请重试。';
 export const cancelled = (err: unknown) => /取消|cancell?ed|拒绝|denied|已撤销|预览已失效/i.test(message(err));

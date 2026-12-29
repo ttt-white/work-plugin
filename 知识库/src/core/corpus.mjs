@@ -3,6 +3,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from '
 import { join, posix } from 'node:path';
 import { systems, makeDir, hash, safeFile, isGuide } from './paths.mjs';
 import { parseDocument, profilesFor, tokens, canon, plain } from './markdown.mjs';
+import { assertWorkPath } from './work-scope.mjs';
 
 export const FORMAT = 'kb5';
 export const dbFile = (dir) => join(dir, 'knowledge.sqlite');
@@ -44,6 +45,7 @@ function revision(text) {
   return text.match(/\b[a-f0-9]{40}\b/i)?.[0] || '';
 }
 export function sources(root) {
+  assertWorkPath(root);
   if (!existsSync(root)) throw Error('没有找到文档目录，请检查本机配置和文件访问权限');
   const old = JSON.parse(local(root, 'CPS/cps/.manifest.json') || '{}');
   const curr = JSON.parse(local(root, 'CPS/.cps-knowledge-sync.json') || '{}');

@@ -42,7 +42,7 @@ await page.exposeBinding('webTestHost', ({ frame }, data) => {
 });
 function setup({ release, html }) {
   const api = window.mygo.callWith;
-  const grants = ['testing:web', 'chat:read'].map((capability) => ({ capability, project: '/alpha', identity: 'alpha' }));
+  const grants = ['testing:web', 'chat:read'].map((capability) => ({ capability, project: '', identity: '' }));
   const data = {
     project: '/alpha',
     identity: 'alpha',

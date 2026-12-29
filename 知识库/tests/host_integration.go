@@ -27,6 +27,16 @@ func TestKnowledgeBaseInstalledWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 	action := m.Key + "/inventory"
+	if _, err := s.reviewAction(ctx, 7, workerHandler, action, m.Hash, "{}"); err == nil {
+		t.Fatal("background file access before unified authorization")
+	}
+	var local struct { Documents string }
+	data, err := os.ReadFile(os.Getenv("KB_HOME") + "/config.json")
+	if err != nil || json.Unmarshal(data, &local) != nil || local.Documents == "" { t.Fatal("missing fixture config", err) }
+	docs, err := CanonicalPath(local.Documents)
+	if err != nil { t.Fatal(err) }
+	s.app.Projects.Paths = append(s.app.Projects.Paths, docs)
+	if err := s.grantLocked(7, ref, "workspace:read", "", true); err != nil { t.Fatal(err) }
 	review, err := s.reviewAction(ctx, 7, workerHandler, action, m.Hash, "{}")
 	if err != nil {
 		t.Fatal(err)
@@ -48,9 +58,19 @@ func TestKnowledgeBaseInstalledWorker(t *testing.T) {
 		}
 	}
 	scope := s.scope(7)
+    s.mu.Lock()
+    _, err = s.methodsLocked(7,ref,"panels","knowledge-tools","tools-instance")
+    s.mu.Unlock()
+    if err != nil {t.Fatal(err)}
+    for _,surface:=range []string{"panels","leftSidebar"} {
+        raw,e:=s.host(ctx,scope,ref.Key,ref.Hash,surface,surface+"-instance","chat.provider",[]byte(`{"input":{"op":"state"}}`),nil)
+        if e!=nil {t.Fatal(e)}
+        b,_:=json.Marshal(raw)
+        if !strings.Contains(string(b),"revision") {t.Fatal("chat provider",string(b))}
+    }
 	call := func(surface, method string, input any) (any, error) {
 		msg, _ := json.Marshal(map[string]any{"name": method, "input": input})
-		return s.host(ctx, scope, ref.Key, ref.Hash, surface, surface+"-instance", "plugin.request", msg, nil)
+		return s.host(ctx, scope, ref.Key, ref.Hash, "panels", "tools-instance", "plugin.request", msg, nil)
 	}
 	value := func(surface, method string, input any) map[string]any {
 		t.Helper()

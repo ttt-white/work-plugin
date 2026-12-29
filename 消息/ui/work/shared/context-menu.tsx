@@ -1,0 +1,6 @@
+import type { ReactNode } from 'react';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Button } from '@/components/ui/button';
+export type ContextMenuState={x:number;y:number;label:string;items:({id:string;label:string;icon?:ReactNode;onSelect():void;disabled?:boolean;destructive?:boolean;kind?:undefined}|{id:string;kind:'separator'})[]};
+export async function copyTextToClipboard(value:string){await navigator.clipboard.writeText(value);}
+export function ContextMenu({menu,onClose}:{menu:ContextMenuState;onClose():void}){return <DropdownMenu open modal={false} onOpenChange={value=>!value&&onClose()}><DropdownMenuTrigger asChild><Button variant="plain" tabIndex={-1} aria-label={menu.label} className="pointer-events-none fixed size-px opacity-0" style={{left:menu.x,top:menu.y}}/></DropdownMenuTrigger><DropdownMenuContent align="start" aria-label={menu.label} onCloseAutoFocus={e=>e.preventDefault()}><DropdownMenuGroup>{menu.items.map(item=>item.kind==='separator'?<DropdownMenuSeparator key={item.id}/>:<DropdownMenuItem key={item.id} disabled={item.disabled} variant={item.destructive?'destructive':undefined} onSelect={item.onSelect}>{item.icon}{item.label}</DropdownMenuItem>)}</DropdownMenuGroup></DropdownMenuContent></DropdownMenu>;}

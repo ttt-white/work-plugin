@@ -6,7 +6,7 @@
   "version": "0.1.1",
   "description": "按迭代查看 CPS 需求与 Bug，预览需求描述、编辑 Bug、提交评论，从工单或单条评论创建修复任务。",
   "engines": {
-    "work": ">=1.4.0"
+    "work": ">=1.11.0"
   },
   "execution": "trusted-worker",
   "cover": {
@@ -26,8 +26,8 @@
     },
     {
       "path": "assets/edit.png",
-      "alt": "编辑需求时只读预览原图、标题和表格",
-      "caption": "示例数据 · 预览需求描述并编辑其他字段"
+      "alt": "编辑需求标题、处理人等字段",
+      "caption": "示例数据 · 编辑需求字段并预览修改"
     },
     {
       "path": "assets/comments.png",
@@ -75,6 +75,17 @@
       "title": "一键修复",
       "slash": "tapd-fix",
       "template": "{{input}}"
+    }
+  ],
+  "queries": [
+    {
+      "id": "related",
+      "title": "与我相关的工单",
+      "panel": "tapd",
+      "methods": [
+        "tapd.connect",
+        "tapd.list"
+      ]
     }
   ]
 }

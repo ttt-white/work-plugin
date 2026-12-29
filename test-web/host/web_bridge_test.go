@@ -102,13 +102,13 @@ func TestWebTestingEndToEnd(t *testing.T) {
 	if _, e := api("testing.assets.list", webMap{}); e == nil || s.webTests.cmd != nil {
 		t.Fatal("service started without grant")
 	}
-	if err := s.grantLocked(window, ref, webTestingCapability, ref.Project, true); err != nil {
+	if err := s.grantLocked(window, ref, webTestingCapability, "", true); err != nil {
 		t.Fatal(err)
 	}
 	if _, e := api("testing.drafts.importSelection", webMap{}); e == nil {
 		t.Fatal("selection read without grant")
 	}
-	if err := s.grantLocked(window, ref, "chat:read", ref.Project, true); err != nil {
+	if err := s.grantLocked(window, ref, "chat:read", "", true); err != nil {
 		t.Fatal(err)
 	}
 	if ok, e := api("testing.drafts.importSelection", webMap{}); e != nil || ok != true {
@@ -220,7 +220,7 @@ func TestWebTestingEndToEnd(t *testing.T) {
 	params["revision"] = call("testing.assets.list", webMap{})["revision"]
 	pending := call("testing.assets.save", params)["webTicket"].(string)
 	s.mu.Lock()
-	err = s.grantLocked(window, ref, webTestingCapability, ref.Project, false)
+	err = s.grantLocked(window, ref, webTestingCapability, "", false)
 	s.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)

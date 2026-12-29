@@ -95,7 +95,7 @@ export function TargetBar({ support, supported, busy, locked, target, error, sel
       : !mac
         ? '窗口操作仅支持 macOS。这里仍可编排方案和查看记录。'
         : !support.granted
-          ? '请在 Work 的插件权限中允许当前项目使用本机应用测试，随后刷新。'
+          ? '请在 Work 的插件权限中统一允许全部 Work 项目使用本机应用测试，随后刷新。'
           : '请在系统设置的「隐私与安全性 → 辅助功能」中允许 Work，然后刷新。';
     return (
       <div className="bg-muted/35 flex items-start gap-2.5 rounded-lg border p-3 text-xs leading-5">

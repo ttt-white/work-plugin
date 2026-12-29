@@ -3,7 +3,7 @@
   "id": "test-desktop",
   "publisher": "local",
   "name": "本机应用测试",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "选择 macOS 应用窗口，用中文编排填写、滚动、点击和检查。经 Work 审阅后执行，按项目保存方案和脱敏记录。",
   "execution": "sandboxed-ui",
   "cover": {
@@ -23,7 +23,7 @@
       "caption": "示例数据 · 从侧栏查看进度和停止后续操作"
     }
   ],
-  "engines": { "work": ">=1.7.0" },
+  "engines": { "work": ">=1.12.0" },
   "capabilities": ["testing:desktop", "chat:read", "agent:launch"],
   "contributes": {
     "panels": [{ "id": "desktop", "title": "本机应用测试", "icon": "test-desktop", "entry": "panel.html", "frame": "iframe" }]

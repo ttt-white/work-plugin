@@ -13,7 +13,20 @@ const entries = [
   ...reactEntries().map((path) => ({ name: path.replace(/\.m?js$/, ''), path, react: true })),
 ];
 if (!entries.length && !hasDeclarativeView()) throw new Error('请为 HTML 或 React 入口添加同名 ui/*.tsx 文件');
-const globals = { react: 'React', 'react-dom': 'ReactDOM', 'react/jsx-runtime': 'jsxRuntime' };
+const manifest = JSON.parse(readFileSync(join(root, 'src/work-plugin.json'), 'utf8'));
+const minimum = /(?:>=|\^)\s*(\d+)\.(\d+)/.exec(manifest.engines?.work ?? '');
+const sharedLayers = minimum && (Number(minimum[1]) > 1 || (Number(minimum[1]) === 1 && Number(minimum[2]) >= 11));
+const globals = {
+  react: 'React',
+  'react-dom': 'ReactDOM',
+  'react/jsx-runtime': 'jsxRuntime',
+  // Host menus and plugin dialogs need one focus/dismissal stack. Otherwise
+  // independent Radix copies both consume Escape and restore body pointer locks.
+  ...(sharedLayers && {
+    '@radix-ui/react-focus-scope': 'ReactDOM.WorkFocusScope',
+    '@radix-ui/react-dismissable-layer': 'ReactDOM.WorkDismissableLayer',
+  }),
+};
 const assets = new Map();
 const licenses = new Set();
 for (const { name, path, react } of entries) {

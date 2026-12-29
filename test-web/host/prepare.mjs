@@ -94,7 +94,7 @@ export function prepareHost({ check = true } = {}) {
       ),
     );
     change('internal/backend/plugin_permissions.go', (s) =>
-      replace(s, '"agent:read", desktopTestCapability}', '"agent:read", desktopTestCapability,webTestingCapability}'),
+      replace(s, '"agent:read", desktopTestCapability, trialCapability}', '"agent:read", desktopTestCapability, trialCapability,webTestingCapability}'),
     );
     change('internal/backend/plugin_service.go', (s) => {
       s = replace(
@@ -146,7 +146,7 @@ export function prepareHost({ check = true } = {}) {
         'if desktopTestMethod(surface, method) && i.has(desktopTestCapability) {',
         `if i.has(webTestingCapability)&&slices.Contains(webMethodsFor(surface,i),method) {
         owner,e:=s.webOwnerLocked(instance,frame,i);if e!=nil{s.mu.Unlock();return nil,e}
-        if method=="testing.drafts.importSelection"{s.mu.Unlock();if !i.granted(scope,"chat:read"){return nil, errors.New("请先授权当前项目读取选中文字")};return true,nil}
+        if method=="testing.drafts.importSelection"{s.mu.Unlock();if !i.granted(scope,"chat:read"){return nil, errors.New("请先统一授权读取选中文字")};return true,nil}
         s.webOwners[instance]=owner;s.webProjects[owner.scope]=owner
         s.mu.Unlock()
         return s.webDispatch(ctx,owner,webEnvelope{Scope:owner.scope,Frame:instance,Method:method,Params:slices.Clone(params)})
@@ -159,7 +159,7 @@ export function prepareHost({ check = true } = {}) {
         replace(
           s,
           "'testing:desktop':",
-          "'testing:web': '管理本项目的网页测试资产和证据，经审阅运行本机脚本、录制浏览器及配置定时回归',\n  'testing:desktop':",
+          "'testing:web': '管理 Work 项目的网页测试资产和证据，经审阅运行本机脚本、录制浏览器及配置定时回归',\n  'testing:desktop':",
         ),
         "'testing:desktop'].includes(name)",
         "'testing:desktop','testing:web'].includes(name)",

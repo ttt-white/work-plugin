@@ -100,7 +100,7 @@ func TestKnowledgeWindowModel(t *testing.T) {
 			switch p.Method {
 			case "work.projectLinks":
 				return s.projectLinks(7, ref, "leftSidebar", p.Instance, p.Raw)
-			case pluginModelGenerate, pluginModelList, pluginModelBegin, "plugin.request", "storage.get", "storage.set":
+			case pluginModelGenerate, pluginModelList, pluginModelBegin, "chat.provider", "plugin.request", "storage.get", "storage.set":
 			default:
 				return nil, errors.New("unexpected fixture method")
 			}
@@ -178,6 +178,6 @@ func TestKnowledgeWindowModel(t *testing.T) {
 	calls, _ := os.ReadFile(filepath.Join(bin, "calls"))
 	prompt, _ := os.ReadFile(filepath.Join(bin, "prompt"))
 	if submissions != 12 || denials != 0 || string(calls) != strings.Repeat("call\n", submissions) || !strings.Contains(string(prompt), "通行管理") || strings.Contains(string(prompt), ".md") {
-		t.Fatal("unexpected model submissions", submissions, denials)
+		t.Fatalf("unexpected model submissions: requests=%d denials=%d calls=%q finalProcedure=%t leakedPath=%t", submissions, denials, calls, strings.Contains(string(prompt), "通行管理"), strings.Contains(string(prompt), ".md"))
 	}
 }

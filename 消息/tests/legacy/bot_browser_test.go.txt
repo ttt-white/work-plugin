@@ -1,0 +1,106 @@
+//go:build bot_browser_fixture && !windows
+
+package backend_test
+
+import (
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+	"time"
+	"ttjl/work/internal/backend"
+)
+
+// The browser fixture runs in an isolated go test binary. Its pipes bridge
+// BotService and a deterministic test clock. No HTTP listener, user profile,
+// real provider, network search or persistent scheduler is needed.
+func TestBotBrowser(t *testing.T) {
+	if os.Getenv("WORK_BOT_FIXTURE") != "1" {
+		t.Skip("browser fixture")
+	}
+	s, b, scope, bin := botFixture(t)
+	botBriefFixture(t, bin)
+	if err := os.WriteFile(filepath.Join(bin, "dws"), []byte(`#!/bin/sh
+[ "$*" = "todo +get-related-tasks --status undone --format json" ] || exit 1
+echo called >> "$TEST_AUTOMATION/dws-calls"
+echo '{"complete":true,"tasks":[{"taskId":"a","subject":"复核交付","done":false,"dueTime":"1700000000000"},{"taskId":"b","title":"更新说明","done":false}],"count":2}'
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	s.Models.Models = append(s.Models.Models, backend.Model{Agent: "pi", Value: "demo/other"})
+	modifyWorkerFixture(t, bin, " *联网查看今天*|*联网查找今天*|*缺少链接*)", ` *联网查看今天*|*联网查找今天*|*缺少链接*)
+    while [ -f "$TEST_AUTOMATION/hold-research" ]; do sleep 0.1; done`)
+	modifyWorkerFixture(t, bin, " *只做规划*)", ` *只读对话*帮我核对六个模块*) response='{"intent":"dispatch","goal":"核对六个模块","tasks":[{"prompt":"需要决定 A"},{"prompt":"需要决定 B"},{"prompt":"需要决定 C"},{"prompt":"需要决定 D"},{"prompt":"需要决定 E"},{"prompt":"需要决定 F"}]}' ;;
+ *只读对话*测试问答重试*)
+    if [ -f "$TEST_AUTOMATION/fail-once" ]; then response='{"intent":"reply","reply":"重试已恢复。"}'; else touch "$TEST_AUTOMATION/fail-once"; response='{"intent":"reply","reply":""}'; fi ;;
+ *只读对话摘要*) response='要点已核对，请确认最终方案。' ;;
+ *只读对话*请仅汇总以下收集结果*) response='{"intent":"reply","reply":"汇总完成，两人已填写。"}' ;;
+ *只读对话*核对两项交付*) response='{"intent":"dispatch","goal":"发布复核","tasks":[{"prompt":"准备首屏颜色候选"},{"prompt":"准备发布时间候选"}]}' ;;
+ *只读对话*验证派单建议*) response='{"intent":"dispatch","goal":"配色巡检","tasks":[{"prompt":"准备首屏颜色候选"}]}' ;;
+ *只读对话*发起并列问答*) response='{"intent":"dispatch","goal":"两项验收","tasks":[{"prompt":"需要验收文字"},{"prompt":"需要决定配色"}]}' ;;
+ *只读对话*) response='{"intent":"reply","reply":"这是直接回答。"}' ;;
+ *编排任务*模拟跟进重跑*)
+    if [ -f "$TEST_AUTOMATION/retry-follow" ]; then response=$(report succeeded '跟进重跑已完成'); else touch "$TEST_AUTOMATION/retry-follow"; response=$(report failed '首次跟进失败'); fi ;;
+ *编排任务*准备发布时间候选*) response=$(printf '{"orchestration":"worker_done","taskId":"%s","dispatchId":"%s","outcome":"succeeded","body":"发布时间已整理。","wants":"周一还是周三？"}' "$task" "$dispatch") ;;
+ *编排任务*周三发布*) response=$(report succeeded '已确定周三发布') ;;
+ *编排任务*准备首屏颜色候选*) response=$(printf '{"orchestration":"worker_done","taskId":"%s","dispatchId":"%s","outcome":"succeeded","body":"首屏颜色候选已整理。","wants":"蓝色还是绿色？"}' "$task" "$dispatch") ;;
+ *要核对哪些标题*根据上述答复*) response=$(report succeeded '已接收验收意见') ;;
+ *需要验收文字*) response='{"orchestration":"ask","question":"要核对哪些标题？","options":["导航","详情"],"multiple":true,"allowText":true}' ;;
+ *编排任务*补充绿色方案*) response=$(report succeeded '已补充绿色方案') ;;
+ *只做规划*)`)
+	write := json.NewEncoder(os.Stdout)
+	if err := write.Encode(map[string]any{"scope": scope, "dir": bin}); err != nil {
+		t.Fatal(err)
+	}
+	read := json.NewDecoder(os.Stdin)
+	for {
+		var request struct {
+			ID     int
+			Method string
+			Args   []json.RawMessage
+		}
+		if err := read.Decode(&request); err == io.EOF {
+			return
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		if request.Method == "TickFixture" && len(request.Args) == 1 {
+			var now int64
+			if err := json.Unmarshal(request.Args[0], &now); err != nil {
+				t.Fatal(err)
+			}
+			if err := backend.TickAutomations(s, time.UnixMilli(now)); err != nil {
+				t.Fatal(err)
+			}
+			if err := write.Encode(map[string]any{"id": request.ID}); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		method := reflect.ValueOf(b).MethodByName(request.Method)
+		if !method.IsValid() || method.Type().NumIn() != len(request.Args)+1 {
+			t.Fatal("invalid bot binding", request.Method)
+		}
+		args := []reflect.Value{reflect.ValueOf(t.Context())}
+		for i, data := range request.Args {
+			arg := reflect.New(method.Type().In(i + 1))
+			if err := json.Unmarshal(data, arg.Interface()); err != nil {
+				t.Fatal(request.Method, err)
+			}
+			args = append(args, arg.Elem())
+		}
+		result := method.Call(args)
+		response := map[string]any{"id": request.ID}
+		if err := result[len(result)-1].Interface(); err != nil {
+			response["error"] = err.(error).Error()
+		} else if len(result) > 1 {
+			response["value"] = result[0].Interface()
+		}
+		if err := write.Encode(response); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

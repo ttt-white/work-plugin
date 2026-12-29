@@ -129,7 +129,8 @@ test('Work 原生 Worker 保存模型来源、冷启动读取、拒绝过期选�
   process.env.NODE_OPTIONS='--import='+new URL('./offline.mjs',import.meta.url).href;
   process.env.KB_NETWORK_AUDIT=network;
   const stored = new Map(),events=[];
-  const work={panels:{post:(event,value)=>events.push({event,value})},host:{has:()=>true},storage:{set:async(k,v)=>stored.set(k,v)}};
+  let roots=[{id:'docs',path:f.docs}];
+  const work={panels:{post:(event,value)=>events.push({event,value})},host:{has:()=>true,call:async method=>method==='project.roots'?roots:[]},storage:{set:async(k,v)=>stored.set(k,v)}};
   const selected={source:'work',agent:'pi',model:'test/demo'};
   let client = connect(work);
   t.after(()=>{
@@ -168,5 +169,13 @@ test('Work 原生 Worker 保存模型来源、冷启动读取、拒绝过期选�
   work.storage.set=async()=>{throw Error('test only');};
   assert.match((await call('kb.configure',{source:'local'})).error,/保留原设置/);
   assert.deepEqual((await status()).preference,selected);
+  roots=[];
+  const blocked=await status();
+  assert.equal(blocked.available,false);
+  assert.equal(blocked.total,0,'removed Work directory must not expose its old index');
+  assert.equal((await call('kb.list')).value.total,0);
+  assert.match((await call('kb.search',{query:'工单开工'})).error,/权限|目录/);
+  roots=[{id:'docs',path:f.docs}];
+  assert.equal((await status()).total,5);
   assert.equal(existsSync(network),false);
 });

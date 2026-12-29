@@ -346,7 +346,7 @@ for (const browserType of [chromium, webkit])
       };
       await change();
       await frame.getByText('原项目方案').waitFor({ state: 'detached' });
-      await frame.getByText(/允许当前项目访问/).waitFor();
+      await frame.getByText(/统一授权全部 Work 项目/).waitFor();
       denied = false;
       await change();
       await frame.getByText('原项目方案').waitFor();
@@ -355,7 +355,7 @@ for (const browserType of [chromium, webkit])
       denied = true;
       await change();
       await frame.getByText('步骤时间轴').waitFor({ state: 'detached' });
-      await frame.getByText(/允许当前项目访问/).waitFor();
+      await frame.getByText(/统一授权全部 Work 项目/).waitFor();
       state.status = { ...hostSamples.granted, granted: false };
       await click('步骤编排');
       await frame.getByText('需要授权').waitFor();

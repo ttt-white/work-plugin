@@ -83,7 +83,7 @@ export function stage({ lab = false, tools } = {}) {
       's.desktopTests.Close()\n if s.apiTests!=nil&&s.apiTests.pipe!=nil {s.apiTests.pipe.close()}',
     )
     go('service', 's.revisions[key]++', 's.revisions[key]++\n s.revokeAPILocked(key)')
-    go('permissions', '"agent:read", desktopTestCapability}', '"agent:read", desktopTestCapability,apiCapability}')
+    go('permissions', '"agent:read", desktopTestCapability, trialCapability}', '"agent:read", desktopTestCapability, trialCapability,apiCapability}')
     go(
       'host',
       'methods := []string{}',
@@ -98,7 +98,7 @@ export function stage({ lab = false, tools } = {}) {
     ui(
       'model.ts',
       "'testing:desktop':",
-      "'testing:api': '读写本项目的接口用例与脱敏报告，经逐次审阅后发送 HTTP 请求或采集网页调用',\n  'testing:desktop':",
+      "'testing:api': '读写 Work 项目的接口用例与脱敏报告，经逐次审阅后发送 HTTP 请求或采集网页调用',\n  'testing:desktop':",
     )
     ui('model.ts', "'agent:read', 'testing:desktop'", "'agent:read', 'testing:api', 'testing:desktop'")
     ui('frame-shell.ts', "method==='worklog.generate'||", "method.startsWith('testing.')||method==='worklog.generate'||")

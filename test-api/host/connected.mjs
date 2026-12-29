@@ -30,7 +30,7 @@ export function connectedBundle(target = connected) {
   return publishCopy(source, target, (next) => {
     const file = join(next, 'work-plugin.json')
     const manifest = JSON.parse(readFileSync(file, 'utf8'))
-    manifest.engines.work = '>=1.7.0'
+    manifest.engines.work = '>=1.12.0'
     manifest.capabilities = ['testing:api', ...manifest.capabilities.filter((c) => c !== 'testing:api')]
     writeFileSync(file, JSON.stringify(manifest, null, 2) + '\n')
   })

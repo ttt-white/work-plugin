@@ -72,7 +72,7 @@ func (s *PluginService) apiOwnerLocked(instance string, frame pluginFrame, i Plu
 		return apiOwner{}, errPluginChanged
 	}
 	if !i.granted(frame.scope, apiCapability) {
-		return apiOwner{}, errors.New("请在 Work 插件详情中为当前项目授权接口测试，然后重新加载")
+		return apiOwner{}, errors.New("请在 Work 插件详情中统一授权接口测试，然后重新加载")
 	}
 	source := i.Current.Source
 	source.Commit = ""

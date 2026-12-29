@@ -62,11 +62,11 @@ export class KnowledgeService {
     this.chat=new LocalChat();
     this.logs=JSON.parse(readMeta(this.db,'log')||'[]');
   }
-  get available(){return existsSync(this.config.root) && systems.some(s=>existsSync(join(this.config.root,s)));}
+  get available(){return this.config.documentsAllowed!==false && existsSync(this.config.root) && systems.some(s=>existsSync(join(this.config.root,s)));}
   start(){
     if(this.config.watch)this.listen();
     if(this.available)this.sync({source:'open'});
-    else this.warnings.docs='找不到文档目录。请核对本机配置或授予 Work 桌面文件夹读取权限。';
+    else this.warnings.docs=this.config.documentsAllowed===false?'资料目录未加入 Work，暂不读取文档及旧索引。请将资料目录加入 Work 项目。':'找不到文档目录。请核对本机配置和 Work 项目目录。';
   }
   listen(){
     if(this.#watcher || this.#closed || !this.available)return;
@@ -241,7 +241,7 @@ export class KnowledgeService {
         const quote=focused.quote,focusMs=performance.now()-started;
         if(quote)emit({kind:'quote',quote});
         const answer=await this.chat.generate({query,history,rows,proof:focused.proof,signal:cancel,onText:text=>{
-          if(!cancel.aborted){firstToken??=performance.now()-started;emit({kind:'answer',text});}
+          if(!cancel.aborted){firstToken??=performance.now()-started;emit({kind:'answer',text,verified:true});}
         }});
         cancel.throwIfAborted();
         if(result.generation!==readMeta(this.db,'generation'))throw Error('索引已更新，请重新检索');

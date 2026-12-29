@@ -80,7 +80,7 @@ export function fixture(overrides = {}) {
       calls.push({ method, args: structuredClone(args) });
       if (!data.available.has(method)) throw Error('unsupported ' + method);
       if (data.denied && method !== 'workspace.readContext' && !method.startsWith('storage.'))
-        throw Error('当前项目未授权测试');
+        throw Error('尚未统一授权网页试跑');
       if (data.intercept) {
         const result = await data.intercept(method, args);
         if (result !== undefined) return result;

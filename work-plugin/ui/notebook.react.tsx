@@ -10,7 +10,7 @@ import { useNote } from './use-note.ts';
 import './theme.css';
 
 // This page and the quick panel share only the note and its storage logic.
-export default function Notebook({ work }: ReactPanelProps) {
+export default function Notebook({ work }: Pick<ReactPanelProps, 'work' | 'visible'>) {
   const { note, setNote, saved, saving, dirty, error, save, retry } = useNote(work);
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-5 p-5 sm:p-10">
