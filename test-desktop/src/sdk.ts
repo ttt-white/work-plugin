@@ -143,6 +143,9 @@ export interface PanelAPI extends PluginAPI {
   readonly pageState?: { get(): JSONValue; set(value: JSONValue): void };
   readonly visible?: boolean;
   readonly host: PluginAPI['host'] & {
+    /** Work 会在实际执行前展示完整计划并要求用户确认。旧版宿主未声明时保留插件预览。 */
+    readonly reviewsTestRuns?: boolean;
+    call(method: 'work.setProjectSwitchBlocked', params: { blocked: boolean }): Promise<void>;
     /** 先通过 host.has 检查能力。start 超时后仅按原 requestId 查询，禁止自动重发。 */
     call<M extends keyof DesktopMethods>(method: M, params: { kind: 'desktop' } & DesktopMethods[M][0]): Promise<DesktopMethods[M][1]>;
     /** 仅限可见右侧面板的用户操作，打开同一面板已声明的左侧菜单整页。 */

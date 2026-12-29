@@ -321,7 +321,7 @@ export function RequestEditor({
             <Button
               disabled={!target || !supported || locked || waiting}
               title={!supported ? client.missing() : issue || '预览当前内容，确认后仅发送一次'}
-              onClick={() => setReview(true)}
+              onClick={client.api?.host.reviewsTestRuns ? debug : () => setReview(true)}
               className="h-10 w-full @md:w-auto"
             >
               {task.busy ? <Spinner data-icon="inline-start" /> : <Send data-icon="inline-start" />}调试

@@ -1,0 +1,120 @@
+diff --git a/internal/backend/plugin_web_bridge.go b/internal/backend/plugin_web_bridge.go
+--- a/internal/backend/plugin_web_bridge.go
++++ b/internal/backend/plugin_web_bridge.go
+@@ -16,7 +16,7 @@
+ // The runner domain is fixed by Work. Trial plugins have no recorder,
+ // schedule, account, arbitrary file, or desktop control methods.
+ var webMethods = []string{
+-	"testing.trial.status", "testing.assets.list", "testing.assets.save", "testing.models.select",
++	"testing.trial.status", "testing.trial.setVideo", "testing.assets.list", "testing.assets.save", "testing.models.select",
+ 	"testing.reports.list", "testing.runs.preview", "testing.runs.start", "testing.runs.get", "testing.runs.stop",
+ 	"testing.replay.list", "testing.replay.image", "testing.replay.openVideo", "testing.drafts.generated", "testing.drafts.importSelection",
+ 	"testing.runtime.status", "testing.runtime.ensure", "testing.runtime.progress", "testing.runtime.cancel",
+@@ -81,9 +81,58 @@
+ 	expires time.Time
+ }
+ 
++// Allow the iframe to change only the project's recording policy after review.
++func (r *webRuntime) setTrialVideo(ctx context.Context, p webEnvelope, valid func() bool) (json.RawMessage, error) {
++	var choice struct{ Revision, Video string }
++	if json.Unmarshal(p.Params, &choice) != nil || choice.Revision == "" {
++		return nil, errPluginChanged
++	}
++	labels := map[string]string{"off": "关闭", "all": "全部保留", "failed": "仅保留失败"}
++	label, ok := labels[choice.Video]
++	if !ok {
++		return nil, errors.New("请选择连续录屏策略")
++	}
++	if !p.Approved {
++		detail := "当前项目的后续 AI 试跑和脚本复跑将使用此设置。已有记录不变。"
++		if choice.Video != "off" {
++			detail += "开启后将录制测试浏览器画面，可能包含敏感内容。视频保存在本机。"
++		}
++		return json.Marshal(map[string]webReview{"approval": {Title: "连续录屏 · " + label, Detail: detail}})
++	}
++	// Preserve unrelated settings. The runner checks this revision again on write.
++	packet := webEnvelope{Scope: p.Scope, Frame: p.Frame, Method: "testing.assets.list", Params: json.RawMessage("{}")}
++	raw, err := r.call(ctx, packet, valid, true)
++	if err != nil {
++		return nil, err
++	}
++	var lib struct {
++		Revision        string
++		Limit           int
++		MonthlyTokens   int64
++		ReplanningLimit *int64
++	}
++	if json.Unmarshal(raw, &lib) != nil || lib.Revision != choice.Revision || lib.Limit < 1 {
++		return nil, errors.New("测试库已更改，请刷新运行环境后重试。")
++	}
++	packet.Method = "testing.assets.settings"
++	packet.Params, err = json.Marshal(map[string]any{"revision": lib.Revision, "settings": map[string]any{
++		"video": choice.Video, "workers": lib.Limit, "monthlyTokens": lib.MonthlyTokens, "replanningLimit": lib.ReplanningLimit,
++	}})
++	if err != nil {
++		return nil, err
++	}
++	return r.call(ctx, packet, valid, true)
++}
++
+ func (s *PluginService) webDispatch(ctx context.Context, o webOwner, p webEnvelope) (any, error) {
+ 	valid := func() bool { s.mu.Lock(); defer s.mu.Unlock(); return ctx.Err() == nil && s.webValidLocked(o) }
+-	raw, err := s.webTests.request(ctx, p, valid)
++	var raw json.RawMessage
++	var err error
++	if p.Method == "testing.trial.setVideo" {
++		raw, err = s.webTests.setTrialVideo(ctx, p, valid)
++	} else {
++		raw, err = s.webTests.request(ctx, p, valid)
++	}
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -136,6 +185,7 @@
+ 		// addresses and all unrelated project settings stay in the Work service.
+ 		var library struct {
+ 			Revision  string          `json:"revision"`
++			Video     string          `json:"video"`
+ 			Selected  string          `json:"selected"`
+ 			Cases     json.RawMessage `json:"cases"`
+ 			Providers []struct {
+diff --git a/src/chat/plugins/frame.tsx b/src/chat/plugins/frame.tsx
+--- a/src/chat/plugins/frame.tsx
++++ b/src/chat/plugins/frame.tsx
+@@ -280,7 +280,7 @@
+             throw Error('请在可见的网页试跑页面操作');
+           if (web && [
+             'testing.drafts.importSelection', 'testing.runs.preview', 'testing.runs.start', 'testing.models.select',
+-            'testing.runtime.ensure', 'testing.assets.save', 'testing.replay.openVideo',
++            'testing.runtime.ensure', 'testing.assets.save', 'testing.replay.openVideo', 'testing.trial.setVideo',
+           ].includes(method) && (!navigator.userActivation?.isActive || document.activeElement !== node))
+             throw Error('请在可见的网页试跑页面中点击操作');
+           if (!web && ['testing.drafts.importSelection','testing.desktop.select','testing.desktop.read','testing.runs.preview','testing.runs.start'].includes(method)) {
+diff --git a/src/chat/plugins/web-review.tsx b/src/chat/plugins/web-review.tsx
+--- a/src/chat/plugins/web-review.tsx
++++ b/src/chat/plugins/web-review.tsx
+@@ -71,7 +71,9 @@
+     >
+       <DialogContent
+         data-plugin-review="web"
+-        className="plugin-security-chrome scrollbar-sleek max-h-[90dvh] max-w-2xl gap-4 overflow-y-auto"
++        className={review
++          ? 'plugin-security-chrome scrollbar-sleek max-h-[90dvh] max-w-2xl gap-4 overflow-y-auto'
++          : 'plugin-security-chrome scrollbar-sleek max-h-[95dvh] max-w-[min(94vw,80rem)] gap-3 overflow-y-auto'}
+       >
+         <DialogHeader>
+           <DialogTitle className="flex items-center gap-2 pr-6 text-base font-semibold">
+@@ -122,8 +124,11 @@
+           <>
+             <video
+               controls
+-              preload="metadata"
+-              className="max-h-[58dvh] w-full rounded-lg"
++              autoPlay
++              muted
++              playsInline
++              aria-label="网页测试连续录屏"
++              className="max-h-[70dvh] w-full rounded-lg bg-black"
+               src={data.webMedia}
+               onLoadedMetadata={(e) => {
+                 const video = e.currentTarget;

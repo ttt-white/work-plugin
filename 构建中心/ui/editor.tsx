@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type Ref } from 'react';
-import { Bookmark, ChevronDown, CircleAlert, Play, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
+import { Bookmark, CalendarClock, ChevronDown, CircleAlert, Play, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
@@ -17,7 +17,7 @@ import {
   type Ticket,
   type Values,
 } from '../shared/builds.ts';
-import { message, request } from './bridge.ts';
+import { api, message, request } from './bridge.ts';
 import { Latest, Loading, Problem } from './common.tsx';
 import { ConfirmBuild, PresetDialog } from './confirm.tsx';
 import { Fields } from './fields.tsx';
@@ -66,6 +66,11 @@ export function Editor({
     [statusError, statusFail] = useState(''),
     [statusVersion, refreshStatus] = useState(0);
   const [dialog, show] = useState<'save' | 'remove'>();
+  const [canSchedule, setCanSchedule] = useState(() => api.host.has('work.openBuildAutomation'));
+  useEffect(() => {
+    const sub = api.on('host.methodsChanged', () => setCanSchedule(api.host.has('work.openBuildAutomation')));
+    return () => sub.dispose();
+  }, []);
   const [changes, write] = useState<Values | undefined>(() => cache.get(id) ?? preset?.values ?? replay?.values);
   const { kind, key } = target;
   function change(values: Values) {
@@ -241,6 +246,26 @@ export function Editor({
                 ) : null}
               </div>
               <div className="ml-auto flex flex-wrap justify-end gap-2">
+                {canSchedule && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={reviewing}
+                    onClick={() => {
+                      setProblem('');
+                      void api.host
+                        .call('work.openBuildAutomation', {
+                          actionId: 'pipeline',
+                          draft,
+                          mode: validation ? 'inspect' : 'build',
+                        })
+                        .catch(() => setProblem('无法打开自动化，请检查本机项目、插件授权和 Worker，再重试。'));
+                    }}
+                  >
+                    <CalendarClock data-icon="inline-start" />
+                    {validation ? '添加定时巡检' : '添加到自动化'}
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="outline"

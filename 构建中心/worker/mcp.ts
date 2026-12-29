@@ -153,7 +153,7 @@ export async function connect(signal: AbortSignal): Promise<Connection> {
       ensure(!payload.includes(auth) && (!token || !payload.includes(token)), '返回内容含连接凭据，已拦截。');
       return data;
     };
-    // Compare the exact connection at confirmation. This value stays in this process only.
+    // The connection identity stays in the Worker. Schedules see only a digest bound to the reviewed job.
     const identity = createHash('sha256')
       .update(JSON.stringify([source, url.href, auth]))
       .digest('hex');

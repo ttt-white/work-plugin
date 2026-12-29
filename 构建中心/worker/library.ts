@@ -42,6 +42,10 @@ const build = draft.extend({
   impact: text,
   deploy: z.boolean(),
   started: z.int().positive(),
+  automationRun: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,80}$/)
+    .optional(),
   baseline: z.int().positive().nullable(),
   queueId: z
     .string()
@@ -64,6 +68,7 @@ const build = draft.extend({
     '未知',
     '待核对',
     '已被取代',
+    '已核对',
   ]),
 });
 const library = z.strictObject({ presets: z.array(preset).max(40), runs: z.array(build).max(50) });
@@ -77,7 +82,7 @@ export const inputs = {
   describe: target,
   latest: target,
   review: draft,
-  start: byId.extend({ confirmed: z.literal(true) }),
+  start: byId.extend({ confirmed: z.literal(true), previousChecked: z.literal(true).optional() }),
   follow: byId,
   log: z.strictObject({ target, job: text.min(1), number: z.int().positive() }),
   workloads: byId,
@@ -86,32 +91,45 @@ export const inputs = {
   remove: byId,
 };
 const key = 'build-center.library.v1';
+export function unresolved(runs: Build[], job: string, baseline: number | null) {
+  return runs.filter((r) => r.job === job && r.baseline === baseline && (pending(r.state) || r.state === '待核对'));
+}
 // A worker is shared by the full page and the narrow panel. Serialize only local edits, never network calls.
 export function createLibrary(work: Pick<WorkerAPI, 'storage' | 'host'>) {
   let tail: Promise<void> = Promise.resolve();
-  async function read(): Promise<Library> {
+  async function currentValue() {
     ensure(work.host.has('storage.get'), '请允许构建中心使用插件私有存储。');
-    const result = await work.storage.get(key);
+    return work.storage.get(key);
+  }
+  function parse(result: JSONValue): Library {
     if (result == null) return { presets: [], runs: [] };
     const data = library.safeParse(result);
     ensure(data.success, '本地流水线记录损坏，已保留原数据，未覆盖。');
     return data.data;
   }
+  const read = async () => parse(await currentValue());
   function edit<T>(update: (current: Library) => T) {
     const task = tail.then(async () => {
-      const current = await read();
-      const result = update(current);
-      ensure(
-        work.host.has('storage.set') && library.safeParse(current).success,
-        '保存记录失败，请检查插件私有存储和参数。',
-      );
-      ensure(Buffer.byteLength(JSON.stringify(current)) < 240 * 1024, '本地记录容量已满，请减少已保存的流水线。');
-      try {
-        await work.storage.set(key, current as JSONValue);
-      } catch {
-        throw new BuildError('未能保存本地记录，请检查插件存储权限。');
+      // Retry a local transformation after a concurrent panel/background write, never a remote request.
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const previous = await currentValue();
+        const current = parse(previous);
+        const result = update(current);
+        ensure(
+          (work.storage.compareAndSet || work.host.has('storage.set')) && library.safeParse(current).success,
+          '保存记录失败，请检查插件私有存储和参数。',
+        );
+        ensure(Buffer.byteLength(JSON.stringify(current)) < 240 * 1024, '本地记录容量已满，请减少已保存的流水线。');
+        try {
+          if (work.storage.compareAndSet) {
+            if (!(await work.storage.compareAndSet(key, previous, current as JSONValue))) continue;
+          } else await work.storage.set(key, current as JSONValue);
+        } catch {
+          throw new BuildError('未能保存本地记录，请检查插件存储权限。');
+        }
+        return result;
       }
-      return result;
+      throw new BuildError('执行记录正在更新，请稍后重试。');
     });
     tail = task.then(
       () => {},
@@ -144,9 +162,25 @@ export function createLibrary(work: Pick<WorkerAPI, 'storage' | 'host'>) {
         return true;
       });
     },
-    put(run: Build) {
+    put(run: Build, reserve?: { previous?: string[] }) {
       return edit(({ runs }) => {
         const index = runs.findIndex((r) => r.id === run.id);
+        if (reserve) {
+          ensure(
+            !run.automationRun || !runs.some((r) => r.automationRun === run.automationRun),
+            '该次自动化已经提交，未重复触发。',
+          );
+          for (const prior of unresolved(runs, run.job, run.baseline)) {
+            ensure(
+              !run.automationRun && reserve.previous?.includes(prior.id) && prior.started + 80_000 <= Date.now(),
+              '同一流水线还有未确认的提交。请在 Jenkins 核对后，从构建中心重新预览。',
+            );
+            prior.state = '已核对';
+            prior.note = '已人工核对该请求未执行，允许重新手动提交。';
+            prior.remaining = null;
+          }
+        }
+        if (index >= 0 && !pending(runs[index]!.state) && runs[index]!.state !== '待核对') return runs[index]!;
         if (index < 0) {
           if (runs.length >= 50) {
             const last = runs.findLastIndex((r) => !pending(r.state) && r.state !== '待核对');

@@ -16,7 +16,8 @@ import {
 } from '../shared/builds.ts';
 import { connect, type Connection } from './mcp.ts';
 import { acceptReceipt, advance, catalog, definition, log, selector, status, workloads } from './platform.ts';
-import { createLibrary, inputs } from './library.ts';
+import { createAutomation, snapshot } from './automation.ts';
+import { createLibrary, inputs, unresolved } from './library.ts';
 
 type Review = { ticket: Ticket; draft: Draft; identity: string; definition: Definition; baseline: number | null };
 const uncertain = '提交结果未确认。请先在 Jenkins 核对本次请求，插件不会自动重试。';
@@ -30,14 +31,29 @@ export function createService(work: Pick<WorkerAPI, 'host' | 'storage'>, open = 
   const reviews = new Map<string, Review>();
   const starting = new Set<string>();
   const watchers = new Map<string, Promise<Build>>();
-  async function review({ call, identity, source, allowed }: Connection, draft: Draft) {
+  async function review(conn: Connection, draft: Draft, expected?: unknown) {
+    const { call, identity, source, allowed } = conn;
     const tool = draft.target.kind === 'product' ? 'trigger_dev_build' : 'trigger_build';
     ensure(allowed(tool), '当前 MCP 配置没有启用 ' + tool + '，仅可查看构建。');
     const spec = await definition(call, draft.target);
     const details = plan(spec, draft.values);
     const latest = await status(call, draft.target);
     idle(latest);
+    if (expected !== undefined)
+      ensure(
+        isDeepStrictEqual(expected, snapshot(conn, 'build', draft, spec, latest)),
+        '连接、流水线或授权参数已变化，请在自动化中重新核对并授权。',
+      );
+    const previous = unresolved((await library.read()).runs, latest.job, latest.number);
+    if (previous.length) {
+      ensure(expected === undefined, '同一流水线还有未确认的提交，请先在 Jenkins 核对，未自动重试。');
+      ensure(
+        previous.every((r) => Date.now() - r.started >= 80_000),
+        '上一笔提交可能仍在进行，请稍后核对 Jenkins 并重新预览。',
+      );
+    }
     const ticket: Ticket = {
+      ...(previous.length && { previous: previous.map((r) => r.id) }),
       ...details,
       target: draft.target,
       id: randomUUID(),
@@ -50,11 +66,18 @@ export function createService(work: Pick<WorkerAPI, 'host' | 'storage'>, open = 
     reviews.set(ticket.id, { ticket, draft, identity, definition: spec, baseline: latest.number });
     return ticket;
   }
-  async function start({ call, identity, allowed }: Connection, id: string, signal: AbortSignal): Promise<Build> {
+  async function start(
+    { call, identity, allowed }: Connection,
+    id: string,
+    signal: AbortSignal,
+    automationRun?: string,
+    previousChecked?: boolean,
+  ): Promise<Build> {
     const item = reviews.get(id);
     reviews.delete(id);
     ensure(item && item.ticket.expires > Date.now(), '本次确认已失效或已提交，请查看记录后重新预览。');
     const { ticket, draft, baseline } = item;
+    ensure(!ticket.previous || (!automationRun && previousChecked), '请先核对上次提交的结果。');
     ensure(item.identity === identity, 'MCP 连接已改变，请重新核对。');
     const tool = draft.target.kind === 'product' ? 'trigger_dev_build' : 'trigger_build';
     ensure(allowed(tool), '当前 MCP 配置未启用 ' + tool + '，未提交。');
@@ -73,6 +96,7 @@ export function createService(work: Pick<WorkerAPI, 'host' | 'storage'>, open = 
         baseline,
         job: ticket.job,
         started: Date.now(),
+        ...(automationRun && { automationRun }),
         number: null,
         state: '待核对',
         duration: null,
@@ -83,7 +107,7 @@ export function createService(work: Pick<WorkerAPI, 'host' | 'storage'>, open = 
       signal.throwIfAborted();
       ensure(ticket.expires > Date.now(), '确认已过期，请重新预览。');
       // Record the intent first. A disconnected frame or an ambiguous receipt must never replay a write.
-      await library.put(run);
+      await library.put(run, { previous: ticket.previous });
       // A second preview from another surface is stale even before Jenkins exposes its queue.
       for (const [otherId, entry] of reviews) if (entry.ticket.job === ticket.job) reviews.delete(otherId);
       let next: Build;
@@ -135,7 +159,11 @@ export function createService(work: Pick<WorkerAPI, 'host' | 'storage'>, open = 
       }),
     catalog: ({ kind, keyword, offset }, signal) =>
       remote(signal, (c) => catalog(c.call, c.source, kind, keyword, offset)),
-    describe: (target, signal) => remote(signal, (c) => definition(c.call, target)),
+    describe: (target, signal) =>
+      remote(signal, async (c) => {
+        const { revision: _revision, ...publicFields } = await definition(c.call, target);
+        return publicFields;
+      }),
     latest: (target, signal) => remote(signal, (c) => status(c.call, target)),
     log: (args, signal) => remote(signal, (c) => log(c.call, args)),
     workloads: async ({ id }, signal) => {
@@ -147,7 +175,7 @@ export function createService(work: Pick<WorkerAPI, 'host' | 'storage'>, open = 
       return remote(signal, (c) => workloads(c.call, run.target.key));
     },
     review: (args, signal) => remote(signal, (c) => review(c, args)),
-    start: ({ id }, signal) => remote(signal, (c) => start(c, id, signal)),
+    start: ({ id, previousChecked }, signal) => remote(signal, (c) => start(c, id, signal, undefined, previousChecked)),
     follow: ({ id }, signal) => {
       const active = watchers.get(id);
       if (active) return active;
@@ -156,7 +184,20 @@ export function createService(work: Pick<WorkerAPI, 'host' | 'storage'>, open = 
       return request;
     },
   };
-  return async function handle<K extends keyof Requests>(name: K, raw: unknown, signal: AbortSignal) {
+  const automation = createAutomation({
+    library,
+    remote,
+    follow,
+    async submit(draft, expected, runId, signal) {
+      ensure(expected && work.storage.compareAndSet, '请更新 Work 后重新授权流水线。');
+      const ticket = await remote(signal, (conn) => review(conn, draft, expected));
+      return remote(signal, async (conn) => ({
+        run: await start(conn, ticket.id, signal, runId),
+        identity: conn.identity,
+      }));
+    },
+  });
+  async function handle<K extends keyof Requests>(name: K, raw: unknown, signal: AbortSignal) {
     try {
       ensure(Object.hasOwn(inputs, name), '不支持的请求。');
       const input = inputs[name].safeParse(raw);
@@ -174,10 +215,15 @@ export function createService(work: Pick<WorkerAPI, 'host' | 'storage'>, open = 
               : '操作中断，请检查 Worker、网络和 MCP 权限后重试。',
       };
     }
-  };
+  }
+  return Object.assign(handle, { automation });
 }
 export function activate(work: WorkerAPI) {
   const handle = createService(work);
+  if (work.builds) {
+    work.builds.handle('pipeline', handle.automation);
+    return;
+  }
   for (const name of Object.keys(inputs) as (keyof Requests)[]) {
     work.panels.handle('build.' + name, (input, ctx) => {
       if (ctx.panel.id !== 'builds') return { error: '不支持的面板。' };

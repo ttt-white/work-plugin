@@ -4,7 +4,7 @@ import { chromium, webkit, type BrowserType, type Locator, type Page } from 'pla
 import { testDocument } from './entry.mts';
 import { extraJobs, fixture, records } from './fixtures.mts';
 
-async function setup(t: TestContext, engine: BrowserType, narrow = false, failOnce = false) {
+async function setup(t: TestContext, engine: BrowserType, narrow = false, failOnce = false, intents?: unknown[]) {
   const browser = await engine.launch();
   const errors: string[] = [];
   t.after(async () => {
@@ -23,13 +23,23 @@ async function setup(t: TestContext, engine: BrowserType, narrow = false, failOn
   const { bridge, state, calls } = fixture();
   state.jobs.push(...extraJobs);
   await page.exposeFunction('bridge', async (name: string, input: unknown) => {
+    if (name === 'work.openBuildAutomation' && intents) {
+      intents.push(input);
+      return true;
+    }
     if (failOnce && name === 'build.catalog') {
       failOnce = false;
       throw Error('host offline');
     }
     return bridge(name, input);
   });
-  await page.setContent(await testDocument({ surface: narrow ? 'panel' : 'page', theme: narrow ? 'dark' : 'light' }));
+  await page.setContent(
+    await testDocument({
+      methods: intents ? ['plugin.request', 'work.openBuildAutomation'] : undefined,
+      surface: narrow ? 'panel' : 'page',
+      theme: narrow ? 'dark' : 'light',
+    }),
+  );
   const btn = (name: string) => page.getByRole('button', { name, exact: true });
   const input = (name: string) => page.getByRole('textbox', { name, exact: true });
   const check = (name: string) => page.getByRole('checkbox', { name, exact: true });
@@ -57,6 +67,24 @@ async function inView(item: Locator, area: Locator) {
   assert.ok(box && viewport && box.y >= viewport.y && box.y + box.height <= viewport.y + viewport.height);
 }
 for (const engine of [chromium, webkit]) {
+  test(engine.name() + ' · 自动化入口只传递当前巡检或构建草稿', async (t) => {
+    const intents: unknown[] = [];
+    const { page, btn, input, check, state } = await setup(t, engine, true, false, intents);
+    await btn('添加定时巡检').click();
+    await input('构建分支').fill('feature/task');
+    await check('前端 Web').click();
+    await btn('添加到自动化').click();
+    await page.waitForTimeout(50);
+    assert.equal(intents.length, 2);
+    assert.match(JSON.stringify(intents[0]), /"mode":"inspect"/);
+    const sent = intents[1] as { actionId: string; mode: string; draft: { values: Record<string, unknown> } };
+    assert.deepEqual(
+      [sent.actionId, sent.mode, sent.draft.values.BRANCH, sent.draft.values.cps_frontend],
+      ['pipeline', 'build', 'feature/task', true],
+    );
+    assert.equal(state.triggered, false);
+    await fits(page);
+  });
   test(engine.name() + ' · 41 条流水线仅列表滚动，筛选、返回和重开定位正确', async (t) => {
     const { page, btn, input, check, calls } = await setup(t, engine, true);
     const picker = btn('切换流水线');

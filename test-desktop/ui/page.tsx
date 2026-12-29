@@ -68,6 +68,11 @@ function Page({ work }: { work: PanelAPI }) {
   const { run } = progress;
   const supported = client.supported();
   const locked = !!busy || progress.busy;
+  const switchBlocked = locked || !!dialog || draft.dirty || plan.steps.some((step) => !!step.value);
+  useEffect(() => {
+    if (visible && work.host.has('work.setProjectSwitchBlocked'))
+      void work.host.call('work.setProjectSwitchBlocked', { blocked: switchBlocked }).catch(() => {});
+  }, [work, visible, generation, switchBlocked]);
   const canExecute = supported && canUseWindow(support);
   const view = target?.view;
   const filter = useControlFilter(view);
@@ -186,10 +191,15 @@ function Page({ work }: { work: PanelAPI }) {
     if (!target?.view || hint || locked || !plan.steps.length || blocked.length) return;
     void perform('preview', async (active) => {
       const preview = await client.preview(target.sessionId, plan.steps, scheme);
-      if (active()) modal({ type: 'review', preview });
+      if (!active()) return;
+      if (work.host.reviewsTestRuns) await requestRun(preview, active);
+      else modal({ type: 'review', preview });
     });
   }
   function start(preview: Preview) {
+    void perform('start', (active) => requestRun(preview, active));
+  }
+  async function requestRun(preview: Preview, active: () => boolean) {
     if (!target || locked || !canExecute) return;
     if (preview.expires <= Date.now()) {
       modal(undefined);
@@ -197,36 +207,34 @@ function Page({ work }: { work: PanelAPI }) {
       return;
     }
     const requestId = client.requestId();
-    void perform('start', async (active) => {
-      // The trusted Work confirmation replaces the in-frame preview.
-      modal(undefined);
-      try {
-        const runId = await client.start(preview.previewId, requestId);
-        if (active()) {
-          setOwnRun(runId);
-          progress.follow({ runId });
-          showResult(true);
-          // Ownership has moved to the running batch. Closing would cancel it.
-          bind();
-        }
-      } catch (cause) {
-        if (!active()) return;
-        if (
-          /取消|拒绝|过期|失效|更改|已变化|未授权|权限|请在可见|参数无效|cancel|denied/i.test(
-            cause instanceof Error ? cause.message : '',
-          )
-        ) {
-          release();
-          fail(message(cause));
-        } else {
-          bind();
-          setOwnRun(undefined);
-          showResult(true);
-          progress.follow({ requestId });
-          notify('未收到开始回执，正在查询原请求。不会重复运行。');
-        }
+    // The trusted Work confirmation replaces the in-frame preview.
+    modal(undefined);
+    try {
+      const runId = await client.start(preview.previewId, requestId);
+      if (active()) {
+        setOwnRun(runId);
+        progress.follow({ runId });
+        showResult(true);
+        // Ownership has moved to the running batch. Closing would cancel it.
+        bind();
       }
-    });
+    } catch (cause) {
+      if (!active()) return;
+      if (
+        /取消|拒绝|过期|失效|更改|已变化|未授权|权限|请在可见|参数无效|cancel|denied/i.test(
+          cause instanceof Error ? cause.message : '',
+        )
+      ) {
+        release();
+        fail(message(cause));
+      } else {
+        bind();
+        setOwnRun(undefined);
+        showResult(true);
+        progress.follow({ requestId });
+        notify('未收到开始回执，正在查询原请求。不会重复运行。');
+      }
+    }
   }
   function cancelReview() {
     modal(undefined);

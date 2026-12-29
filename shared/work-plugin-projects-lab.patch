@@ -1,0 +1,979 @@
+diff --git a/src/chat/plugins/client.ts b/src/chat/plugins/client.ts
+index 2f1b6bf..8046e13 100644
+--- a/src/chat/plugins/client.ts
++++ b/src/chat/plugins/client.ts
+@@ -14,7 +14,7 @@ import type { TaskDestination } from './panel-task';
+ import { isRemote } from '../lib/remote-window';
+ import { sessionCommands, type SlashItem, type SlashTrigger } from '../lib/slash-picker';
+ import type { AgentId } from '../types';
+-import { contributionKey, contributions, readOnlyCatalog, slashExtensions, type ChatExtension, type Extension } from './model';
++import { contributionKey, contributions, hasGrant, isRead, readOnlyCatalog, slashExtensions, type ChatExtension, type Extension } from './model';
+
+ export const localPlugins = () => isMyGo() && !isRemote && !/Android|iPhone|iPad|iPod/.test(navigator.userAgent);
+ export const pluginError = (error: unknown) => (error instanceof Error ? error.message : String(error));
+@@ -46,6 +46,34 @@ export const usePlugins = () => useSyncExternalStore(subscribePlugins, read);
+ export function getPlugins() {
+   return state.snapshot;
+ }
++
++// Only pass capabilities shown in Work. Grant remains bound to the reviewed
++// release, local project identity and selection epoch in the host.
++export async function grantProjectAccess(scope: PluginRef, capabilities: string[]) {
++  const current = () => {
++    const snapshot = getPlugins();
++    const install = snapshot?.installed.find((i) => i.current.manifest.key === scope.key);
++    if (
++      !scope.identity || !snapshot || snapshot.epoch !== scope.epoch || snapshot.identity !== scope.identity ||
++      snapshot.project !== scope.project || !install?.enabled || install.current.manifest.hash !== scope.hash ||
++      install.current.manifest.problems.length
++    ) throw new Error('插件或项目已变化，请重新核对权限');
++    return install;
++  };
++  const install = current();
++  if (capabilities.some((cap) => !isRead(cap) || !install.current.manifest.capabilities.includes(cap)))
++    throw new Error('此权限不支持按项目授权');
++  try {
++    for (const cap of new Set(capabilities)) {
++      if (!hasGrant(current(), scope, cap)) await PluginService.grant(scope, cap, scope.project, true);
++    }
++  } finally {
++    // On partial success a retry requests only the missing grants.
++    await refreshPlugins();
++  }
++  const updated = current();
++  if (capabilities.some((cap) => !hasGrant(updated, scope, cap))) throw new Error('未能确认项目授权，请重试');
++}
+ export function clearPluginTheme(notify: (message: string) => void) {
+   const theme = contributions(state.snapshot, 'themes').find(
+     ({ item, manifest }) => contributionKey(manifest, item) === state.snapshot?.selected['themes'],
+diff --git a/src/chat/plugins/details.tsx b/src/chat/plugins/details.tsx
+index 9a3c9ac..e2e01d5 100644
+--- a/src/chat/plugins/details.tsx
++++ b/src/chat/plugins/details.tsx
+@@ -11,7 +11,7 @@ import { SelectField } from '../ui/select';
+ import { recoveryScope } from '../lib/recovery-drafts';
+ import { PluginFeatures } from './features';
+ import { PluginSetting } from './plugin-setting';
+-import { requestPlugin } from './client';
++import { grantProjectAccess, requestPlugin } from './client';
+ import { InstalledActions, type CatalogCardHandlers } from './cards';
+ import { PluginAccess, PluginStatus } from './card-chips';
+ import { catalogSourceLabel, pluginInstallCountLabel, type PluginAuthor, type PluginListEntry } from './market';
+@@ -22,6 +22,7 @@ import {
+   contributionKey,
+   hasGrant,
+   isRead,
++  pendingProjectGrants,
+   permissions,
+   featureEnabled,
+   pluginRef,
+@@ -130,6 +131,7 @@ export function Details({
+   const { install: i, release, alternatives } = row;
+   const { manifest: m } = release;
+   const ref = pluginRef(snapshot, m);
++  const pendingGrants = i && !readOnly ? pendingProjectGrants(i, ref) : [];
+   const manage = (action: string) => run(() => PluginService.manage(m.key, m.hash, action));
+   const hasFeatures = m.items.some((c) => !['settings', 'keybindings'].includes(c.kind));
+   const panels = m.items.filter((c) => c.kind === 'panels' && i && featureEnabled(i, c.kind, c.id));
+@@ -468,6 +470,17 @@ export function Details({
+                   </Button>
+                 </div>
+               )}
++              {i && pendingGrants.length > 1 && (
++                <div className={rowClass}>
++                  <span className="min-w-0 flex-1 text-xs wrap-anywhere">
++                    {ref.project || '尚未选择项目'} · 还有 {pendingGrants.length} 项可授权
++                  </span>
++                  <Button size="sm" disabled={busy || !i.enabled || !ref.identity}
++                    onClick={() => run(() => grantProjectAccess(ref, pendingGrants))}>
++                    <ShieldCheck />一键授权当前项目
++                  </Button>
++                </div>
++              )}
+               {i &&
+                 !readOnly &&
+                 m.capabilities.filter(isRead).map((cap) => {
+diff --git a/src/chat/plugins/frame-shell.ts b/src/chat/plugins/frame-shell.ts
+index 9c716f1..38ba647 100644
+--- a/src/chat/plugins/frame-shell.ts
++++ b/src/chat/plugins/frame-shell.ts
+@@ -90,7 +90,10 @@ const bridge = String.raw`
+   }
+   const work={api:Object.freeze(C.api),locale:'zh-CN',surface:C.surface,on,
+     get visible(){return visible},...(pageState?{pageState}:{}),
+-    host:Object.freeze({call,has}),
++    host:Object.freeze({call,has,get reviewsTestRuns(){
++      return C.surface==='page'&&C.methods.includes('testing.runs.start')&&
++        ['testing.trial.status','testing.desktop.select','testing.api.debug','testing.capture.start'].some(m=>C.methods.includes(m));
++    }}),
+     plugin:Object.freeze({
+       request:async(name,input,options)=>(await call('plugin.request',{name,input},options)).output,
+       on:(name,fn)=>on('post:'+name,fn),
+diff --git a/src/chat/plugins/frame.tsx b/src/chat/plugins/frame.tsx
+index 3f3aa7d..983917f 100644
+--- a/src/chat/plugins/frame.tsx
++++ b/src/chat/plugins/frame.tsx
+@@ -1,15 +1,16 @@
+ import { tracePlugin } from './debug-events';
+-import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
++import { useContext, useMemo, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
+ import { PluginService, type PluginDocument, type PluginRef, type PluginRequest } from '../../mygo';
+ import { useShellFields } from '../store';
+ import { Button } from '../ui/button';
+ import { usePageRetention, type PageLifecycle } from './page-lifecycle';
+ import { usePluginAppearance } from './appearance';
+ import { maxPageState } from './page-memory';
+-import { panelAsset } from './page-assets';
++import { pageKey, panelAsset } from './page-assets';
++import { projectAnchor, projectMethods, ProjectPickerContext } from './use-plugin-projects';
+ import { frameHTML } from './frame-shell';
+ import { getPlugins, pluginError } from './client';
+-import type { Extension } from './model';
++import { projectCapability, resolvePluginPage, type Extension } from './model';
+ import { designTokens, usePanelEvents, usePanelMethods, subscribePanel, callPanel, panelAction } from './panel-host';
+ import { useApproval } from './review';
+ import { useDesktopGrant, useDesktopReview } from './desktop-review';
+@@ -133,9 +134,39 @@ export default function PluginFrame({
+   const { kind, id } = item;
+   const surface = page ? 'leftSidebar' : kind;
+   const extensions = JSON.stringify(item.extensions);
+-  const extraMethods = usePanelMethods({ manifest, item }, page);
++  const baseMethods = usePanelMethods({ manifest, item }, page);
++  const projects = useContext(ProjectPickerContext);
++  const projectPage = !!(page && lifecycle && !previewTheme);
++  const projectReader = projectPage && !!projectCapability({ manifest, item });
++  const extraMethods = useMemo(
++    () => projectPage ? [...baseMethods, ...(projectReader ? projectMethods : ['work.setProjectSwitchBlocked'])] : baseMethods,
++    [baseMethods, projectPage, projectReader],
++  );
++  const projectAction = useEffectEvent((node: HTMLIFrameElement, method: string, params: unknown) => {
++    const target = { scope, panel: id };
++    if (!projectPage || projects?.key !== pageKey(target) || !resolvePluginPage(getPlugins(), target))
++      throw new Error('当前项目已变化，请重新打开插件');
++    if (method === 'work.currentProject') return projects.displayName ? { displayName: projects.displayName } : null;
++    if (method === 'work.setProjectSwitchBlocked') {
++      const blocked = (params as { blocked?: unknown } | null)?.blocked;
++      if (typeof blocked !== 'boolean') throw new Error('无效的项目切换状态');
++      projects.setBlocked(blocked);
++      return;
++    }
++    const activated = 'userActivation' in navigator && navigator.userActivation.isActive;
++    if (document.hidden || document.activeElement !== node || !node.getClientRects().length || !activated)
++      throw new Error('请在可见的插件页中点击切换项目');
++    projects.open(projectAnchor(node, params));
++    return { opened: true };
++  });
+   const panelMethods = useEffectEvent(() => extraMethods);
+   const emit = usePanelEvents(visible, (event, payload) => channel.current?.postMessage({ kind: 'evt', event, payload }));
++  const lastProjectName = useRef(projects?.displayName);
++  useLayoutEffect(() => {
++    if (!visible || !projects || projects.displayName === lastProjectName.current) return;
++    lastProjectName.current = projects.displayName;
++    if (ready && projectReader) emit('host.methodsChanged', {});
++  }, [ready, visible, projectReader, projects, emit]);
+   const desktopGranted = useDesktopGrant(scope);
+   const previousDesktopGrant = useRef(desktopGranted);
+   useLayoutEffect(() => {
+@@ -218,7 +249,9 @@ export default function PluginFrame({
+         if (!isVisible()) throw new Error('请在可见的插件页面中操作');
+         let result: unknown;
+         if (node && panelMethods().includes(method)) {
+-          result = panelAction(node, current, id, method, params);
++          result = projectMethods.includes(method)
++            ? projectAction(node, method, params)
++            : panelAction(node, current, id, method, params);
+         } else if (doc && method === 'editor.applyEdit') {
+           const value = serializeEdit(doc.bytes, params);
+           callbacks.current.edit?.(value);
+diff --git a/src/chat/plugins/model.ts b/src/chat/plugins/model.ts
+index 048ea19..ef1c855 100644
+--- a/src/chat/plugins/model.ts
++++ b/src/chat/plugins/model.ts
+@@ -235,6 +235,18 @@ export function leftSidebarPanels(snapshot: PluginSnapshot | null): RailPanel[]
+   }));
+ }
+ export type PluginPageTarget = { panel: string; scope: PluginRef };
++
++export function pendingProjectGrants(install: PluginInstall, scope: PluginRef) {
++  return install.current.manifest.capabilities.filter((cap) => isRead(cap) && !hasGrant(install, scope, cap));
++}
++
++// Only Work can present the other registered projects or confirm a new grant.
++export function projectCapability({ manifest, item }: Extension) {
++  if (manifest.execution !== 'sandboxed-ui' || manifest.main || panelFrame(item, true) !== 'iframe') return;
++  if (manifest.capabilities.includes('testing:web') && permissions['testing:web']) return 'testing:web';
++  return manifest.capabilities.includes('workspace:read') ? 'workspace:read' : undefined;
++}
++
+ // A history entry never grants access. A project change, update or uninstall
+ // invalidates it, including while waiting for a settings leave confirmation.
+ export function resolvePluginPage(snapshot: PluginSnapshot | null, { scope, panel }: PluginPageTarget) {
+diff --git a/src/chat/plugins/operations.tsx b/src/chat/plugins/operations.tsx
+index f34b52e..237afa2 100644
+--- a/src/chat/plugins/operations.tsx
++++ b/src/chat/plugins/operations.tsx
+@@ -6,7 +6,7 @@ import { PluginService, type PluginSnapshot } from '../../mygo';
+ import { Button } from '../ui/button';
+ import { Input } from '../ui/input';
+
+-import { source } from './model';
++import { isRead, source } from './model';
+ import { catalogName, catalogSourceLabel, marketEntries } from './market';
+ import { gitInstallSource, repositoryInput } from './install-source';
+
+@@ -347,6 +347,8 @@ export function MarketDialogs({ ops, snapshot }: Props) {
+     queue,
+   } = ops;
+   const decision = mode === 'uninstall' || mode === 'rollback';
++  const canGrant = !!snapshot.identity && review?.release.manifest.capabilities.some(isRead);
++  const canGrantWorklog = review?.release.manifest.capabilities.includes('worklog:manage');
+   const close = () => {
+     if (!busy) show(null);
+   };
+@@ -413,6 +415,14 @@ export function MarketDialogs({ ops, snapshot }: Props) {
+               <Origin release={review.release} />
+             </div>
+             <Permissions manifest={review.release.manifest} />
++            {canGrant && <p className="text-muted-foreground text-xs leading-5 wrap-anywhere">
++              选择「{review.replaces ? '更新' : '安装'}并授权」将为 {snapshot.project} 开启上面标注为「按项目授权」的权限。
++            </p>}
++            {canGrantWorklog && (
++              <p className="text-muted-foreground text-xs leading-5">
++                选择「{review.replaces ? '更新' : '安装'}并授权工作日志」后，此版本可读写已有日志，并从现在起记录本机所有现有和新增项目的任务标题、状态、需求和结果摘录。可在插件详情中撤销。
++              </p>
++            )}
+             {review.release.source.kind === 'development' && (
+               <p className="text-muted-foreground text-xs">更改文件后会自动重载，同时清除项目授权、React 界面和 Worker 信任。</p>
+             )}
+@@ -429,10 +439,23 @@ export function MarketDialogs({ ops, snapshot }: Props) {
+                   {busy && <Loader2 className="animate-spin" />}重新检查
+                 </Button>
+               ) : (
+-                <Button disabled={busy || !!review.release.manifest.problems.length} onClick={ops.accept}>
+-                  {busy && <Loader2 className="animate-spin" />}
+-                  {review.replaces ? '确认更新' : '确认安装'}
+-                </Button>
++                <>
++                  <Button variant={canGrant || canGrantWorklog ? 'outline' : 'default'} disabled={busy || !!review.release.manifest.problems.length}
++                    onClick={() => ops.accept()}>
++                    {busy && <Loader2 className="animate-spin" />}
++                    {review.replaces ? '确认更新' : '确认安装'}
++                  </Button>
++                  {canGrant && (
++                    <Button disabled={busy || !!review.release.manifest.problems.length} onClick={() => ops.accept('project')}>
++                      {review.replaces ? '更新并授权' : '安装并授权'}
++                    </Button>
++                  )}
++                  {canGrantWorklog && (
++                    <Button disabled={busy || !!review.release.manifest.problems.length} onClick={() => ops.accept('worklog')}>
++                      {review.replaces ? '更新并授权工作日志' : '安装并授权工作日志'}
++                    </Button>
++                  )}
++                </>
+               )}
+             </DialogFooter>
+           </>
+diff --git a/src/chat/plugins/pages.tsx b/src/chat/plugins/pages.tsx
+index f6b9dab..f2f26d4 100644
+--- a/src/chat/plugins/pages.tsx
++++ b/src/chat/plugins/pages.tsx
+@@ -7,6 +7,8 @@ import { contributionKey, resolvePluginPage, type Extension, type PluginPageTarg
+ import { PluginPanel } from './panel';
+ import { pageKey } from './page-assets';
+ import { PageMemory } from './page-memory';
++import { ProjectAccess, ProjectPicker } from './project-picker';
++import { ProjectPickerContext, usePluginProjects } from './use-plugin-projects';
+
+ const maxPages = 4;
+
+@@ -38,6 +40,7 @@ const PageContent = memo(function PageContent({ manifest, item, entry, memory, v
+ export const PluginPages = memo(function PluginPages({ target }: { target: PluginPageTarget | null }) {
+   const { snapshot } = usePlugins();
+   const { closePluginPage } = useShellActions();
++  const projects = usePluginProjects(target);
+   const [recent, setRecent] = useState<PluginPageTarget[]>([]);
+   const [memory] = useState(() => new PageMemory());
+   useLayoutEffect(() => memory.prune(snapshot), [snapshot, memory]);
+@@ -57,6 +60,7 @@ export const PluginPages = memo(function PluginPages({ target }: { target: Plugi
+     >
+       {current && (
+         <div className="flex h-(--app-header-height) shrink-0 items-center justify-end pr-[calc(4px+var(--mygo-titlebar-inset-right,0px))] select-none [--app-region:drag]">
++          {projects && <ProjectPicker {...projects.control} />}
+           <span
+             className="text-muted-foreground absolute left-1/2 max-w-1/3 -translate-x-1/2 truncate text-[13px] font-medium max-[680px]:hidden"
+             title={label}
+@@ -69,6 +73,9 @@ export const PluginPages = memo(function PluginPages({ target }: { target: Plugi
+         </div>
+       )}
+       {/* Moving an iframe in the DOM reloads it. Keep DOM order independent of recency. */}
++      {projects && current && target && projects.missing.length > 0 && (
++        <ProjectAccess key={pageKey(target)} name={current.manifest.name} scope={target.scope} missing={projects.missing} />
++      )}
+       {[...pages.keys()].sort().map((key) => {
+         const entry = pages.get(key)!;
+         const visible = entry === target;
+@@ -86,7 +93,9 @@ export const PluginPages = memo(function PluginPages({ target }: { target: Plugi
+             tabIndex={-1}
+             className={cn(pageSurface, 'outline-none', !visible && 'hidden')}
+           >
+-            <PageContent {...page} entry={entry} memory={memory} visible={visible} setRecent={setRecent} />
++            <ProjectPickerContext value={visible ? projects?.bridge ?? null : null}>
++              <PageContent {...page} entry={entry} memory={memory} visible={visible} setRecent={setRecent} />
++            </ProjectPickerContext>
+           </main>
+         );
+       })}
+diff --git a/src/chat/plugins/project-picker.tsx b/src/chat/plugins/project-picker.tsx
+new file mode 100644
+index 0000000..1874762
+--- /dev/null
++++ b/src/chat/plugins/project-picker.tsx
+@@ -0,0 +1,154 @@
++import { Check, ChevronDown, Folder, FolderOpen, LoaderCircle, ShieldCheck } from 'lucide-react';
++import { useState } from 'react';
++import type { PluginRef } from '../../mygo';
++import { sidebarLayoutKey, sidebarPreferences } from '../lib/sidebar-projects';
++import { useSidebarPreferences } from '../lib/use-sidebar-preferences';
++import { useShellActions, useShellFields } from '../store';
++import { Button } from '../ui/button';
++import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '../ui/command';
++import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '../ui/popover';
++import { grantProjectAccess, pluginError } from './client';
++import { permissions } from './model';
++import type { ProjectControl } from './use-plugin-projects';
++
++export function ProjectPicker(props: ProjectControl) {
++  const { name, path, open, expanded, anchor, close } = props;
++  return (
++    <div className="min-w-0 max-w-[26%] pr-1 [--app-region:no-drag] max-[680px]:max-w-36">
++      <Popover modal open={expanded} onOpenChange={(value) => value ? open() : close()}>
++        {anchor && <PopoverAnchor virtualRef={{ current: anchor }} />}
++        <PopoverTrigger asChild>
++          <Button
++            size="toolbar"
++            variant="ghost-muted"
++            className="max-w-full max-[560px]:px-1"
++            title={path || '选择工作区项目'}
++            aria-label={'切换工作区项目 · ' + (name || '未选择')}
++            aria-haspopup="listbox"
++            onKeyDown={(event) => {
++              if (event.key !== 'ArrowDown' || expanded || event.nativeEvent.isComposing) return;
++              event.preventDefault();
++              open();
++            }}
++          >
++            <FolderOpen className="size-3.5" />
++            <span className="truncate max-[510px]:hidden">{name || '选择项目'}</span>
++            <ChevronDown className="size-3.5" />
++          </Button>
++        </PopoverTrigger>
++        {expanded && <ProjectOptions {...props} />}
++      </Popover>
++    </div>
++  );
++}
++
++function ProjectOptions({ catalog, target, blocked, anchor, close }: ProjectControl) {
++  const actions = useShellActions();
++  const [layout] = useSidebarPreferences(sidebarLayoutKey, sidebarPreferences);
++  const { shell } = useShellFields('workspace');
++  const order = new Map(layout.order.map((path, index) => [path, index]));
++  const sortedProjects = shell.workspace.recent
++    .filter(({ path }) => !catalog.projectMeta[path]?.hidden)
++    .map(({ path, name }) => ({ path, name: catalog.projectMeta[path]?.displayName || name }))
++    .sort((a, b) => (order.get(a.path) ?? order.size) - (order.get(b.path) ?? order.size));
++  const [busy, pending] = useState('');
++  const [error, fail] = useState('');
++  const disabled = !!busy || catalog.locked || blocked;
++  const current = target.scope.project;
++  async function choose(path: string) {
++    if (disabled) return;
++    if (path === current) return close();
++    pending(path);
++    fail('');
++    try {
++      if (!(await actions.switchPluginProject(target, path))) throw new Error('无法切换项目，请检查项目是否仍可用。');
++      close();
++    } catch (cause) {
++      fail(pluginError(cause));
++    } finally {
++      pending('');
++    }
++  }
++  return (
++    <PopoverContent
++      role="region"
++      aria-label="工作区项目"
++      align={anchor ? 'start' : 'end'}
++      collisionPadding={8}
++      data-plugin-project-picker=""
++      onEscapeKeyDown={(event) => {
++        if (event.isComposing || busy) event.preventDefault();
++      }}
++      onInteractOutside={(event) => {
++        if (busy) event.preventDefault();
++      }}
++      className="plugin-security-chrome bg-popover flex max-h-(--radix-popover-content-available-height) w-80 max-w-[calc(100vw-1rem)] flex-col p-0"
++      onCloseAutoFocus={(event) => {
++        if (!anchor?.frame.isConnected) return;
++        event.preventDefault();
++        anchor.frame.contentWindow?.focus();
++      }}
++    >
++      <Command className="h-auto min-h-0" loop defaultValue={current} label="搜索工作区项目"
++        filter={(value, search, keywords) =>
++          [value, ...(keywords ?? [])].some((word) => word.toLowerCase().includes(search.trim().toLowerCase())) ? 1 : 0
++        }>
++        <CommandInput variant="picker" placeholder="搜索项目名称或路径" />
++        <CommandList className="min-h-0 scroll-py-1" label="工作区项目">
++          <CommandEmpty className="py-4 text-xs">{sortedProjects.length ? '没有匹配的项目' : '请先在工作区添加项目'}</CommandEmpty>
++          <CommandGroup>
++            {sortedProjects.map(({ path, name }) => (
++              <CommandItem key={path} value={path} keywords={[name]} title={path}
++                disabled={disabled} aria-current={path === current ? 'true' : undefined}
++                onSelect={() => void choose(path)} className="gap-2 px-2 py-1.5 text-[13px]">
++                <Folder className="text-muted-foreground size-3.5" />
++                <span className="grid min-w-0 flex-1">
++                  <span className="truncate font-medium">{name}</span>
++                  <span className="text-muted-foreground truncate text-xs">{path}</span>
++                </span>
++                {path === busy ? <LoaderCircle className="size-3.5 motion-safe:animate-spin" /> : path === current && <Check className="size-3.5" />}
++              </CommandItem>
++            ))}
++          </CommandGroup>
++        </CommandList>
++      </Command>
++      {blocked && <p role="status" className="text-status-warning-text border-t px-3 py-2 text-xs leading-5">请先保存或放弃未保存的修改，并结束当前操作。</p>}
++      {error && <p role="alert" className="text-destructive border-t px-3 py-2 text-xs wrap-anywhere">{error}</p>}
++    </PopoverContent>
++  );
++}
++
++// Keep consent in Work's chrome. Switching a workspace never grants access.
++export function ProjectAccess({ name, scope, missing }: { name: string; scope: PluginRef; missing: string[] }) {
++  const [busy, setBusy] = useState(false);
++  const [error, fail] = useState('');
++  async function allow(caps: string[]) {
++    if (busy || !scope.identity || document.hidden) return;
++    setBusy(true);
++    fail('');
++    try {
++      await grantProjectAccess(scope, caps);
++    } catch (cause) {
++      fail(pluginError(cause));
++    } finally {
++      setBusy(false);
++    }
++  }
++  return (
++    <section aria-label="当前项目权限" className="plugin-security-chrome bg-muted/50 flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2 text-xs">
++      <ShieldCheck className="size-4 shrink-0" />
++      <div className="min-w-0 flex-1 basis-52 leading-5">
++        <p className="font-medium wrap-anywhere">{name} · {scope.key} · {scope.project || '请先选择本机项目'}</p>
++        {missing.map((cap) => <p className="text-muted-foreground" key={cap}>{permissions[cap]}</p>)}
++        {error && <p role="alert" className="text-destructive">{error}</p>}
++      </div>
++      {missing.includes('workspace:read') && missing.length > 1 && (
++        <Button variant="outline" size="sm" disabled={busy || !scope.identity} onClick={() => void allow(['workspace:read'])}>允许读取当前项目</Button>
++      )}
++      <Button size="sm" disabled={busy || !scope.identity} onClick={() => void allow(missing)}>
++        {busy && <LoaderCircle className="size-3.5 motion-safe:animate-spin" />}
++        {missing.length === 1 && missing[0] === 'testing:trial' ? '允许网页试跑' : '允许当前项目'}
++      </Button>
++    </section>
++  );
++}
+diff --git a/src/chat/plugins/use-market-operations.ts b/src/chat/plugins/use-market-operations.ts
+index d792492..0e25dee 100644
+--- a/src/chat/plugins/use-market-operations.ts
++++ b/src/chat/plugins/use-market-operations.ts
+@@ -1,7 +1,8 @@
+ import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+ import { PluginService, type PluginReview, type PluginSnapshot, type Release, type Source } from '../../mygo';
+ import { useShellActions } from '../store';
+-import { pluginError, refreshPlugins } from './client';
++import { grantProjectAccess, pluginError, refreshPlugins } from './client';
++import { isRead, pluginRef } from './model';
+ import { themeChoice } from './theme-choice';
+ import type { PluginListEntry as Entry } from './market';
+ import type { CatalogCardHandlers } from './cards';
+@@ -153,8 +154,12 @@ export function useMarketOperations(
+     const { source, manifest } = review.release;
+     run(() => check(source, manifest.key, manifest.hash), manifest.key);
+   }
+-  function accept() {
+-    if (!review || needsReview || staged.current !== review.id) return;
++  function accept(access?: 'project' | 'worklog') {
++    if (!review || !snapshot || needsReview || staged.current !== review.id) return;
++    const manifest = review.release.manifest;
++    const scope = pluginRef(snapshot, manifest);
++    const grants = access === 'project' && scope.identity ? manifest.capabilities.filter(isRead) : [];
++    const worklog = access === 'worklog' && manifest.capabilities.includes('worklog:manage');
+     const started = session.current;
+     run(async () => {
+       // Install consumes the approval even when publishing fails. A retry must
+@@ -167,6 +172,19 @@ export function useMarketOperations(
+         throw e;
+       }
+       if (started !== session.current) return;
++      if (grants.length || worklog) {
++        await refreshPlugins();
++        if (started !== session.current) return;
++        try {
++          if (worklog) {
++            await PluginService.grant(scope, 'worklog:manage', '', true);
++            await refreshPlugins();
++          } else await grantProjectAccess(scope, grants);
++        } catch (error) {
++          actions.notifyToast('插件已安装，请在插件详情中核对权限。' + pluginError(error));
++        }
++        if (started !== session.current) return;
++      }
+       if (!review.replaces && review.release.manifest.execution === 'data') await applyAppearance(review.release);
+       if (started !== session.current) return;
+       if (queue.length > 1) {
+diff --git a/src/chat/plugins/use-plugin-projects.ts b/src/chat/plugins/use-plugin-projects.ts
+new file mode 100644
+index 0000000..97215d6
+--- /dev/null
++++ b/src/chat/plugins/use-plugin-projects.ts
+@@ -0,0 +1,78 @@
++import { createContext, useContext, useState } from 'react';
++import { projectNameFor } from '../lib/sidebar-projects';
++import { WorktreeCatalogContext } from '../lib/use-worktree-catalog';
++import { useShellFields } from '../store';
++import { usePlugins } from './client';
++import { hasGrant, pendingProjectGrants, projectCapability, resolvePluginPage, type PluginPageTarget } from './model';
++import { pageKey } from './page-assets';
++
++// An iframe can suggest the position of its button, never a project or grant.
++// Invalid or out-of-frame coordinates fall back to the Work toolbar.
++export function projectAnchor(frame: HTMLIFrameElement, params: unknown) {
++  const rect = (params as { anchor?: DOMRectInit } | null)?.anchor;
++  if (!rect) return;
++  const { x, y, width, height } = rect;
++  if (
++    typeof x !== 'number' || typeof y !== 'number' || typeof width !== 'number' || typeof height !== 'number' ||
++    ![x, y, width, height].every(Number.isFinite) || x < 0 || y < 0 || width <= 0 || height <= 0 ||
++    x + width > frame.clientWidth + 1 || y + height > frame.clientHeight + 1
++  ) return;
++  return {
++    frame,
++    getBoundingClientRect() {
++      const bounds = frame.getBoundingClientRect();
++      return new DOMRect(bounds.x + x, bounds.y + y, width, height);
++    },
++  };
++}
++type Anchor = ReturnType<typeof projectAnchor>;
++export const ProjectPickerContext = createContext<{
++  key: string;
++  displayName: string;
++  open: (anchor?: Anchor) => void;
++  setBlocked: (blocked: boolean) => void;
++} | null>(null);
++
++export const projectMethods = ['work.openProjectPicker', 'work.currentProject', 'work.setProjectSwitchBlocked'];
++
++export function usePluginProjects(target: PluginPageTarget | null) {
++  const catalog = useContext(WorktreeCatalogContext);
++  const { shell } = useShellFields('workspace');
++  const { snapshot } = usePlugins();
++  const [opened, show] = useState<{ target: PluginPageTarget; anchor: Anchor } | null>(null);
++  const [blockedPage, block] = useState<PluginPageTarget | null>(null);
++  const page = target && resolvePluginPage(snapshot, target);
++  if (!target || !catalog || !page) return null;
++  const install = snapshot?.installed.find((i) => i.current.manifest.key === target.scope.key);
++  const path = target.scope.project;
++  if (!install || shell.workspace.path !== path) return null;
++  const name = catalog.projectMeta[path]?.displayName || projectNameFor(path, shell.workspace.recent);
++  const capability = projectCapability(page);
++  const open = (anchor?: Anchor) => show({ target, anchor });
++  // All pages get the host toolbar. Only an authorized sandbox can read its name.
++  const bridge = {
++    key: pageKey(target),
++    displayName: capability && hasGrant(install, target.scope, capability) ? name : '',
++    open,
++    setBlocked: (blocked: boolean) => block(blocked ? target : null),
++  };
++  // Message access is optional until the user explicitly selects a message.
++  const missing = pendingProjectGrants(install, target.scope).filter((cap) => cap !== 'chat:read');
++  return {
++    bridge,
++    missing,
++    control: {
++      name,
++      path,
++      open,
++      expanded: opened?.target === target,
++      anchor: opened?.target === target ? opened.anchor : undefined,
++      catalog,
++      target,
++      blocked: blockedPage === target,
++      close: () => show(null),
++    },
++  };
++}
++
++export type ProjectControl = NonNullable<ReturnType<typeof usePluginProjects>>['control'];
+diff --git a/src/chat/store.tsx b/src/chat/store.tsx
+index a1b6099..4dc2118 100644
+--- a/src/chat/store.tsx
++++ b/src/chat/store.tsx
+@@ -2,6 +2,8 @@ import { initialWorkspace as readInitialWorkspace } from './lib/initial-workspac
+ import { requestNativeChatMessageReveal } from './lib/message-reveal';
+ import {
+   clearPluginTheme,
++  ensureWorkerStarted,
++  refreshPlugins,
+   getPlugins,
+   hasSelectedPanel,
+   localPlugins,
+@@ -738,6 +740,7 @@ export type ShellActions = {
+   openSettings: (section?: SettingsSectionId, projectPath?: string | null, target?: string) => void;
+   closeSettings: () => void;
+   openPluginPage: (target: PluginPageTarget) => void;
++  switchPluginProject: (from: PluginPageTarget, path: string) => Promise<boolean>;
+   openWorklogSource: (route: {
+     kind: string;
+     path?: string;
+@@ -7365,6 +7368,48 @@ function createChatStore() {
+       }
+       throw new Error('原会话已关闭或无法定位，日志摘录仍保留');
+     },
++    switchPluginProject: async (from, path) => {
++      const page = resolvePluginPage(getPlugins(), from);
++      if (
++        model.pluginPage !== from ||
++        !page ||
++        model.workspaceBusy ||
++        model.gitBusy ||
++        !model.workspace.recent.some((project) => project.path === path)
++      )
++        return false;
++      if (path === model.workspace.path) return true;
++      // Let normal workspace selection retire the old page and its grants. Only
++      // re-open this exact release if no newer navigation overtook the switch.
++      const selection = { stillOpen: false };
++      const changed = await openProject(path, () => {
++        selection.stillOpen = model.pluginPage === from;
++      });
++      if (!changed || !selection.stillOpen || model.workspace.path !== path) return false;
++      const route = fileRouteRequest;
++      const stillCurrent = () => route === fileRouteRequest && !model.workspaceBusy && model.workspace.path === path;
++      const snapshot = await refreshPlugins();
++      if (!stillCurrent()) return false;
++      if (!snapshot || snapshot.project !== path || !snapshot.identity) {
++        notifyToast('项目已切换，未能读取新项目的插件权限，请重新打开插件。');
++        return false;
++      }
++      const scope = { ...from.scope, project: path, epoch: snapshot.epoch, identity: snapshot.identity };
++      const target = { panel: from.panel, scope };
++      const install = snapshot.installed.find((i) => i.current.manifest.key === scope.key);
++      if (!install || !resolvePluginPage(snapshot, target)) {
++        notifyToast('项目已切换，原插件已更新或停用，请重新打开。');
++        return false;
++      }
++      shellActions.openPluginPage(target);
++      // Resume only a Worker already trusted for this exact release.
++      if (install.current.manifest.main && install.trusted && !install.running && model.pluginPage === target) {
++        void ensureWorkerStarted(scope, install, async () => null).catch((error) => {
++          if (model.pluginPage === target) notifyToast(String(error));
++        });
++      }
++      return true;
++    },
+     openPluginPage: (target) =>
+       leaveSettings(() => {
+         if (target.scope.project !== model.workspace.path || !resolvePluginPage(getPlugins(), target)) return;
+diff --git a/tests/browser/plugins.mjs b/tests/browser/plugins.mjs
+index 38b1e58..f10c04e 100644
+--- a/tests/browser/plugins.mjs
++++ b/tests/browser/plugins.mjs
+@@ -190,6 +190,11 @@ function fixture({ packages, bundles, assets, files, content, documents, catalog
+         entry.running = false;
+         return;
+       case 'PluginService.Grant':
++        if (op === 'worklog:manage') {
++          if (args[2] !== '') throw new Error('invalid worklog scope');
++          entry.worklogSince = args[3] ? Date.now() : 0;
++          return;
++        }
+         if (args[3]) entry.grants.push({ project: key.project, identity: key.identity, capability: op });
+         else entry.grants = entry.grants.filter((g) => g.capability !== op);
+         return;
+@@ -5029,3 +5034,261 @@ if (process.env.WORK_PLUGIN_TIMINGS) {
+     });
+   }
+ }
++
++async function projectPicker(t, capabilities = ['workspace:read', 'storage:own']) {
++  const data = buildCenter();
++  data.packages[0].manifest.capabilities = capabilities;
++  data.assets['local.build-center/leftSidebar/build'] =
++    '<button>选择项目</button><button id="block">暂停切换</button><output></output><script>' +
++    'const guard=document.getElementById("block");guard.onclick=async()=>{const blocked=guard.textContent==="暂停切换";' +
++    'await work.host.call("work.setProjectSwitchBlocked",{blocked});guard.textContent=blocked?"恢复切换":"暂停切换"};' +
++    'async function current(){document.querySelector("output").textContent=JSON.stringify(await work.host.call("work.currentProject"))}' +
++    'work.on("host.methodsChanged",current);current();document.querySelector("button").onclick=(e)=>work.host.call("work.openProjectPicker",{anchor:e.currentTarget.getBoundingClientRect().toJSON()})</script>';
++  const { page, byName } = await open(t, data);
++  await page.locator('[data-app-rail-item="panel:local.build-center/build"]').click();
++  const frame = page.frameLocator('#plugin-page iframe');
++  const menu = page.locator('[data-plugin-project-picker]');
++  const current = (name) => frame.getByText(name ? JSON.stringify({ displayName: name }) : 'null', { exact: true }).waitFor();
++  const choose = (name) => menu.getByRole('option').filter({ hasText: name }).click();
++  return { page, byName, frame, menu, choose, current };
++}
++
++test('工作区项目选择器由 Work 展示，切换后继续打开同一插件，逐个项目确认权限', async (t) => {
++  const { page, byName, frame, menu, choose, current } = await projectPicker(t);
++  await current();
++  await byName('允许当前项目').click();
++  await current('alpha');
++  await frame.getByRole('button', { name: '选择项目' }).click();
++  await menu.waitFor();
++  const trigger = await frame.getByRole('button', { name: '选择项目' }).boundingBox();
++  const bounds = await menu.boundingBox();
++  assert.ok(Math.abs(bounds.x - trigger.x) <= 1 && Math.abs(bounds.y - trigger.y - trigger.height - 4) <= 1);
++  assert.equal(await page.getByRole('dialog').count(), 0);
++  assert.equal(await byName('切换项目').count(), 0);
++  const rows = menu.getByRole('option');
++  assert.deepEqual(await rows.evaluateAll((items) => items.map((item) => item.title)), ['/alpha', '/beta', '/gamma']);
++  await menu.getByLabel('搜索工作区项目').fill('bet');
++  assert.equal(await menu.getByRole('option').count(), 1);
++  await menu.getByLabel('搜索工作区项目').press('Enter');
++  await byName('允许当前项目').waitFor();
++  await menu.waitFor({ state: 'hidden' });
++  assert.equal(await page.getByRole('dialog').count(), 0);
++  await byName('切换工作区项目 · beta').waitFor();
++  await current();
++  assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants.map((g) => g.project)), ['/alpha']);
++  await byName('允许当前项目').click();
++  await current('beta');
++  await frame.getByRole('button', { name: '选择项目' }).click();
++  await choose('alpha');
++  await byName('切换工作区项目 · alpha').waitFor();
++  await current('alpha');
++  assert.equal(await byName('允许当前项目').count(), 0);
++  assert.deepEqual(await page.evaluate(() => window.selections), ['/beta', '/alpha']);
++  assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants.map((g) => g.project)), ['/alpha', '/beta']);
++});
++
++test('工作区项目选择器同步别名、隐藏和排序，取消、草稿阻止和离线均保留原项目', async (t) => {
++  const { page, byName, frame, menu, choose, current } = await projectPicker(t);
++  await current();
++  await byName('允许当前项目').click();
++  await current('alpha');
++  await page.evaluate(() => {
++    function preference(key, value) {
++      localStorage.setItem(key, JSON.stringify(value));
++      window.dispatchEvent(new StorageEvent('storage', { key }));
++    }
++    preference('work-sidebar-project-meta', {
++      '/alpha': { displayName: '聊天项目' },
++      '/beta': { displayName: '测试项目' },
++      '/gamma': { hidden: true },
++    });
++    preference('work:sidebar-layout:v1', { order: ['/beta', '/alpha'] });
++    window.unavailablePath = '/beta';
++  });
++  await current('聊天项目');
++  const trigger = byName('切换工作区项目 · 聊天项目');
++  await frame.getByRole('button', { name: '暂停切换' }).click();
++  await frame.getByRole('button', { name: '恢复切换' }).waitFor();
++  await trigger.click();
++  const list = menu.getByRole('option');
++  assert.deepEqual(await list.evaluateAll((rows) => rows.map((row) => row.title)), ['/beta', '/alpha']);
++  assert.equal(await list.first().getAttribute('aria-disabled'), 'true');
++  await menu.getByRole('status').waitFor();
++  await page.keyboard.press('Escape');
++  await menu.waitFor({ state: 'hidden' });
++  assert.deepEqual(await page.evaluate(() => window.selections), []);
++  await frame.getByRole('button', { name: '恢复切换' }).click();
++  await frame.getByRole('button', { name: '暂停切换' }).waitFor();
++  await trigger.press('ArrowDown');
++  await menu.getByLabel('搜索工作区项目').fill('gamma');
++  await menu.getByText('没有匹配的项目').waitFor();
++  await menu.getByLabel('搜索工作区项目').fill('/beta');
++  await choose('测试项目');
++  await menu.getByRole('alert').filter({ hasText: /无法切换项目/ }).waitFor();
++  await page.keyboard.press('Escape');
++  await menu.waitFor({ state: 'hidden' });
++  await page.locator('[aria-label="切换工作区项目 · 聊天项目"]:focus').waitFor();
++  await current('聊天项目');
++  assert.deepEqual(await page.evaluate(() => window.selections), ['/beta']);
++  assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants.map((g) => g.project)), ['/alpha']);
++});
++
++test('工作区项目选择器不会在切换期间打开已被替换的插件版本', async (t) => {
++  const { page, byName, choose, current } = await projectPicker(t);
++  await current();
++  await page.evaluate(() => {
++    window.delaySelection = true;
++  });
++  await byName('切换工作区项目 · alpha').click();
++  await choose('beta');
++  await page.waitForFunction(() => !!window.selectNow);
++  await page.evaluate(() => {
++    window.pluginState.installed[0].current.manifest.hash = 'v2';
++    window.selectNow();
++  });
++  await page.getByText(/原插件已更新或停用/).waitFor();
++  assert.equal(await page.locator('#plugin-page iframe').count(), 0);
++  assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants), []);
++});
++
++test('工作区项目选择器可用于无读取权限的插件，不向插件公开项目也不产生授权', async (t) => {
++  const data = buildCenter();
++  data.assets['local.build-center/leftSidebar/build'] =
++    '<output></output><script>document.querySelector("output").textContent=String(work.host.has("work.currentProject"))</script>';
++  const { page, byName } = await open(t, { ...data, theme: 'dark' });
++  await page.locator('[data-app-rail-item="panel:local.build-center/build"]').click();
++  const frame = page.frameLocator('#plugin-page iframe');
++  await frame.getByText('false').waitFor();
++  await page.setViewportSize({ width: 490, height: 570 });
++  await byName('切换工作区项目 · alpha').click();
++  const menu = page.locator('[data-plugin-project-picker]');
++  const box = await menu.boundingBox();
++  assert.ok(box.x >= 0 && box.x + box.width <= 490);
++  await menu.getByRole('option').filter({ hasText: 'beta' }).click();
++  await byName('切换工作区项目 · beta').waitFor();
++  await frame.getByText('false').waitFor();
++  assert.deepEqual(await page.evaluate(() => window.selections), ['/beta']);
++  assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants), []);
++});
++
++test('插件授权一次开通工作区读取与本机测试，保留单独的消息权限，不重复申请', async (t) => {
++  const { page, byName, current } = await projectPicker(t, ['workspace:read', 'testing:desktop', 'chat:read', 'agent:launch']);
++  await current();
++  await byName('允许当前项目').click();
++  await current('alpha');
++  await page.getByRole('region', { name: '当前项目权限' }).waitFor({ state: 'hidden' });
++  assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants.map((g) => g.capability)), ['workspace:read', 'testing:desktop']);
++  assert.equal(await page.getByRole('dialog').count(), 0);
++  await byName('切换工作区项目 · alpha').click();
++  await page.locator('[data-plugin-project-picker]').getByRole('option').filter({ hasText: 'alpha' }).click();
++  assert.deepEqual(await page.evaluate(() => window.selections), []);
++  assert.equal(await page.evaluate(() => window.calls.filter(([m]) => m === 'PluginService.Grant').length), 2);
++});
++
++test('插件授权 · 部分成功后重试只申请余下的权限', async (t) => {
++  const { page, byName, current } = await projectPicker(t, ['workspace:read', 'testing:desktop']);
++  await current();
++  await page.evaluate(() => {
++    const call = window.mygo.callWith;
++    window.grantAttempts = [];
++    window.mygo.callWith = async (method, args, opts) => {
++      if (method === 'PluginService.Grant') {
++        window.grantAttempts.push(args[1]);
++        if (window.grantAttempts.length === 2) throw new Error('本机测试授权暂时不可用');
++      }
++      return call(method, args, opts);
++    };
++  });
++  await byName('允许当前项目').click();
++  await current('alpha');
++  const access = page.getByRole('region', { name: '当前项目权限' });
++  await access.getByRole('alert').filter({ hasText: '本机测试授权暂时不可用' }).waitFor();
++  await byName('允许当前项目').click();
++  await access.waitFor({ state: 'hidden' });
++  assert.deepEqual(await page.evaluate(() => window.grantAttempts), ['workspace:read', 'testing:desktop', 'testing:desktop']);
++  assert.equal(await page.getByRole('dialog').count(), 0);
++});
++
++test('工作区项目选择器切换后自动恢复同版本受信任的 Worker，无需再次审阅', async (t) => {
++  const { page, byName, second, frame } = await workerMenus(t);
++  await second.click();
++  await frame.getByText('日志整页').waitFor();
++  await page.evaluate(() => {
++    const call = window.mygo.callWith;
++    window.mygo.callWith = async (method, args, opts) => {
++      const result = await call(method, args, opts);
++      if (method === 'AppService.SelectWorkspace' || method === 'AppService.SelectWorkspaceAtRef') {
++        window.pluginState.installed[1].running = false;
++      }
++      return result;
++    };
++  });
++  await byName('切换工作区项目 · alpha').click();
++  await page.locator('[data-plugin-project-picker]').getByRole('option').filter({ hasText: 'beta' }).click();
++  await byName('切换工作区项目 · beta').waitFor();
++  await frame.getByText('日志整页').waitFor();
++  assert.deepEqual(await page.evaluate(() => window.starts), ['local.second', 'local.second']);
++  assert.equal(await page.evaluate(() => window.calls.some(([m]) => m === 'PluginService.Review')), false);
++  assert.equal(await page.getByRole('dialog').count(), 0);
++});
++
++test('插件详情批量授权仅包含本版本尚未开启的项目权限，可以单独撤销', async (t) => {
++  const data = buildCenter();
++  data.packages[0].manifest.capabilities = ['workspace:read', 'agent:read', 'chat:read', 'storage:own', 'agent:launch'];
++  const { page, rail, byName } = await open(t, data);
++  await rail.click();
++  await page.locator('[data-plugin-key="local.build-center"] [data-plugin-row-name]').first().click();
++  await page.getByRole('tab', { name: '权限', exact: true }).click();
++  await byName('允许当前项目').first().click();
++  await byName('撤销授权').waitFor();
++  await byName('一键授权当前项目').click();
++  await byName('撤销授权').nth(2).waitFor();
++  assert.equal(await byName('一键授权当前项目').count(), 0);
++  assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants.map((g) => g.capability)), ['workspace:read', 'agent:read', 'chat:read']);
++  await byName('撤销授权').last().click();
++  await byName('允许当前项目').waitFor();
++  assert.equal(await byName('撤销授权').count(), 2);
++});
++
++test('插件授权 · 工作日志需要明确选择本机范围，安装后可以撤销', async (t) => {
++  const { page, rail, byName } = await open(t, { withTask: false });
++  await page.evaluate((pkg) => {
++    pkg.manifest.capabilities = ['worklog:manage', 'storage:own'];
++    window.manualPackage = pkg;
++  }, sample);
++  await rail.click();
++  await byName('添加插件').click();
++  await page.getByRole('menuitem', { name: '从文件夹…' }).click();
++  const dialog = page.getByRole('dialog');
++  await dialog.getByRole('textbox', { name: '插件文件夹路径' }).fill('/tmp/example');
++  await dialog.getByRole('button', { name: '安装', exact: true }).click();
++  await dialog.getByText(/从现在起记录本机所有现有和新增项目/).waitFor();
++  assert.equal(await byName('安装并授权').count(), 0);
++  await byName('安装并授权工作日志').click();
++  await page.locator('[data-plugin-details="local.sample"]').waitFor();
++  await page.getByRole('tab', { name: '权限', exact: true }).click();
++  await byName('撤销工作日志授权').click();
++  await byName('允许本机所有项目').waitFor();
++  assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants), []);
++});
++
++for (const combined of [true, false]) {
++  test('插件授权 · ' + (combined ? '安装时一并授权当前项目' : '仅安装不触发任何授权'), async (t) => {
++    const { page, rail, byName } = await open(t, { withTask: false });
++    await page.evaluate((pkg) => {
++      pkg.manifest.capabilities = ['workspace:read', 'chat:read', 'storage:own', 'agent:launch', 'automation:write'];
++      window.manualPackage = pkg;
++    }, sample);
++    await rail.click();
++    await byName('添加插件').click();
++    await page.getByRole('menuitem', { name: '从文件夹…' }).click();
++    const dialog = page.getByRole('dialog');
++    await dialog.getByRole('textbox', { name: '插件文件夹路径' }).fill('/tmp/example');
++    await dialog.getByRole('button', { name: '安装', exact: true }).click();
++    await dialog.getByText(/将为 .*alpha/).waitFor();
++    await byName(combined ? '安装并授权' : '确认安装').click();
++    await page.locator('[data-plugin-details="local.sample"]').waitFor();
++    assert.equal(await dialog.count(), 0);
++    assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants.map((g) => g.capability)), combined ? ['workspace:read', 'chat:read'] : []);
++  });
++}
+diff --git a/tests/browser/support/desktop-window.mjs b/tests/browser/support/desktop-window.mjs
+index 042fb8a..16962b5 100644
+--- a/tests/browser/support/desktop-window.mjs
++++ b/tests/browser/support/desktop-window.mjs
+@@ -151,7 +151,7 @@ try {
+       await shot('work-editor');
+     }
+     await button('审阅运行').click();
+-    await button('交给 Work 确认').click();
++    if (!(await plugin.locator('html').evaluate(() => window.work.host.reviewsTestRuns))) await button('交给 Work 确认').click();
+     await review.waitFor();
+     assert.doesNotMatch(await review.innerText(), /样例/);
+     assert.match(await review.innerText(), /2 字/);

@@ -31,7 +31,7 @@ func TestLocalBuildCenterPackage(t *testing.T) {
 		if m.Key != "local.build-center" || len(m.Problems) != 0 {
 			t.Fatalf("%s %v", m.Key, m.Problems)
 		}
-		if m.Main != "worker.mjs" || m.Execution != "trusted-worker" || len(m.Capabilities) != 2 || !slices.Contains(m.Capabilities, "agent:launch") || !slices.Contains(m.Capabilities, "storage:own") || len(m.Tasks) != 1 {
+		if m.Main != "worker.mjs" || m.Execution != "trusted-worker" || len(m.Capabilities) != 3 || !slices.Contains(m.Capabilities, "build:automation") || !slices.Contains(m.Capabilities, "agent:launch") || !slices.Contains(m.Capabilities, "storage:own") || len(m.Tasks) != 1 {
 			t.Fatal("unexpected capabilities")
 		}
 		for _, surface := range []string{"panels", "leftSidebar"} {

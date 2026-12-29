@@ -1,4 +1,6 @@
-import { spawn } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { writeFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -7,10 +9,60 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { dir, inlineEntry } from './entry.mts';
-import { extraJobs } from './fixtures.mts';
+import { extraJobs, front } from './fixtures.mts';
 
 import { test } from 'node:test';
 import { localOps } from './server.mts';
+test('真实 Work 调度器在未打开面板时运行插件、跟踪回执、处理成功动作和重复投递', async (t) => {
+  const { root, calls, sessions } = await localOps(t);
+  const work = process.env.WORK_SOURCE || join(import.meta.dirname, '../../../应用/chat');
+  const overlay = join(root, 'integration.json');
+  await writeFile(
+    overlay,
+    JSON.stringify({
+      Replace: {
+        [join(work, 'internal/backend/local_pipeline_test.go')]: join(import.meta.dirname, 'automation.test.go.txt'),
+      },
+    }),
+  );
+  const { stdout } = await promisify(execFile)(
+    'go',
+    [
+      'test',
+      '-mod=readonly',
+      '-overlay',
+      overlay,
+      '-count=1',
+      '-run',
+      '^TestBuildCenterBackgroundIntegration$',
+      '-v',
+      './internal/backend',
+    ],
+    {
+      cwd: work,
+      timeout: 120_000,
+      env: {
+        ...process.env,
+        GOPROXY: 'off',
+        BUILD_CENTER_FOLDER: dir,
+        BUILD_CENTER_TEST_PROFILE: root,
+        BUILD_CENTER_TEST_DRAFT: JSON.stringify({ mode: 'build', draft: front }),
+      },
+    },
+  ).catch((e) => {
+    throw Error(e.stdout || e.stderr || e.message);
+  });
+  assert.match(stdout, /--- PASS/);
+  const triggers = calls.filter((c) => c.tool.startsWith('trigger_'));
+  assert.equal(triggers.length, 2);
+  for (const c of triggers)
+    assert.deepEqual(c.args, {
+      job_name: front.target.key,
+      params: { BRANCH: '9.3.0.release', IMAGE_TAG: 'latest', cps_frontend: true },
+    });
+  assert.equal(sessions.size, 0);
+});
+
 test('Work 沙箱内预览构建记录', async () => {
   const work = process.env.WORK_SOURCE || join(import.meta.dirname, '../../../应用/chat');
   const { outputFiles } = await build({

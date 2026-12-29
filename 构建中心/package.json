@@ -1,6 +1,6 @@
 {
   "name": "work-build-center",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "private": true,
   "description": "通过 masterlink-ops 选择产品或项目流水线，核对参数后发起构建，跟踪进度和日志。支持离线对照。",
   "type": "module",

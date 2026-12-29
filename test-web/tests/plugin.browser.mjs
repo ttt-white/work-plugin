@@ -311,8 +311,13 @@ test('工作区选择交由 Work，授权后加载旧用例，未保存时保护
   await f.getByText('选择并授权工作区项目', { exact: true }).waitFor();
   assert.equal(await name.count(), 0);
   assert.ok(!calls.some(({ method }) => method.startsWith('storage.')));
+  const anchor = () => picker.evaluate((el) => {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    return { x, y, width, height };
+  });
+  assert.equal(await picker.getAttribute('aria-haspopup'), 'listbox');
   await picker.click();
-  assert.deepEqual(calls.find((c) => c.method === 'work.openProjectPicker')?.payload, {});
+  assert.deepEqual(calls.find((c) => c.method === 'work.openProjectPicker')?.payload, { anchor: await anchor() });
   granted = true;
   await emit('host.methodsChanged');
   await picker.getByText('聊天项目').waitFor();
@@ -325,8 +330,9 @@ test('工作区选择交由 Work，授权后加载旧用例，未保存时保护
   assert.equal(calls.filter((c) => c.method === 'work.openProjectPicker').length, 1);
   await click('保存用例');
   await f.getByRole('checkbox', { name: '勾选 11' }).waitFor();
-  await picker.click();
+  await picker.press('ArrowDown');
   assert.equal(lastBlocked(), false);
+  assert.deepEqual(calls.findLast((c) => c.method === 'work.openProjectPicker')?.payload, { anchor: await anchor() });
   assert.equal(calls.filter((c) => c.method === 'work.openProjectPicker').length, 2);
   await click('资产');
   await f.getByRole('button', { name: /^分组/ }).click();

@@ -52,6 +52,10 @@ func TestTrialPluginInstall(t *testing.T) {
 		if slices.Contains(methods, "testing.runs.preview") != (kind == "leftSidebar") || !slices.Contains(methods, "testing.trial.status") {
 			t.Fatalf("missing trial access or wrong surface %s", kind)
 		}
+		canSetVideo := kind == "leftSidebar" && slices.Contains(webMethods, "testing.trial.setVideo")
+		if slices.Contains(methods, "testing.trial.setVideo") != canSetVideo || slices.Contains(methods, "testing.assets.settings") {
+			t.Fatalf("unexpected recording settings access on %s", kind)
+		}
 		view := "page"
 		if kind == "panels" {
 			view = "panel"

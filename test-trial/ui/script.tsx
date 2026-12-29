@@ -233,7 +233,10 @@ export function ScriptEditor({ session, state, open }: ScreenProps & { open: Ope
                 size="sm"
                 disabled={busy || !source || !!issue || !!issueScript || !session.api.supportsRuns()}
                 onClick={() => {
-                  if (session.api.has('testing.runtime.status') && nextComponent(state.runtime, form.browser)) {
+                  if (
+                    session.api.has('testing.runtime.status') &&
+                    nextComponent(state.runtime, form.browser, state.library.video)
+                  ) {
                     open('environment');
                     return;
                   }

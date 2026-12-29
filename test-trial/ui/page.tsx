@@ -41,6 +41,12 @@ function Page(props: ScreenProps) {
   const current = viewed ?? project.latest;
   const lastId = useRef(project.latest?.runId);
   const busy = !!state.busy || !!ticket;
+  const switchBlocked = busy || state.dirty || !!state.review || !!overlay;
+  useEffect(() => {
+    const { host } = session.api.work;
+    if (state.visible && host.has('work.setProjectSwitchBlocked'))
+      void host.call('work.setProjectSwitchBlocked', { blocked: switchBlocked }).catch(() => {});
+  }, [session, state.visible, state.revision, switchBlocked]);
   const panel = useRef<HTMLElement>(null);
   const filled = !!(
     draft.form.address ||
@@ -267,6 +273,7 @@ function Page(props: ScreenProps) {
               ref={panel}
               className={cn(
                 'trial-pane px-4 pt-4 pb-6 sm:px-5 min-[820px]:border-l xl:px-6',
+                activeTab === 'replay' && 'trial-replay',
                 activeTab === 'task' && 'hidden',
               )}
             >

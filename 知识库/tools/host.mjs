@@ -25,7 +25,7 @@ func TestLocalKnowledgeBaseLoad(t *testing.T) {
   tree,err:=ReadTree(os.Getenv("KB_PLUGIN_TEST_DIR"),false); if err!=nil {t.Fatal(err)}
   m,err:=Parse(tree,"");if err!=nil {t.Fatal(err)}
   if len(m.Problems)>0 || m.Execution!="trusted-worker" || m.Main!="worker.mjs" || len(m.Tasks)!=1 {t.Fatalf("%v %s %s",m.Problems,m.Main,m.Execution)}
-  if len(m.Items)!=1 || m.Items[0].Icon!="knowledge-base" || m.Items[0].LeftSidebarEntry!="page.html" { t.Fatal("missing panel icon or page") }
+  if len(m.Items)!=2 || m.Items[1].Action!="worker.run" || m.Items[0].Icon!="knowledge-base" || m.Items[0].LeftSidebarEntry!="page.html" { t.Fatal("missing panel icon or page") }
   for _,entry:=range []string{"panel.html","page.html"} {
     html,e:=tree.panelHTML(entry); if e!=nil || !strings.Contains(html,"root") {t.Fatalf("%s %v",entry,e)}
     if out:=os.Getenv("KB_HTML_OUTPUT");out!="" {if err:=os.WriteFile(out+"/"+entry,[]byte(html),0600);err!=nil {t.Fatal(err)}}

@@ -35,7 +35,8 @@ export function TaskEditor({ session, state, open }: ScreenProps & { open: Open 
   const filled = !!(form.prompt || form.address || form.outcome || draft.script.text);
   const supported = session.api.supportsRuns();
   const canImport = session.api.has('testing.drafts.importSelection');
-  const pendingRuntime = session.api.has('testing.runtime.status') && nextComponent(state.runtime, form.browser);
+  const pendingRuntime =
+    session.api.has('testing.runtime.status') && nextComponent(state.runtime, form.browser, state.library.video);
   const selected = modelName(state.library);
   const needsModel = session.api.has('testing.assets.list') && selected === '未配置';
   const update = (patch: Partial<Form>) => session.edit(editForm(draft, patch));
@@ -239,16 +240,21 @@ export function TaskEditor({ session, state, open }: ScreenProps & { open: Open 
           <p className="trial-help">
             {!supported
               ? state.accessIssue || '当前 Work 没有提供网页试跑接口，可以编辑、另存和预览。'
-              : pendingRuntime
-                ? '首次试跑需准备浏览器和测试组件，安装前会请你确认。'
-                : needsModel
-                  ? '点击「运行环境 → 配置模型」添加测试模型。试跑和聊天的模型配置相互独立。'
-                  : '模型将接收操作描述与页面截图，可能产生费用。'}
+              : pendingRuntime === 'ffmpeg'
+                ? '连续录屏需要 FFmpeg，请在「运行环境」中准备录屏组件。'
+                : pendingRuntime
+                  ? '首次试跑需准备浏览器和测试组件，安装前会请你确认。'
+                  : needsModel
+                    ? '点击「运行环境 → 配置模型」添加测试模型。试跑和聊天的模型配置相互独立。'
+                    : '模型将接收操作描述与页面截图，可能产生费用。'}
           </p>
           {form.address === example.address && <p className="trial-help">示例需先启动本地待办页，可换成自己的网址。</p>}
         </div>
       </div>
       <div className="task-actions mx-4 flex shrink-0 flex-col gap-2 border-t pt-3 pb-4 sm:mx-5 xl:mx-6">
+        {!ticket && supported && session.api.work.host.reviewsTestRuns && draft.script.text && (
+          <p className="trial-help">新试跑会替换当前脚本草稿。需要保留的修改请先另存。</p>
+        )}
         {ticket ? (
           <div className="flex items-center gap-2">
             <Spinner />

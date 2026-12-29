@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/class-names'
-import { doneCount, planRun, startRun, type Client } from '../domain/client.ts'
+import { doneCount, planRun, startRun, type Client, type Ticket } from '../domain/client.ts'
 import { active, when } from '../domain/model.ts'
 import type { LaunchRequest, RunSummary } from '../domain/types.ts'
 import { useQuery, useSession, useTask } from '../session.tsx'
@@ -17,11 +17,13 @@ export type Launch = (request: LaunchRequest, rerun?: boolean) => void
 export function RunDialog({
   input,
   rerun,
+  initialTicket,
   onClose,
   started,
 }: {
   input: LaunchRequest
   rerun?: boolean
+  initialTicket?: Ticket
   onClose: () => void
   started: (runId: string) => void
 }) {
@@ -33,8 +35,9 @@ export function RunDialog({
   const [initial] = useState({ revision: lib.revision, epoch })
   const stale = initial.epoch !== epoch || initial.revision !== lib.revision
   const request = useMemo(() => ({ ...input, keepOrigins: keep }), [input, keep])
-  const query = useQuery(session, JSON.stringify(request), (c) => planRun(c, request), !spent && !stale)
-  const ticket = query.data,
+  const original = !keep.length && initialTicket?.generation === client.generation ? initialTicket : undefined
+  const query = useQuery(session, JSON.stringify(request), (c) => planRun(c, request), !original && !spent && !stale)
+  const ticket = original ?? query.data,
     pv = ticket?.preview,
     plan = pv?.plan
   const issues = plan?.cases.filter((c) => c.issue) ?? []

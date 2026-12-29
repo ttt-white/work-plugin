@@ -120,6 +120,7 @@ function Result({ run, watching, watch, replay, back, edits }: Actions & { run: 
           <Details info={run}>
             <dt>流水线</dt>
             <dd className="font-mono">{run.job}</dd>
+            {run.automationRun && <><dt>自动化运行</dt><dd className="font-mono wrap-anywhere">{run.automationRun}</dd></>}
             {run.queueId && (
               <>
                 <dt>队列编号</dt>
@@ -260,7 +261,7 @@ export function History({
                 active === run && 'bg-accent',
               )}
             >
-              <span className="truncate text-[13px]">{run.title}</span>
+              <span className="truncate text-[13px]">{run.automationRun && '自动化 · '}{run.title}</span>
               <StateBadge state={run.state} />
               <span className="text-muted-foreground col-span-2 flex min-w-0 items-center gap-2 text-xs font-normal">
                 <span className="truncate">

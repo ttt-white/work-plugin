@@ -34,6 +34,17 @@ for (const browserType of [chromium, webkit])
       }
       assert.deepEqual(external, []);
     });
+    test('Work 可审阅完整步骤时直接交给 Work，插件内不再弹第二个确认框', async (t) => {
+      const { click, field, frame, calls, bind } = await fixture(t, browser);
+      await bind();
+      await field.fill(sample);
+      await field.evaluate(() => { window.work.host.reviewsTestRuns = true; });
+      await click('审阅运行');
+      await frame.getByText('5 / 5 通过').waitFor();
+      assert.equal(await frame.getByRole('dialog').count(), 0);
+      assert.equal(calls.filter((c) => c.key === 'testing.runs.preview').length, 1);
+      assert.equal(calls.filter((c) => c.key === 'testing.runs.start').length, 1);
+    });
     test('桌面主题、五步、取消、一次提交与只读回放', async (t) => {
       const { button, click, field, frame, calls, bind, check, capture } = await fixture(t, browser);
       await button('选择应用').waitFor();

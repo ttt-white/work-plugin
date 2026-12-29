@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
-  ChevronsUpDown,
   Download,
   Folder,
   FolderOpen,
@@ -26,6 +25,37 @@ import { cn } from '@/lib/class-names';
 import { Blank, IconButton, Menu, icons, toggle, type Props } from './kit.tsx';
 import { groupLabel, modes, type Group, type WebCase } from './model.ts';
 import { current, dirty, draftKeys } from './workspace.ts';
+
+export function ProjectPicker({ d, s }: Props) {
+  const project = d.client.display;
+  if (!d.client.canChooseProject)
+    return <span className="truncate text-[13px] font-medium" title={project}>{project || '请在 Work 工作区选择项目'}</span>;
+  function open(button: HTMLButtonElement) {
+    const { x, y, width, height } = button.getBoundingClientRect();
+    d.chooseProject({ x, y, width, height });
+  }
+  return (
+    <Button
+      size="toolbar"
+      variant="outline"
+      aria-label="切换工作区项目"
+      aria-haspopup="listbox"
+      title={project ? '切换工作区项目 · ' + project : '选择工作区项目'}
+      className="min-w-0 shrink grow justify-start gap-1.5"
+      disabled={s.busy || !!s.jobId}
+      onClick={(e) => open(e.currentTarget)}
+      onKeyDown={(e) => {
+        if (e.key !== 'ArrowDown' || e.nativeEvent.isComposing) return;
+        e.preventDefault();
+        open(e.currentTarget);
+      }}
+    >
+      <FolderOpen data-icon="inline-start" className="text-muted-foreground size-3.5" />
+      <span className="truncate">{project || '选择工作区项目'}</span>
+      <ChevronDown data-icon="inline-end" className="text-muted-foreground ml-auto size-3.5" />
+    </Button>
+  );
+}
 
 export function Tree({ d, s }: Props) {
   const [query, setQuery] = useState(''),
@@ -156,24 +186,7 @@ export function Tree({ d, s }: Props) {
       {(project || d.client.canChooseProject) && (
         <div className="flex min-w-0 shrink-0 items-center gap-2 border-b px-3 py-2">
           <span className="hint shrink-0">工作区</span>
-          {d.client.canChooseProject ? (
-            <Button
-              size="toolbar"
-              variant="outline"
-              aria-label="切换工作区项目"
-              aria-haspopup="dialog"
-              title={project ? '切换工作区项目 · ' + project : '选择并授权工作区项目'}
-              className="min-w-0 shrink grow justify-start gap-1.5"
-              disabled={s.busy || !!s.jobId}
-              onClick={d.chooseProject}
-            >
-              <FolderOpen data-icon="inline-start" className="text-muted-foreground size-3.5" />
-              <span className="truncate">{project || '选择并授权项目'}</span>
-              <ChevronsUpDown data-icon="inline-end" className="text-muted-foreground ml-auto size-3.5" />
-            </Button>
-          ) : (
-            <span className="truncate text-[13px] font-medium" title={project}>{project}</span>
-          )}
+          <ProjectPicker d={d} s={s} />
         </div>
       )}
       <header className="flex h-12 shrink-0 items-center gap-1 px-3">

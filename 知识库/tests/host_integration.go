@@ -5,6 +5,7 @@ package backend
 import (
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 	"time"
 	"ttjl/work/internal/plugins"
@@ -24,6 +25,19 @@ func TestKnowledgeBaseInstalledWorker(t *testing.T) {
 	}
 	if err = s.startWorker(ctx, 7, ref, request.ID, nil); err != nil {
 		t.Fatal(err)
+	}
+	action := m.Key + "/inventory"
+	review, err := s.reviewAction(ctx, 7, workerHandler, action, m.Hash, "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := AutomationConfig{Surface: "plugin", Agent: "plugin", PluginAction: action, PluginHash: m.Hash, PluginPlan: review.Plan}
+	if err = s.takeActionReview(7, c, review.Token, true, false); err != nil {
+		t.Fatal(err)
+	}
+	msg, err := s.runBackground(ctx, AutomationRunDetail{Config: c, Run: AutomationRun{ID: "inventory"}})
+	if err != nil || !strings.Contains(msg, "共 3 篇") {
+		t.Fatal(msg, err)
 	}
 	for _, surface := range []string{"leftSidebar", "panels"} {
 		s.mu.Lock()

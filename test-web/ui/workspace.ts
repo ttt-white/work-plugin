@@ -1,4 +1,5 @@
 import { Client, type Changes } from './client.ts';
+import type { ProjectAnchor } from '../src/sdk.ts';
 import {
   active,
   blank,
@@ -207,14 +208,14 @@ export class Workspace {
   close = () => {
     if (!this.state.busy) this.show();
   };
-  chooseProject = () => {
+  chooseProject = (anchor?: ProjectAnchor) => {
     const s = this.state;
     if (s.busy || s.modal || s.loading || !s.visible) return;
     if (s.jobId) return this.problem('请先结束当前录制，再切换工作区项目');
     if (this.client.display && Object.keys(s.drafts).some((id) => dirty(s, id)))
       return this.problem('有未保存的用例，请先保存或放弃修改再切换项目');
     this.patch({ error: '' });
-    void this.client.chooseProject().catch(this.problem);
+    void this.client.chooseProject(anchor).catch(this.problem);
   };
   start = () => {
     this.closed = false;
@@ -660,6 +661,12 @@ export class Workspace {
         s.workers !== this.state.workers
       )
         throw Error('运行条件已更改，请重新预览');
+      // Work shows the complete plan and owns the only execution confirmation.
+      // Keep local review whenever the user must resolve a mapping or schedule.
+      if (this.client.work?.host.reviewsTestRuns && !timed && !preview.plan.unmapped?.length && !previewProblem(preview)) {
+        await this.requestRun(preview.previewId);
+        return;
+      }
       this.show({ kind: 'preview', preview, request, timed, revision: s.assets.revision, generation: this.client.generation });
     });
   previewCases = (selected = false) => {
@@ -701,20 +708,23 @@ export class Workspace {
           this.note('已提交定时回归设置');
           return;
         }
-        const id = await this.client.start(reviewed.previewId);
-        this.show();
-        this.note('批次已提交');
-        if (!this.state.visible) return;
-        if (!this.state.pinned) {
-          await this.loadRun(id);
-          this.patch({ view: 'editor', zone: 'queue', queueOpen: true });
-        }
-        await this.reports();
+        await this.requestRun(reviewed.previewId);
       } catch (cause) {
         this.show();
         throw cause;
       }
     });
+  private async requestRun(previewId: string) {
+    this.show();
+    const id = await this.client.start(previewId);
+    this.note('批次已提交');
+    if (!this.state.visible) return;
+    if (!this.state.pinned) {
+      await this.loadRun(id);
+      this.patch({ view: 'editor', zone: 'queue', queueOpen: true });
+    }
+    await this.reports();
+  }
   stop = (runId: string) =>
     void this.act(async () => {
       await this.client.call('runs.stop', { runId });

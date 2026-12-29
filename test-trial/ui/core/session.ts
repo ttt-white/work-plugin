@@ -15,6 +15,7 @@ import {
   type Preview,
   type Run,
   type Runtime,
+  type VideoPolicy,
 } from './client.ts';
 import { asAsset, exportFile, makeRequest, newDraft, plan, sameTask, type Draft, type Launch } from './trial.ts';
 import {
@@ -358,7 +359,7 @@ export class TrialSession {
       if (message(error).includes('workspace:read') && this.api.has('testing.trial.status')) {
         this.patch({
           loading: false,
-          accessIssue: '请在助手整页顶部点击「允许读取当前项目」，再开启网页试跑。',
+          accessIssue: '请在页面顶部允许当前项目访问。也可以先仅读取项目，稍后开启网页试跑。',
           draftError: '',
           conflict: false,
         });
@@ -480,50 +481,54 @@ export class TrialSession {
       await this.flush();
       if (!this.live(epoch)) return;
       const preview = await this.api.preview(request);
-      if (this.live(epoch) && !this.state.conflict && this.state.project === project)
-        this.patch({ review: { preview, request, version: project.draft.script.version } });
+      if (!this.live(epoch) || this.state.conflict || this.state.project !== project) return;
+      const review = { preview, request, version: project.draft.script.version };
+      if (this.api.work.host.reviewsTestRuns) {
+        this.patch({ busy: 'start' });
+        await this.requestRun(epoch, review);
+      } else this.patch({ review });
     });
-  start = () =>
-    this.action('start', async (epoch) => {
-      const { review, project, workspace } = this.state;
-      if (!review || project.ticket || this.state.conflict || !this.api.supportsRuns()) return;
-      const verify = review.preview.script;
-      if (JSON.stringify(makeRequest(project.draft, verify)) !== JSON.stringify(review.request))
-        throw Error('输入已变化，请重新核对。');
-      this.closeReview();
-      const context = await this.api.workspace();
+  start = () => this.action('start', (epoch) => this.requestRun(epoch, this.state.review));
+  private async requestRun(epoch: number, review?: Review) {
+    const { project, workspace } = this.state;
+    if (!review || project.ticket || this.state.conflict || !this.api.supportsRuns()) return;
+    const verify = review.preview.script;
+    if (JSON.stringify(makeRequest(project.draft, verify)) !== JSON.stringify(review.request))
+      throw Error('输入已变化，请重新核对。');
+    this.closeReview();
+    const context = await this.api.workspace();
+    if (!this.live(epoch) || this.state.project !== project || this.state.conflict) return;
+    if (!workspace || context?.workspaceId !== workspace) {
+      void this.refresh();
+      return;
+    }
+    const ticket = startTicket(project.draft, verify);
+    this.lookupAttempts = 0;
+    this.update({ ...project, ticket });
+    try {
+      await this.flush();
+    } catch (e) {
+      if (this.live(epoch)) this.update(project);
+      throw e;
+    }
+    if (!this.live(epoch)) return;
+    try {
+      const runId = await this.api.start(review.preview.previewId, ticket.requestId);
       if (!this.live(epoch)) return;
-      if (!workspace || context?.workspaceId !== workspace) {
-        void this.refresh();
-        return;
-      }
-      const ticket = startTicket(project.draft, verify);
-      this.lookupAttempts = 0;
-      this.update({ ...project, ticket });
-      try {
-        await this.flush();
-      } catch (e) {
-        if (this.live(epoch)) this.update(project);
-        throw e;
-      }
+      this.update(attachRun(this.state.project, ticket, runId), true);
+      this.patch({ generationError: '', needsLookup: false });
+    } catch (error) {
       if (!this.live(epoch)) return;
-      try {
-        const runId = await this.api.start(review.preview.previewId, ticket.requestId);
-        if (!this.live(epoch)) return;
-        this.update(attachRun(this.state.project, ticket, runId), true);
-        this.patch({ generationError: '', needsLookup: false });
-      } catch (error) {
-        if (!this.live(epoch)) return;
-        if (launchRejected(error)) {
-          this.update(project, true);
-          if (message(error).includes('RUNTIME_')) void this.refreshRuntime(epoch).catch(() => {});
-          throw error;
-        }
-        // The host might have submitted the request even when the reply timed out.
-        this.patch({ needsLookup: true, syncError: '正在按原请求查询批次，未重复提交。' });
+      if (launchRejected(error)) {
+        this.update(project, true);
+        if (message(error).includes('RUNTIME_')) void this.refreshRuntime(epoch).catch(() => {});
+        throw error;
       }
-      await this.sync();
-    });
+      // The host might have submitted the request even when the reply timed out.
+      this.patch({ needsLookup: true, syncError: '正在按原请求查询批次，未重复提交。' });
+    }
+    await this.sync();
+  }
   private async saveProgress(ticket: Ticket, epoch: number, completed?: Run) {
     if (!this.panel || !ticket.runId || !this.live(epoch) || !this.api.has('storage.set')) return;
     const { workspace } = this.state;
@@ -675,6 +680,14 @@ export class TrialSession {
       this.closeReview();
       await this.api.model(this.state.library.revision, modelId);
       if (this.live(epoch)) await this.reloadLibrary(epoch);
+    });
+  setVideo = (video: VideoPolicy) =>
+    this.action('video', async (epoch) => {
+      const { library, project } = this.state;
+      if (!library.revision || project.ticket || library.video === video) return;
+      this.closeReview();
+      await this.api.setVideo(library.revision, video);
+      if (this.live(epoch)) await this.loadEnvironment(epoch);
     });
   checkEnvironment = () =>
     this.action('checkEnvironment', async (epoch) => {

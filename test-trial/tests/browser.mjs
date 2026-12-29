@@ -1,5 +1,6 @@
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 import { chromium, webkit } from 'playwright';
 import { fixture, methods, sampleCode } from './fixture.mjs';
@@ -41,6 +42,137 @@ for (const engine of [chromium, webkit]) {
     });
     after(async () => {
       await browser?.close();
+    });
+    test('22 步回放仅滚动列表，定位失败和尺寸变化后当前步仍完整可见', async (t) => {
+      const image =
+        'data:image/png;base64,' + readFileSync(new URL('../ui/example/done.png', import.meta.url)).toString('base64');
+      const items = Array.from({ length: 22 }, (_, i) => ({
+        seq: i + 1,
+        source: 'midscene',
+        title: '检查待办列表',
+        status: i === 18 ? 'failed' : 'passed',
+        detail: '确认待办的内容',
+        duration: 900,
+        at: 1800000000000 + i * 1000,
+        image: true,
+      }));
+      const f = fixture({
+        status: 'failed',
+        intercept(method) {
+          if (method === 'testing.replay.list') return { items };
+          if (method === 'testing.replay.image') return image;
+        },
+      });
+      const { page, frame, shot } = await mounted(t, browser, f, { width: 1240, height: 815 });
+      await click(frame, '填入示例');
+      await start(frame);
+      await visible(frame, '19 / 22');
+      await frame.locator('article img').waitFor();
+      const list = frame.getByRole('list', { name: '执行步骤' });
+      async function checkStep() {
+        await frame.waitForFunction(() => {
+          const list = document.querySelector('article ol');
+          const current = list?.querySelector('[aria-current="step"]');
+          if (!current) return false;
+          const step = current.getBoundingClientRect(),
+            box = list.getBoundingClientRect();
+          return (
+            list.scrollTop > 0 &&
+            step.top >= box.top - 1 &&
+            step.bottom <= box.bottom + 1 &&
+            box.bottom <= innerHeight + 1
+          );
+        });
+        assert.equal(await frame.locator('article').evaluate((el) => el.scrollTop), 0);
+        await dimensions(frame);
+      }
+      await checkStep();
+      await shot(engine.name() + '-steps-19');
+      await list.evaluate((el) => {
+        el.scrollTop = 0;
+      });
+      await click(frame, '定位失败');
+      await checkStep();
+      await frame.getByRole('slider').press('End');
+      await visible(frame, '22 / 22');
+      for (const [width, height] of [
+        [920, 640],
+        [320, 568],
+      ]) {
+        await page.setViewportSize({ width, height });
+        await checkStep();
+      }
+      await click(frame, '未保存视频');
+      await frame.getByText(/当前 Work 未提供录屏设置/).waitFor();
+      assert.equal(
+        f.calls.some(({ method }) => method === 'testing.replay.openVideo'),
+        false,
+      );
+    });
+    test('视频使用独立的宿主播放器，缺少步骤仍可播放，按步骤跳转使用录屏时间', async (t) => {
+      const f = fixture({
+        intercept(method, args) {
+          if (method === 'testing.runs.get') {
+            const run = f.runs.get(args.runId);
+            if (run) run.rows[0].hasVideo = true;
+          }
+          if (method === 'testing.replay.list') {
+            if (broken) throw Error('缺少步骤索引');
+            return { videoStarted: 1000, items: [{ seq: 2, title: '输入待办', status: 'passed', at: 2730 }] };
+          }
+        },
+      });
+      let broken = true;
+      const { frame } = await mounted(t, browser, f);
+      await click(frame, '填入示例');
+      await start(frame);
+      await button(frame, '重读步骤').waitFor();
+      await click(frame, '播放视频');
+      broken = false;
+      await click(frame, '重读步骤');
+      await click(frame, '从此步播放视频');
+      const videos = f.calls.filter((c) => c.method === 'testing.replay.openVideo').map((c) => c.args);
+      const ref = { runId: 'trial-run-1', rowId: 'row-trial-run-1' };
+      assert.deepEqual(videos, [
+        { ...ref, seq: 1, offsetMs: 0 },
+        { ...ref, seq: 2, offsetMs: 1730 },
+      ]);
+      assert.equal(
+        f.calls.some(({ method }) => method === 'testing.replay.image'),
+        false,
+      );
+    });
+    test('取消录屏设置保留原策略，开启后可单独准备 FFmpeg', async (t) => {
+      let video = 'off',
+        cancel = true;
+      const f = fixture({
+        intercept(method, args) {
+          if (method === 'testing.assets.list') return { revision: '1', video, selected: f.selected };
+          if (method === 'testing.trial.setVideo') {
+            if (cancel) return { canceled: true };
+            video = args.video;
+            return true;
+          }
+        },
+      });
+      f.available.add('testing.trial.setVideo');
+      const { frame } = await mounted(t, browser, f);
+      await click(frame, '运行环境');
+      const select = frame.getByRole('combobox', { name: '连续录屏' });
+      for (const choice of ['全部保留', '仅保留失败']) {
+        await select.getByText('关闭', { exact: true }).first().waitFor();
+        await select.click();
+        await frame.getByRole('option', { name: choice }).click();
+        if (cancel) {
+          await visible(frame, '已取消操作。');
+          cancel = false;
+        }
+      }
+      await click(frame, '准备 FFmpeg');
+      await visible(frame, '已完成安装');
+      assert.equal(video, 'failed');
+      assert.equal(f.runtime.browsers.ffmpeg, true);
+      assert.equal(f.starts, 0);
     });
     test('另一页新建任务时关闭旧导出确认，避免保存与预览不同的内容', async (t) => {
       const f = fixture();

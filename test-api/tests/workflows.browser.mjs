@@ -12,6 +12,43 @@ for (const engine of [chromium, webkit])
       browser = await engine.launch()
     })
     after(() => browser?.close())
+    test('由 Work 统一审阅调试和批次，取消不重发，缺少站点映射时仍需选择', async (t) => {
+      const suites = [{ id: 'one', name: '每日回归', browser: 'api', caseIDs: ['case-order'], workers: 1 }]
+      let unmapped = []
+      const host = {
+        'testing.assets.list': () => ({ ...samples.assets, suites }),
+        'testing.api.debug': () => { throw Error('已取消调试审阅') },
+        'testing.jobs.get': () => {},
+        'testing.jobs.cancel': () => {},
+        'testing.runs.preview': () => ({
+          previewId: 'first', total: 1, writes: 0,
+          plan: { browser: 'api', cases: [{ id: 'case-order', name: '订单查询' }], workers: 1, unmapped },
+        }),
+        'testing.runs.start': () => { throw Error('已取消批次审阅') },
+        'testing.runs.get': () => {},
+        'work.setProjectSwitchBlocked': () => {},
+      }
+      const { f, action, visible, calls } = await openFrame(t, browser, { host, reviewsTestRuns: true })
+      const count = (name) => calls.filter((c) => c.method === 'testing.' + name).length
+      await action(/GET.*订单查询/).click()
+      await action('调试').click()
+      await visible(/已取消调试审阅/)
+      assert.equal(count('api.debug'), 1)
+      assert.equal(await f.getByRole('dialog').count(), 0)
+      await action('回归套件').click()
+      await action('运行套件').click()
+      await visible(/已取消批次审阅/)
+      assert.equal(count('runs.preview'), 1)
+      assert.equal(count('runs.start'), 1)
+      assert.equal(await f.getByRole('dialog').count(), 0)
+      unmapped = ['https://example.invalid']
+      await action('运行套件').click()
+      await visible(/请逐项确认保留原址/)
+      assert.equal(count('runs.preview'), 2)
+      assert.equal(count('runs.start'), 1)
+      assert.ok(await action('交给 Work 确认').isDisabled())
+      assert.ok(calls.some((c) => c.method === 'work.setProjectSwitchBlocked' && c.input.blocked))
+    })
     test('只编辑采集范围时，切换来源与离开整页均保护未保存内容', async (t) => {
       const a = { ...blank(), id: 'first', name: '下单', url: 'https://orders.example.test', script: 'await page.title()' }
       const b = { ...a, id: 'second', name: '退款' }

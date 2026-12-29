@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   BuildError,
   componentNames,
@@ -171,7 +172,7 @@ function projectFields(data: Data): Parameter[] {
 export function selector(target: Target) {
   return target.kind === 'product' ? { job_name: target.key } : { short_name: target.key };
 }
-export async function definition(call: Call, target: Target): Promise<Definition> {
+export async function definition(call: Call, target: Target): Promise<Definition & {revision?:string}> {
   const product = target.kind === 'product';
   const data = await call(product ? 'list_dev_jobs' : 'get_project', selector(target));
   const item = describe(data, target.kind);
@@ -181,7 +182,10 @@ export async function definition(call: Call, target: Target): Promise<Definition
     const blocked = fields.some((f) => f.type === 'component')
       ? undefined
       : '未找到配置了仓库的项目组件，请先在运维平台核对项目。';
-    return { ...item, fields, blocked, k8s: clean(data.os_type).toLowerCase() === 'k8s' };
+    // Never expose repository addresses, which may include credentials, to the panel or scheduler.
+    const sources = Object.keys(data).filter((k) => k.startsWith('git_')).sort().map((k) => [k, data[k]]);
+    const revision = createHash('sha256').update(JSON.stringify([data.version, data.os_type, sources])).digest('hex');
+    return { ...item, fields, blocked, k8s: clean(data.os_type).toLowerCase() === 'k8s', revision };
   }
   try {
     ensure(Array.isArray(data.params) && data.params.length <= 48, '缺少可识别的参数定义，请先在 Jenkins 中核对。');

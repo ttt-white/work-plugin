@@ -1,6 +1,6 @@
 {
   "name": "test-trial",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Work AI 测试助手，核对网页试跑、查看证据并复跑 Playwright 脚本。",
   "type": "module",

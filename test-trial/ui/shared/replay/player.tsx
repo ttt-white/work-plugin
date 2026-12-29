@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -130,6 +130,16 @@ export type PlayerProps = {
 export function ReplayPlayer(props: PlayerProps) {
   return <Player key={JSON.stringify([props.data.runId, props.data.rowId])} {...props} />;
 }
+
+// Keep the player and any enclosing dialog still. A tall detail starts at its title.
+function revealStep(list: HTMLOListElement, step: HTMLElement) {
+  if (!list.clientHeight) return;
+  const top = step.offsetTop;
+  const bottom = top + step.offsetHeight;
+  if (top < list.scrollTop || step.offsetHeight >= list.clientHeight) list.scrollTop = top;
+  else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+}
+
 function Player({
   data,
   client,
@@ -167,9 +177,9 @@ function Player({
   };
   const locateFailure = () => {
     seek(firstBad);
-    requestAnimationFrame(() =>
-      list.current?.children[firstBad]?.scrollIntoView({ block: 'nearest', inline: 'nearest' }),
-    );
+    // Re-locate even when the user has scrolled away without changing the cursor.
+    const step = list.current?.children[firstBad];
+    if (index === firstBad && list.current && step instanceof HTMLElement) revealStep(list.current, step);
   };
   useEffect(() => {
     if (!visible) {
@@ -200,14 +210,17 @@ function Player({
     const timer = setTimeout(() => setCursor(index + 1), Math.min(8000, Math.max(400, ms)) / Number(rate));
     return () => clearTimeout(timer);
   }, [playing, index, last, timed, items, visible, rate]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const box = list.current;
-    const selected = box?.children[index] as HTMLElement | undefined;
-    if (!box || !selected) return;
-    if (selected.offsetTop < box.scrollTop) box.scrollTop = selected.offsetTop;
-    else if (selected.offsetTop + selected.offsetHeight > box.scrollTop + box.clientHeight)
-      box.scrollTop = selected.offsetTop + selected.offsetHeight - box.clientHeight;
-  }, [index]);
+    const selected = box?.children[index];
+    if (!visible || !box || !(selected instanceof HTMLElement)) return;
+    const reveal = () => revealStep(box, selected);
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(box);
+    observer.observe(selected);
+    return () => observer.disconnect();
+  }, [visible, index, frame?.seq]);
   async function video() {
     setVideoError('');
     setPlaying(false);
@@ -242,7 +255,7 @@ function Player({
   );
   const playName = playing ? '暂停' : index === last ? '从头播放' : '播放';
   return (
-    <section aria-label="步骤回放" className="@container/player flex min-w-0 flex-col gap-2.5">
+    <section aria-label="步骤回放" className="replay-player @container/player flex min-w-0 flex-col gap-2.5">
       {data.warning && (
         <Alert>
           <AlertDescription>{data.warning}</AlertDescription>
@@ -262,7 +275,7 @@ function Player({
         </Alert>
       )}
       {hasMedia && (
-        <div className="overflow-hidden rounded-lg border bg-card">
+        <div className="replay-media overflow-hidden rounded-lg border bg-card">
           <div className="flex h-9 min-w-0 items-center gap-2 border-b bg-muted/45 px-3 text-xs text-muted-foreground">
             <Globe className="size-3.5 shrink-0" aria-hidden />
             <span className="min-w-0 truncate">{label || '浏览器截图'}</span>
@@ -289,7 +302,7 @@ function Player({
               )}
             </div>
           </div>
-          <div className="grid min-h-24 place-items-center overflow-hidden bg-muted/25">
+          <div className="replay-picture grid min-h-24 place-items-center overflow-hidden bg-muted/25">
             {picture || (
               <Empty className="min-h-36 gap-2 py-6">
                 <EmptyMedia variant="icon">{loading ? <Spinner /> : <ImageOff />}</EmptyMedia>
@@ -339,7 +352,7 @@ function Player({
               variant="secondary"
               size="icon-sm"
               aria-label={playName}
-              title={playName}
+              title={playName + (hasMedia ? '步骤截图' : '文字步骤')}
               disabled={!last}
               onClick={() => {
                 if (!playing && index === last) setCursor(0);
@@ -411,10 +424,10 @@ function Player({
                   定位失败
                 </Button>
               )}
-              {showVideo && (
+              {showVideo && !!frame?.at && !!data.videoStarted && (
                 <Button size="xs" variant="outline" onClick={() => void video()}>
                   <Film data-icon="inline-start" />
-                  查看录屏
+                  从此步播放视频
                 </Button>
               )}
               {actions}
@@ -427,7 +440,7 @@ function Player({
           )}
           <ol
             ref={list}
-            className="scrollbar-sleek relative min-h-0 space-y-0.5 overflow-y-auto py-0.5 max-h-[min(52dvh,32rem)]"
+            className="replay-steps scrollbar-sleek relative min-h-0 max-h-[min(52dvh,32rem)] space-y-0.5 overflow-y-auto py-0.5"
             aria-label="执行步骤"
           >
             {items.map((item, i) => (

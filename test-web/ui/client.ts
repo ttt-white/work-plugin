@@ -1,4 +1,4 @@
-import { getPanelAPI, type JSONValue, type PanelAPI } from '../src/sdk.ts';
+import { getPanelAPI, type JSONValue, type PanelAPI, type ProjectAnchor } from '../src/sdk.ts';
 import { LocalLibrary } from './library.ts';
 import {
   bytes,
@@ -122,9 +122,9 @@ export class Client {
   get canChooseProject() {
     return this.work?.surface === 'page' && this.work.host.has('work.openProjectPicker');
   }
-  async chooseProject() {
+  async chooseProject(anchor?: ProjectAnchor) {
     if (!this.visible || !this.canChooseProject) throw Error('请在 Work 工作区中切换项目');
-    await this.work!.host.call('work.openProjectPicker');
+    await this.work!.host.call('work.openProjectPicker', anchor && { anchor });
   }
   get unavailable() {
     if (!this.work) return '在 Work 中打开此插件后可连接测试服务。此处仅临时编辑，请及时导出。';

@@ -69,7 +69,10 @@ func TestTrialWorkWindow(t *testing.T) {
 		t.Fatal(e)
 	}
 	enc := json.NewEncoder(input)
-	if e = enc.Encode(map[string]any{"release": r, "html": doc, "engine": os.Getenv("TRIAL_ENGINE")}); e != nil {
+	if e = enc.Encode(map[string]any{
+		"release": r, "html": doc, "engine": os.Getenv("TRIAL_ENGINE"),
+		"recording": slices.Contains(webMethods, "testing.trial.setVideo"),
+	}); e != nil {
 		t.Fatal(e)
 	}
 	type request struct{ Op, Instance, Method, Raw string }
@@ -109,6 +112,11 @@ func TestTrialWorkWindow(t *testing.T) {
 			ticket := s.webReviews[a.Ticket]
 			s.mu.Unlock()
 			switch ticket.packet.Method {
+			case "testing.trial.setVideo":
+				var choice struct{ Video string }
+				if json.Unmarshal(ticket.packet.Params, &choice) != nil || choice.Video != "all" {
+					return nil, errPluginChanged
+				}
 			case "testing.models.select":
 				if a.Allow && (a.Private.Key != "local-fixture-only" || !strings.HasPrefix(a.Private.BaseURL, "http://127.0.0.1:")) {
 					return nil, errPluginChanged

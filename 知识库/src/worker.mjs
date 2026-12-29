@@ -124,6 +124,11 @@ export function connect(work,initial){
   return {request,close};
 }
 export async function activate(work){
+  if(work.automations){
+    const {inventory}=await import('./core/automation.mjs');
+    work.automations.handle('inventory',inventory);
+    return;
+  }
   const initial=work.host?.has?.('storage.get')?await work.storage.get(preferenceKey).catch(()=>null):null;
   const connection=connect(work,initial);
   for(const method of methods)work.panels.handle(method,(input,ctx)=>connection.request(method,input,ctx));

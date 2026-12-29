@@ -3,12 +3,13 @@
   "id": "knowledge-base",
   "publisher": "local",
   "name": "知识库",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "结合业务文档和关联项目源码进行问答。可核对流程步骤、点击文件名预览原文，支持本地模型和 Work 流式回答。",
   "execution": "trusted-worker",
   "main": "worker.mjs",
-  "engines": { "work": ">=1.5.0" },
-  "capabilities": ["storage:own", "agent:launch"],
+  "engines": { "work": ">=1.9.0" },
+  "capabilities": ["storage:own", "agent:launch", "automation:run"],
+  "automationActions": [{ "id": "inventory", "title": "巡检知识库文档", "handler": "worker.run" }],
   "contributes": {
     "panels": [{ "id": "knowledge", "icon": "knowledge-base", "title": "知识库", "entry": "panel.html", "frame": "iframe" }]
   },

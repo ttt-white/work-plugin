@@ -51,6 +51,52 @@
 .trial-tabs [data-slot='tabs-trigger'][data-state='active'] {
   @apply border-foreground bg-transparent text-foreground shadow-none;
 }
+
+/* Only the main replay has a bounded height. Comparison players size to their dialog. */
+.trial-replay {
+  padding-bottom: 1rem;
+  > div {
+    height: 100%;
+  }
+  :is(.trial-results, .trial-record, .replay-player) {
+    flex: 1;
+    min-height: 0;
+  }
+  .replay-media {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    flex: 3;
+    min-height: 7rem;
+    max-height: calc(min(42dvh, 56.25cqw) + 2.375rem);
+  }
+  .replay-picture {
+    container-type: size;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    min-height: 0;
+    img {
+      max-height: 100cqh;
+    }
+    [data-slot='empty'] {
+      min-height: 0;
+      padding-block: 0;
+    }
+  }
+  .replay-steps {
+    flex: 2;
+    min-height: 6rem;
+    max-height: none;
+    overscroll-behavior-y: contain;
+    scrollbar-gutter: stable;
+  }
+}
+@media (height < 730px) {
+  .trial-replay {
+    padding-block: 0.5rem;
+    > div, .trial-results, .trial-record, .replay-player {
+      gap: 0.5rem;
+    }
+  }
+}
 .trial-field {
   @apply min-w-0 gap-1.5;
 }

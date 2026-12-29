@@ -24,6 +24,23 @@ function fill(s) {
   s.edit(editForm(s.snapshot().project.draft, example));
 }
 const count = (f, method) => f.calls.filter((c) => c.method === method).length;
+test('支持 Work 统一审阅时一次点击只申请一次，拒绝不试跑，脚本复跑重新审阅', async (t) => {
+  const { s, f, state } = await create(t);
+  s.api.work.host.reviewsTestRuns = true;
+  fill(s);
+  f.cancelStart = true;
+  await Promise.all([s.preview(false), s.preview(false)]);
+  assert.equal(count(f, 'testing.runs.start'), 1);
+  assert.equal(f.modelCalls, 0);
+  assert.equal(state().project.ticket, undefined);
+  assert.equal(state().review, undefined);
+  f.cancelStart = false;
+  await s.preview(false);
+  await s.preview(true);
+  assert.equal(f.starts, 2);
+  assert.equal(count(f, 'testing.runs.start'), 3);
+  assert.ok(state().project.draft.script.verifiedBy);
+});
 test('审批取消不触发试跑，不丢当前草稿，重复确认绑定同一个 requestId', async (t) => {
   const { s, f, state } = await create(t);
   fill(s);

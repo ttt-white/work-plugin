@@ -59,6 +59,7 @@ export function ConfirmBuild({
   const [busy, setBusy] = useState(false),
     [failure, fail] = useState(''),
     [accepted, accept] = useState(false),
+    [previousChecked, checkPrevious] = useState(false),
     [expired, expire] = useState(false);
   const sent = useRef(false);
   useEffect(() => {
@@ -66,11 +67,13 @@ export function ConfirmBuild({
     return () => clearTimeout(timeout);
   }, [ticket]);
   async function submit() {
-    if (sent.current || expired || (ticket.deploy && !accepted)) return;
+    if (sent.current || expired || (!!ticket.previous && !previousChecked) || (ticket.deploy && !accepted)) return;
     sent.current = true;
     setBusy(true);
     try {
-      started(await request('start', { id: ticket.id, confirmed: true }));
+      started(
+        await request('start', { id: ticket.id, confirmed: true, ...(ticket.previous && { previousChecked: true }) }),
+      );
     } catch (e) {
       fail(message(e));
       setBusy(false);
@@ -128,6 +131,22 @@ export function ConfirmBuild({
               .join('\n') || '使用流水线默认参数'}
           </pre>
         </div>
+        {ticket.previous && (
+          <Alert className="text-status-warning-text">
+            <AlertTriangle />
+            <AlertDescription>
+              <FieldLabel className="cursor-pointer items-start text-[13px] leading-5">
+                <Checkbox
+                  className="mt-0.5"
+                  disabled={busy}
+                  checked={previousChecked}
+                  onCheckedChange={(v) => checkPrevious(v === true)}
+                />
+                我已在 Jenkins 核对之前的 {ticket.previous.length} 次请求均未执行，确认重新提交
+              </FieldLabel>
+            </AlertDescription>
+          </Alert>
+        )}
         {ticket.deploy && (
           <Alert className="text-status-warning-text">
             <AlertTriangle />
@@ -151,7 +170,9 @@ export function ConfirmBuild({
           </Button>
           <Button
             size="sm"
-            disabled={busy || !!failure || expired || (ticket.deploy && !accepted)}
+            disabled={
+              busy || !!failure || expired || (!!ticket.previous && !previousChecked) || (ticket.deploy && !accepted)
+            }
             onClick={() => void submit()}
           >
             {busy ? <Spinner /> : <Play data-icon="inline-start" />}

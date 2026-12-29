@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { documentFor, wrapper } from './iframe.mjs'
-function bootstrap(surface, methods, minor) {
+function bootstrap(surface, methods, minor, reviewsTestRuns) {
   const listeners = new Map()
   window.emit = (event, value) => {
     for (const fn of listeners.get(event) ?? []) fn(value)
@@ -15,7 +15,7 @@ function bootstrap(surface, methods, minor) {
     api: { major: 1, minor },
     surface,
     locale: 'zh-CN',
-    host: { has: (method) => methods.includes(method), call: (method, input) => window.dispatchWork(method, input) },
+    host: { reviewsTestRuns, has: (method) => methods.includes(method), call: (method, input) => window.dispatchWork(method, input) },
     on: (name, listener) => {
       const set = listeners.get(name) ?? new Set()
       listeners.set(name, set)
@@ -31,7 +31,7 @@ function bootstrap(surface, methods, minor) {
 export async function openFrame(
   t,
   browser,
-  { surface = 'page', width = surface === 'page' ? 1240 : 360, height = 830, theme = 'light', host = {}, minor = 7 } = {},
+  { surface = 'page', width = surface === 'page' ? 1240 : 360, height = 830, theme = 'light', host = {}, minor = 7, reviewsTestRuns } = {},
 ) {
   const context = await browser.newContext({
     locale: 'zh-CN',
@@ -61,7 +61,7 @@ export async function openFrame(
     await context.close()
     assert.deepEqual(errors, [])
   })
-  const inject = '(' + bootstrap + ')(...' + JSON.stringify([surface, methods, minor]) + ')'
+  const inject = '(' + bootstrap + ')(...' + JSON.stringify([surface, methods, minor, reviewsTestRuns]) + ')'
   await page.setContent(wrapper)
   await page.locator('iframe').evaluate(
     (el, src) => {

@@ -1,0 +1,1936 @@
+diff --git a/docs/work-plugin.md b/docs/work-plugin.md
+index 6fc9b4a..62614eb 100644
+--- a/docs/work-plugin.md
++++ b/docs/work-plugin.md
+@@ -4,9 +4,9 @@
+
+ 在本机桌面端点侧栏的拼图图标，或进入「设置 → 插件」。要试用本地示例，先通过「添加插件 → 插件开发公共包」生成并审核加载「随手记」，再输入 `/quick-note` 和笔记内容，或在消息右键菜单选择「整理为笔记」。有选区时只传入选中的文字，没有选区时使用当前消息。
+
+-1. 第一次处理消息时，确认是否允许插件读取这个项目的选定消息。直接输入斜杠命令时，插件用的是你输入的参数。
++1. 如果尚未授权，第一次处理消息时需允许插件读取本项目中选定的消息。直接输入斜杠命令时，插件用的是你输入的参数。
+ 2. 在任务草稿中改写提示词，选择本机可用的 Pi、Claude、Codex 或 Antigravity、模型和目标工作区。切换工作区只带走你能看到的草稿，原项目的读取授权不会跟过去。聊天输入框原有文字和附件会保留。
+-3. 选择「审阅任务」。核对提示词、工作区、模型和实际权限后确认发送。结果在新聊天中显示。Pi 使用完全访问权限。
++3. 选择「审阅任务」，在同一窗口核对提示词、工作区、模型和实际权限后确认发送。取消审阅可回到草稿。结果在新聊天中显示。Pi 使用完全访问权限。
+ 4. 对于声明了 `automation:write` 的插件，在草稿中或任务提交后的提示里选择「保存为自动化」。在现有编辑器里核对计划、时区、工作区、执行方式和启用状态。确认后，Work 保存独立任务。卸载插件不会停掉它，请在「自动化」中暂停或删除。
+
+ ## 插件市场
+@@ -53,7 +53,7 @@
+
+ 公共包 `work-plugin` 1.7.0 随源码分发 [work-plugin-ui](../packages/plugin-sdk/.agents/skills/work-plugin-ui/SKILL.md)。生成的 `plugins/<id>/` 中也包含这个 Skill。侧栏从 `ui/panel.tsx` 开始，菜单页可选择 `src/note.json`（声明式）、`ui/page.tsx`（iframe）或 `ui/notebook.react.tsx`（宿主 React）。运行 `pnpm check:ui` 检查原生控件和硬编码配色，`pnpm build` 生成离线资源。审核时加载 `plugins/<id>/src/`，安装交付使用 `dist/<id>/`。
+
+-已有本机项目时，填好名称和 ID 后点「生成到当前项目」，即可在 `plugins/<id>/` 获得相同的可编辑源码。现有同名目录会保留。生成后可复制路径、显示文件夹或点「审核并加载」。安装和项目授权仍需分别确认。若只需要分发成品，请交付含清单的插件目录。
++已有本机项目时，填好名称和 ID 后点「生成到当前项目」，即可在 `plugins/<id>/` 获得相同的可编辑源码。现有同名目录会保留。生成后可复制路径、显示文件夹或点「审核并加载」。可只安装，也可选择「安装并授权」一并开启列出的当前项目权限。若只需要分发成品，请交付含清单的插件目录。
+
+ 新插件只需一份 [`work-plugin.json` v2](../packages/plugin-sdk/src/work-plugin.json)。`engines.work` 指定最低插件接口版本，`capabilities` 中填写权限名称。自建插件应使用自己的发布者和 ID。以下示例会在消息菜单和斜杠命令中都提供入口。
+
+@@ -98,17 +98,20 @@
+ | `workspace:write`、`terminal:send` | 审阅指定动作、文件或终端命令后逐次确认 |
+ | `agent:launch`、`automation:write` | 发送任务、启动智能体、创建、修改和删除自动化都需逐次确认 |
+
+-项目读取授权可以在详情中撤销。操作确认绑定发起窗口、项目身份、项目切换次数、插件版本及内容、插件状态和审阅过的操作。每个确认凭据仅可使用一次，通常 5 分钟过期。切换项目后再切回来也要重新确认。关闭窗口、撤销权限、停用插件或替换版本会让旧请求失效。
++安装和更新时，可以一并授予标记为「按项目授权」的权限，也可以只安装或更新。插件详情支持一键开启当前项目缺少的权限，也可以逐项开启或撤销。工作日志的范围包括本机所有现有及新增项目，需要单独选择「安装并授权工作日志」或在安装后单独授权。
++
++项目授权在同一版本和同一项目身份下可重复使用。操作确认绑定发起窗口、项目身份、项目切换次数、插件版本及内容、插件状态和审阅过的操作。每个确认凭据仅可使用一次，通常 5 分钟过期。切换项目后，即使回到原项目，之前未完成的单次操作也必须重新审阅。关闭窗口、撤销权限、停用插件或替换版本会让旧请求失效。
+
+ ### 面板与文档
+
+-声明 `workspace:read` 的沙箱 iframe 菜单页可以通过右上角项目名打开 Work 的项目选择框。列表沿用工作区的项目别名、排序和隐藏设置，支持按名称或路径搜索。切换会改变当前窗口的工作区并重新打开同一版插件。首次进入未授权的项目时，用户可以在 Work 的确认框中点「允许当前项目」，也可以取消。其他项目的权限保持不变。
++所有插件整页均可通过右上角项目名打开 Work 的下拉列表。列表沿用工作区的项目别名、排序和隐藏设置，支持按名称或路径搜索。点击选项或按 Enter 即可切换当前窗口的工作区并重新打开同一版插件。首次进入未授权项目时，页面顶部列出缺少的项目权限。点「允许当前项目」可一次开启列出的权限。切换本身不授予权限。
+
+ 整页调用以下可选接口前先用 `host.has` 检查。Work 持有列表和授权流程，插件不能通过这些接口枚举项目或指定路径。
+
+ - `host.call('work.currentProject')` 在已授权时返回 `{ displayName }`，未授权时返回 `null`。用 `workspace.readContext` 提供的 `workspaceId` 区分存储。收到 `host.methodsChanged` 或重新可见时，重新检查当前项目。
+-- 用户在可见整页点击后，`host.call('work.openProjectPicker')` 打开选择框。返回 `{ opened: true }` 仅表示对话框已打开。
+-- `host.call('work.setProjectSwitchBlocked', { blocked: true })` 在有未保存草稿或操作未完成时暂停本页选择框里的切换。保存、放弃或操作结束后传入 `false`，重新可见时同步最新状态。用户仍可授权当前项目、关闭插件或通过工作区导航。
++- 用户在可见整页点击后，`host.call('work.openProjectPicker')` 打开下拉列表。可传入 `{ anchor: { x, y, width, height } }`，坐标相对于 iframe 视口，缺失或越界时使用右上角按钮定位。返回 `{ opened: true }` 仅表示列表已打开。
++- `host.call('work.setProjectSwitchBlocked', { blocked: true })` 在有未保存草稿或操作未完成时暂停本页下拉列表里的切换。保存、放弃或操作结束后传入 `false`，重新可见时同步最新状态。用户仍可授权当前项目、关闭插件或通过工作区导航。
++- 测试整页中，`host.reviewsTestRuns === true` 表示 Work 在执行前核对计划并承担最终确认。插件仍需生成预览并处理未映射站点、配置错误等问题。计划完整时直接交给 Work 审阅，取消后不得自动重发。缺少此标记时沿用插件预览。
+
+ `contributes.panels` 注册右侧的「侧栏面板」。顶层 `leftSidebar` 为它增加左侧的「菜单面板」。每个菜单项通过 `panel` 引用本插件的面板 ID，同一面板只可引用一次。`title` 是菜单和页面名称。`entry` 和 `frame` 可以单独指定，省略的字段沿用面板的值。两处共用 Worker、权限和存储。完整页面支持后退、前进和关闭。
+
+diff --git a/src/chat/plugins/approval-dialog.tsx b/src/chat/plugins/approval-dialog.tsx
+index a1c6bc5..22b5c5a 100644
+--- a/src/chat/plugins/approval-dialog.tsx
++++ b/src/chat/plugins/approval-dialog.tsx
+@@ -76,7 +76,20 @@ function AutomationReview({ config: c }: { config: AutomationConfig }) {
+   );
+ }
+ export type Review = { manifest: Manifest; scope: PluginRef; request: PluginRequest; finish: (ok: boolean) => void };
+-export function Confirm({ review: { manifest: m, scope, request, finish }, origin }: { review: Review; origin?: string }) {
++type ConfirmationProps = { review: Review; origin?: string };
++export function Confirm(props: ConfirmationProps) {
++  return (
++    <Dialog open onOpenChange={(open) => { if (!open) props.review.finish(false); }}>
++      <DialogContent
++        className="plugin-security-chrome scrollbar-sleek max-h-[90dvh] max-w-xl gap-4 overflow-y-auto"
++        data-plugin-review={props.review.request.operation.kind}
++      >
++        <ConfirmationDetails {...props} />
++      </DialogContent>
++    </Dialog>
++  );
++}
++export function ConfirmationDetails({ review: { manifest: m, scope, request, finish }, origin }: ConfirmationProps) {
+   const op = request.operation;
+   const [ack, setAck] = useState(false);
+   const [title, action] = labels[op.kind] ?? ['确认插件操作', '确认'];
+@@ -86,162 +99,152 @@ export function Confirm({ review: { manifest: m, scope, request, finish }, origi
+       c.kind === (op.kind === 'command' ? 'commands' : op.kind === 'create' ? 'newFiles' : 'customEditors'),
+   );
+   return (
+-    <Dialog
+-      open
+-      onOpenChange={(open) => {
+-        if (!open) finish(false);
+-      }}
+-    >
+-      <DialogContent
+-        className="plugin-security-chrome scrollbar-sleek max-h-[90dvh] max-w-xl gap-4 overflow-y-auto"
+-        data-plugin-review={op.kind}
+-      >
+-        <DialogHeader>
+-          <DialogTitle className="flex items-center gap-2 pr-6 text-base font-semibold">
+-            <ShieldCheck className="size-4" />
+-            {title}
+-          </DialogTitle>
+-          <DialogDescription className="text-muted-foreground text-xs wrap-anywhere">
+-            {m.name} · {m.key} · {m.version}
+-          </DialogDescription>
+-        </DialogHeader>
+-        {op.kind !== 'react' && op.kind !== 'model.generate' && !op.automation && !op.worklog && scope.project && (
++    <>
++      <DialogHeader>
++        <DialogTitle className="flex items-center gap-2 pr-6 text-base font-semibold">
++          <ShieldCheck className="size-4" />
++          {title}
++        </DialogTitle>
++        <DialogDescription className="text-muted-foreground text-xs wrap-anywhere">
++          {m.name} · {m.key} · {m.version}
++        </DialogDescription>
++      </DialogHeader>
++      {op.kind !== 'react' && op.kind !== 'model.generate' && !op.automation && !op.worklog && scope.project && (
++        <p className="text-muted-foreground text-xs break-all select-text">
++          {scope.project} {op.branch && ' · ' + op.branch}
++        </p>
++      )}
++      {op.kind === 'model.generate' && (
++        <>
++          <p className="text-sm leading-6 wrap-anywhere">
++            使用 <strong>{agentLabel(op.agent)} · {op.model}</strong> 处理下方内容。模型回复会实时返回此插件。
++          </p>
++          <p className="text-muted-foreground text-xs leading-5">
++            请核对插件提供的全文。内容可能发往模型服务并消耗额度。Work 不附加当前项目或聊天记录。
++          </p>
++          <Preview text={op.prompt ?? ''} />
++        </>
++      )}
++      {op.worklog && (
++        <div className="flex flex-col gap-3 text-sm leading-6 wrap-anywhere">
++          <p>
++            使用{' '}
++            <strong>
++              {agentLabel(op.agent)} · {op.model}
++            </strong>{' '}
++            汇总 {op.worklog.date} 本机所有项目的 {op.worklog.count} 条工作记录。
++          </p>
++          <p className="text-muted-foreground">
++            只发送任务标题、状态、需求和最终结果的必要摘录。手写补充、已有总结、执行过程、代码和终端输出不会发送。此次调用可能消耗模型额度。
++          </p>
++          {op.worklog.edited && <p>你已修改过总结。本次只生成新版预览，保留原文。</p>}
++        </div>
++      )}
++      {op.kind === 'react' && (
++        <>
++          <p className="bg-status-warning/10 text-status-warning-text rounded-lg p-3 text-sm leading-relaxed">
++            React 代码将在 Work 主窗口中运行，没有 iframe
++            沙箱隔离。它可以读取或修改工作台数据、调用本机接口，甚至执行命令，权限不受插件清单限制。
++          </p>
++          <p className="text-muted-foreground text-xs break-all select-text">来源 · {origin}</p>
++          <p className="text-muted-foreground text-xs break-all select-text">SHA-256 {m.hash}</p>
++          <p className="text-sm leading-6">
++            授权适用于本机所有项目中此版本的全部 React
++            界面。可在插件详情的「权限」中撤销。撤销无法撤回已执行的操作。更新、回滚或停用后需要重新授权。
++          </p>
++          <Label className="flex items-center gap-2 text-sm font-normal">
++            <Checkbox checked={ack} onCheckedChange={(v) => setAck(v === true)} />
++            我已核实来源并完全信任此版本的 React 代码
++          </Label>
++        </>
++      )}
++      {op.kind === 'worker' && (
++        <>
++          <p className="rounded-lg bg-amber-500/10 p-3 text-sm leading-relaxed text-amber-800 dark:text-amber-300">
++            Worker 使用本机 Node.js 运行，拥有当前系统用户的完整权限。它可以直接读写文件和执行命令，这些操作不受 Work
++            逐次确认限制。
++          </p>
+           <p className="text-muted-foreground text-xs break-all select-text">
+-            {scope.project} {op.branch && ' · ' + op.branch}
++            {m.main} · SHA-256 {m.hash}
+           </p>
+-        )}
+-        {op.kind === 'model.generate' && (
+-          <>
+-            <p className="text-sm leading-6 wrap-anywhere">
+-              使用 <strong>{agentLabel(op.agent)} · {op.model}</strong> 处理下方内容。模型回复会实时返回此插件。
+-            </p>
+-            <p className="text-muted-foreground text-xs leading-5">
+-              请核对插件提供的全文。内容可能发往模型服务并消耗额度。Work 不附加当前项目或聊天记录。
+-            </p>
+-            <Preview text={op.prompt ?? ''} />
+-          </>
+-        )}
+-        {op.worklog && (
+-          <div className="flex flex-col gap-3 text-sm leading-6 wrap-anywhere">
++          <Label className="flex items-center gap-2 text-sm font-normal">
++            <Checkbox checked={ack} onCheckedChange={(v) => setAck(v === true)} />
++            我已核实来源并完全信任此版本的代码
++          </Label>
++        </>
++      )}
++      {op.kind === 'agent' && (
++        <>
++          <div className="space-y-1 text-sm wrap-anywhere">
+             <p>
+-              使用{' '}
+-              <strong>
+-                {agentLabel(op.agent)} · {op.model}
+-              </strong>{' '}
+-              汇总 {op.worklog.date} 本机所有项目的 {op.worklog.count} 条工作记录。
+-            </p>
+-            <p className="text-muted-foreground">
+-              只发送任务标题、状态、需求和最终结果的必要摘录。手写补充、已有总结、执行过程、代码和终端输出不会发送。此次调用可能消耗模型额度。
+-            </p>
+-            {op.worklog.edited && <p>你已修改过总结。本次只生成新版预览，保留原文。</p>}
+-          </div>
+-        )}
+-        {op.kind === 'react' && (
+-          <>
+-            <p className="bg-status-warning/10 text-status-warning-text rounded-lg p-3 text-sm leading-relaxed">
+-              React 代码将在 Work 主窗口中运行，没有 iframe
+-              沙箱隔离。它可以读取或修改工作台数据、调用本机接口，甚至执行命令，权限不受插件清单限制。
+-            </p>
+-            <p className="text-muted-foreground text-xs break-all select-text">来源 · {origin}</p>
+-            <p className="text-muted-foreground text-xs break-all select-text">SHA-256 {m.hash}</p>
+-            <p className="text-sm leading-6">
+-              授权适用于本机所有项目中此版本的全部 React
+-              界面。可在插件详情的「权限」中撤销。撤销无法撤回已执行的操作。更新、回滚或停用后需要重新授权。
+-            </p>
+-            <Label className="flex items-center gap-2 text-sm font-normal">
+-              <Checkbox checked={ack} onCheckedChange={(v) => setAck(v === true)} />
+-              我已核实来源并完全信任此版本的 React 代码
+-            </Label>
+-          </>
+-        )}
+-        {op.kind === 'worker' && (
+-          <>
+-            <p className="rounded-lg bg-amber-500/10 p-3 text-sm leading-relaxed text-amber-800 dark:text-amber-300">
+-              Worker 使用本机 Node.js 运行，拥有当前系统用户的完整权限。它可以直接读写文件和执行命令，这些操作不受 Work
+-              逐次确认限制。
+-            </p>
+-            <p className="text-muted-foreground text-xs break-all select-text">
+-              {m.main} · SHA-256 {m.hash}
+-            </p>
+-            <Label className="flex items-center gap-2 text-sm font-normal">
+-              <Checkbox checked={ack} onCheckedChange={(v) => setAck(v === true)} />
+-              我已核实来源并完全信任此版本的代码
+-            </Label>
+-          </>
+-        )}
+-        {op.kind === 'agent' && (
+-          <>
+-            <div className="space-y-1 text-sm wrap-anywhere">
+-              <p>
+-                {agentLabel(op.agent)} · {op.model} {op.effort} {op.fast && ' · 快速模式'}
+-              </p>
+-              {op.agent === 'pi' ? (
+-                <p className="font-medium text-amber-700 dark:text-amber-300">Pi 使用完全访问权限，可直接编辑文件和执行命令。</p>
+-              ) : (
+-                <p className="text-muted-foreground text-xs">权限模式为请求批准，由智能体在需要时请求授权。</p>
+-              )}
+-            </div>
+-            <Preview text={op.prompt ?? ''} />
+-          </>
+-        )}
+-        {op.automation && (
+-          <>
+-            {op.taskId && (
+-              <p className="text-xs wrap-anywhere">
+-                {op.kind === 'deleteAutomation' ? '删除' : '修改'}任务 · {op.taskId} · 版本 {op.revision}
+-              </p>
+-            )}
+-            <AutomationReview config={op.automation} />
+-          </>
+-        )}
+-        {op.kind === 'terminal' && <Preview text={op.command || '打开默认终端，不附加命令'} />}
+-        {op.kind === 'action' && <Preview text={op.command ?? ''} />}
+-        {op.kind === 'agentTerminal' && (
+-          <>
+-            <p className="text-sm">
+               {agentLabel(op.agent)} · {op.model} {op.effort} {op.fast && ' · 快速模式'}
+             </p>
+-            <p className="text-sm font-medium text-amber-700 dark:text-amber-300">
+-              使用本机命令行智能体自身的权限配置。
+-              {op.prompt ? '终端就绪后将尝试提交下方提示词，部分智能体需要手动发送。' : '仅启动智能体。'}
++            {op.agent === 'pi' ? (
++              <p className="font-medium text-amber-700 dark:text-amber-300">Pi 使用完全访问权限，可直接编辑文件和执行命令。</p>
++            ) : (
++              <p className="text-muted-foreground text-xs">权限模式为请求批准，由智能体在需要时请求授权。</p>
++            )}
++          </div>
++          <Preview text={op.prompt ?? ''} />
++        </>
++      )}
++      {op.automation && (
++        <>
++          {op.taskId && (
++            <p className="text-xs wrap-anywhere">
++              {op.kind === 'deleteAutomation' ? '删除' : '修改'}任务 · {op.taskId} · 版本 {op.revision}
+             </p>
+-            {op.prompt && <Preview text={op.prompt} />}
+-          </>
+-        )}
+-        {op.kind === 'command' && (
+-          <>
+-            <p className="text-sm">{item?.title}</p>
+-            <Preview text={m.key + '/' + op.command + ' → ' + (item?.action || '原生 Worker')} />
+-          </>
+-        )}
+-        {op.path && (
+-          <>
+-            <p className="text-sm break-all">
+-              {item?.title} · {op.path}
++          )}
++          <AutomationReview config={op.automation} />
++        </>
++      )}
++      {op.kind === 'terminal' && <Preview text={op.command || '打开默认终端，不附加命令'} />}
++      {op.kind === 'action' && <Preview text={op.command ?? ''} />}
++      {op.kind === 'agentTerminal' && (
++        <>
++          <p className="text-sm">
++            {agentLabel(op.agent)} · {op.model} {op.effort} {op.fast && ' · 快速模式'}
++          </p>
++          <p className="text-sm font-medium text-amber-700 dark:text-amber-300">
++            使用本机命令行智能体自身的权限配置。
++            {op.prompt ? '终端就绪后将尝试提交下方提示词，部分智能体需要手动发送。' : '仅启动智能体。'}
++          </p>
++          {op.prompt && <Preview text={op.prompt} />}
++        </>
++      )}
++      {op.kind === 'command' && (
++        <>
++          <p className="text-sm">{item?.title}</p>
++          <Preview text={m.key + '/' + op.command + ' → ' + (item?.action || '原生 Worker')} />
++        </>
++      )}
++      {op.path && (
++        <>
++          <p className="text-sm break-all">
++            {item?.title} · {op.path}
++          </p>
++          {op.kind === 'open' && (
++            <p className="text-muted-foreground text-xs">
++              {item?.frame === 'isolated' && '将通过独立窗口和临时会话打开。'}插件将收到这个文件的内容。
++              写入磁盘前需要再次确认。
+             </p>
+-            {op.kind === 'open' && (
+-              <p className="text-muted-foreground text-xs">
+-                {item?.frame === 'isolated' && '将通过独立窗口和临时会话打开。'}插件将收到这个文件的内容。
+-                写入磁盘前需要再次确认。
+-              </p>
+-            )}
+-            {op.kind === 'save' &&
+-              (item?.contentKind === 'bytes' ? (
+-                <p className="text-xs">二进制文件 · {Math.floor(((op.data ?? '').replace(/=+$/, '').length * 3) / 4)} 字节</p>
+-              ) : (
+-                <Preview text={op.data ?? ''} />
+-              ))}
+-          </>
+-        )}
+-        <DialogFooter>
+-          <Button variant="outline" onClick={() => finish(false)}>
+-            取消
+-          </Button>
+-          <Button disabled={(op.kind === 'worker' || op.kind === 'react') && !ack} onClick={() => finish(true)}>
+-            {action}
+-          </Button>
+-        </DialogFooter>
+-      </DialogContent>
+-    </Dialog>
++          )}
++          {op.kind === 'save' &&
++            (item?.contentKind === 'bytes' ? (
++              <p className="text-xs">二进制文件 · {Math.floor(((op.data ?? '').replace(/=+$/, '').length * 3) / 4)} 字节</p>
++            ) : (
++              <Preview text={op.data ?? ''} />
++            ))}
++        </>
++      )}
++      <DialogFooter>
++        <Button variant="outline" onClick={() => finish(false)}>
++          取消
++        </Button>
++        <Button disabled={(op.kind === 'worker' || op.kind === 'react') && !ack} onClick={() => finish(true)}>
++          {action}
++        </Button>
++      </DialogFooter>
++    </>
+   );
+ }
+diff --git a/src/chat/plugins/client.ts b/src/chat/plugins/client.ts
+index 15e7f22..be84e9b 100644
+--- a/src/chat/plugins/client.ts
++++ b/src/chat/plugins/client.ts
+@@ -14,7 +14,7 @@ import type { panelBuild, TaskDestination } from './panel-task';
+ import { isRemote } from '../lib/remote-window';
+ import { sessionCommands, type SlashItem, type SlashTrigger } from '../lib/slash-picker';
+ import type { AgentId } from '../types';
+-import { contributionKey, contributions, readOnlyCatalog, slashExtensions, type ChatExtension, type Extension } from './model';
++import { contributionKey, contributions, hasGrant, isRead, readOnlyCatalog, slashExtensions, type ChatExtension, type Extension } from './model';
+
+ export const localPlugins = () => isMyGo() && !isRemote && !/Android|iPhone|iPad|iPod/.test(navigator.userAgent);
+ export const pluginError = (error: unknown) => (error instanceof Error ? error.message : String(error));
+@@ -46,6 +46,34 @@ export const usePlugins = () => useSyncExternalStore(subscribePlugins, read);
+ export function getPlugins() {
+   return state.snapshot;
+ }
++
++// Only pass capabilities shown in Work. Grant remains bound to the reviewed
++// release, local project identity and selection epoch in the host.
++export async function grantProjectAccess(scope: PluginRef, capabilities: string[]) {
++  const current = () => {
++    const snapshot = getPlugins();
++    const install = snapshot?.installed.find((i) => i.current.manifest.key === scope.key);
++    if (
++      !scope.identity || !snapshot || snapshot.epoch !== scope.epoch || snapshot.identity !== scope.identity ||
++      snapshot.project !== scope.project || !install?.enabled || install.current.manifest.hash !== scope.hash ||
++      install.current.manifest.problems.length
++    ) throw new Error('插件或项目已变化，请重新核对权限');
++    return install;
++  };
++  const install = current();
++  if (capabilities.some((cap) => !isRead(cap) || !install.current.manifest.capabilities.includes(cap)))
++    throw new Error('此权限不支持按项目授权');
++  try {
++    for (const cap of new Set(capabilities)) {
++      if (!hasGrant(current(), scope, cap)) await PluginService.grant(scope, cap, scope.project, true);
++    }
++  } finally {
++    // On partial success a retry requests only the missing grants.
++    await refreshPlugins();
++  }
++  const updated = current();
++  if (capabilities.some((cap) => !hasGrant(updated, scope, cap))) throw new Error('未能确认项目授权，请重试');
++}
+ export function clearPluginTheme(notify: (message: string) => void) {
+   const theme = contributions(state.snapshot, 'themes').find(
+     ({ item, manifest }) => contributionKey(manifest, item) === state.snapshot?.selected['themes'],
+diff --git a/src/chat/plugins/details.tsx b/src/chat/plugins/details.tsx
+index 9a3c9ac..e2e01d5 100644
+--- a/src/chat/plugins/details.tsx
++++ b/src/chat/plugins/details.tsx
+@@ -11,7 +11,7 @@ import { SelectField } from '../ui/select';
+ import { recoveryScope } from '../lib/recovery-drafts';
+ import { PluginFeatures } from './features';
+ import { PluginSetting } from './plugin-setting';
+-import { requestPlugin } from './client';
++import { grantProjectAccess, requestPlugin } from './client';
+ import { InstalledActions, type CatalogCardHandlers } from './cards';
+ import { PluginAccess, PluginStatus } from './card-chips';
+ import { catalogSourceLabel, pluginInstallCountLabel, type PluginAuthor, type PluginListEntry } from './market';
+@@ -22,6 +22,7 @@ import {
+   contributionKey,
+   hasGrant,
+   isRead,
++  pendingProjectGrants,
+   permissions,
+   featureEnabled,
+   pluginRef,
+@@ -130,6 +131,7 @@ export function Details({
+   const { install: i, release, alternatives } = row;
+   const { manifest: m } = release;
+   const ref = pluginRef(snapshot, m);
++  const pendingGrants = i && !readOnly ? pendingProjectGrants(i, ref) : [];
+   const manage = (action: string) => run(() => PluginService.manage(m.key, m.hash, action));
+   const hasFeatures = m.items.some((c) => !['settings', 'keybindings'].includes(c.kind));
+   const panels = m.items.filter((c) => c.kind === 'panels' && i && featureEnabled(i, c.kind, c.id));
+@@ -468,6 +470,17 @@ export function Details({
+                   </Button>
+                 </div>
+               )}
++              {i && pendingGrants.length > 1 && (
++                <div className={rowClass}>
++                  <span className="min-w-0 flex-1 text-xs wrap-anywhere">
++                    {ref.project || '尚未选择项目'} · 还有 {pendingGrants.length} 项可授权
++                  </span>
++                  <Button size="sm" disabled={busy || !i.enabled || !ref.identity}
++                    onClick={() => run(() => grantProjectAccess(ref, pendingGrants))}>
++                    <ShieldCheck />一键授权当前项目
++                  </Button>
++                </div>
++              )}
+               {i &&
+                 !readOnly &&
+                 m.capabilities.filter(isRead).map((cap) => {
+diff --git a/src/chat/plugins/frame-shell.ts b/src/chat/plugins/frame-shell.ts
+index 6c04f19..0a8f279 100644
+--- a/src/chat/plugins/frame-shell.ts
++++ b/src/chat/plugins/frame-shell.ts
+@@ -109,7 +109,10 @@ const bridge = String.raw`
+   }
+   const work={api:Object.freeze(C.api),locale:'zh-CN',surface:C.surface,on,
+     get visible(){return visible},...(pageState?{pageState}:{}),
+-    host:Object.freeze({call,has}),
++    host:Object.freeze({call,has,get reviewsTestRuns(){
++      return C.surface==='page'&&C.methods.includes('testing.runs.start')&&
++        ['testing.trial.status','testing.desktop.select','testing.api.debug','testing.capture.start'].some(m=>C.methods.includes(m));
++    }}),
+     plugin:Object.freeze({
+       request:async(name,input,options)=>(await call('plugin.request',{name,input},options)).output,
+       on:(name,fn)=>on('post:'+name,fn),
+diff --git a/src/chat/plugins/frame.tsx b/src/chat/plugins/frame.tsx
+index 03c6a1f..0ecd1ba 100644
+--- a/src/chat/plugins/frame.tsx
++++ b/src/chat/plugins/frame.tsx
+@@ -10,7 +10,7 @@ import { usePageRetention, type PageLifecycle } from './page-lifecycle';
+ import { usePluginAppearance } from './appearance';
+ import { maxPageState } from './page-memory';
+ import { pageKey, panelAsset } from './page-assets';
+-import { projectMethods, ProjectPickerContext } from './use-plugin-projects';
++import { projectAnchor, projectMethods, ProjectPickerContext } from './use-plugin-projects';
+ import { frameHTML } from './frame-shell';
+ import { getPlugins, pluginError } from './client';
+ import { projectCapability, resolvePluginPage, type Extension } from './model';
+@@ -104,7 +104,7 @@ export default function PluginFrame({
+   });
+   const { review: reviewDesktop, dismiss: dismissDesktop, dialog: desktopDialog } = useDesktopReview(visible, scope, manifest);
+   const desktopInstance = useRef('');
+-  const { access: trialAccess, permission: trialPermission, review: reviewWeb, dismiss: dismissWeb, dialog: webDialog } =
++  const { access: trialAccess, review: reviewWeb, dismiss: dismissWeb, dialog: webDialog } =
+     useWebReview(visible, scope, manifest);
+   useLayoutEffect(() => {
+     const hide = () => {
+@@ -164,10 +164,11 @@ export default function PluginFrame({
+   const extensions = JSON.stringify(item.extensions);
+   const baseMethods = usePanelMethods({ manifest, item }, page);
+   const projects = useContext(ProjectPickerContext);
+-  const projectPage = !!(page && lifecycle && !previewTheme && projectCapability({ manifest, item }));
++  const projectPage = !!(page && lifecycle && !previewTheme);
++  const projectReader = projectPage && !!projectCapability({ manifest, item });
+   const extraMethods = useMemo(
+-    () => (projectPage ? [...baseMethods, ...projectMethods] : baseMethods),
+-    [baseMethods, projectPage],
++    () => projectPage ? [...baseMethods, ...(projectReader ? projectMethods : ['work.setProjectSwitchBlocked'])] : baseMethods,
++    [baseMethods, projectPage, projectReader],
+   );
+   const projectAction = useEffectEvent((node: HTMLIFrameElement, method: string, params: unknown) => {
+     const target = { scope, panel: id };
+@@ -183,7 +184,7 @@ export default function PluginFrame({
+     const activated = 'userActivation' in navigator && navigator.userActivation.isActive;
+     if (document.hidden || document.activeElement !== node || !node.getClientRects().length || !activated)
+       throw new Error('请在可见的插件页中点击切换项目');
+-    projects.open();
++    projects.open(projectAnchor(node, params));
+     return { opened: true };
+   });
+   const panelMethods = useEffectEvent(() => extraMethods);
+@@ -192,8 +193,8 @@ export default function PluginFrame({
+   useLayoutEffect(() => {
+     if (!visible || !projects || projects.displayName === lastProjectName.current) return;
+     lastProjectName.current = projects.displayName;
+-    if (ready && projectPage) emit('host.methodsChanged', {});
+-  }, [ready, visible, projectPage, projects, emit]);
++    if (ready && projectReader) emit('host.methodsChanged', {});
++  }, [ready, visible, projectReader, projects, emit]);
+   const desktopGranted = useDesktopGrant(scope);
+   const previousAccess = useRef(trialAccess);
+   useLayoutEffect(() => {
+@@ -459,7 +460,6 @@ export default function PluginFrame({
+       {projectDialog}
+       {desktopDialog}
+       {webDialog}
+-      {page && visible && !previewTheme && ready && !error && trialPermission}
+       {!ready && !error && (
+         <p className="text-muted-foreground absolute inset-0 grid place-items-center p-4 text-xs" role="status">
+           正在连接插件…
+diff --git a/src/chat/plugins/model.ts b/src/chat/plugins/model.ts
+index 889e038..a0b80df 100644
+--- a/src/chat/plugins/model.ts
++++ b/src/chat/plugins/model.ts
+@@ -236,7 +236,11 @@ export function leftSidebarPanels(snapshot: PluginSnapshot | null): RailPanel[]
+     panel,
+   }));
+ }
+-export type PluginPageTarget = { panel: string; scope: PluginRef; reviewProject?: boolean };
++export type PluginPageTarget = { panel: string; scope: PluginRef };
++
++export function pendingProjectGrants(install: PluginInstall, scope: PluginRef) {
++  return install.current.manifest.capabilities.filter((cap) => isRead(cap) && !hasGrant(install, scope, cap));
++}
+
+ // Only Work can present the other registered projects or confirm a new grant.
+ export function projectCapability({ manifest, item }: Extension) {
+diff --git a/src/chat/plugins/operations.tsx b/src/chat/plugins/operations.tsx
+index f34b52e..237afa2 100644
+--- a/src/chat/plugins/operations.tsx
++++ b/src/chat/plugins/operations.tsx
+@@ -6,7 +6,7 @@ import { PluginService, type PluginSnapshot } from '../../mygo';
+ import { Button } from '../ui/button';
+ import { Input } from '../ui/input';
+
+-import { source } from './model';
++import { isRead, source } from './model';
+ import { catalogName, catalogSourceLabel, marketEntries } from './market';
+ import { gitInstallSource, repositoryInput } from './install-source';
+
+@@ -347,6 +347,8 @@ export function MarketDialogs({ ops, snapshot }: Props) {
+     queue,
+   } = ops;
+   const decision = mode === 'uninstall' || mode === 'rollback';
++  const canGrant = !!snapshot.identity && review?.release.manifest.capabilities.some(isRead);
++  const canGrantWorklog = review?.release.manifest.capabilities.includes('worklog:manage');
+   const close = () => {
+     if (!busy) show(null);
+   };
+@@ -413,6 +415,14 @@ export function MarketDialogs({ ops, snapshot }: Props) {
+               <Origin release={review.release} />
+             </div>
+             <Permissions manifest={review.release.manifest} />
++            {canGrant && <p className="text-muted-foreground text-xs leading-5 wrap-anywhere">
++              选择「{review.replaces ? '更新' : '安装'}并授权」将为 {snapshot.project} 开启上面标注为「按项目授权」的权限。
++            </p>}
++            {canGrantWorklog && (
++              <p className="text-muted-foreground text-xs leading-5">
++                选择「{review.replaces ? '更新' : '安装'}并授权工作日志」后，此版本可读写已有日志，并从现在起记录本机所有现有和新增项目的任务标题、状态、需求和结果摘录。可在插件详情中撤销。
++              </p>
++            )}
+             {review.release.source.kind === 'development' && (
+               <p className="text-muted-foreground text-xs">更改文件后会自动重载，同时清除项目授权、React 界面和 Worker 信任。</p>
+             )}
+@@ -429,10 +439,23 @@ export function MarketDialogs({ ops, snapshot }: Props) {
+                   {busy && <Loader2 className="animate-spin" />}重新检查
+                 </Button>
+               ) : (
+-                <Button disabled={busy || !!review.release.manifest.problems.length} onClick={ops.accept}>
+-                  {busy && <Loader2 className="animate-spin" />}
+-                  {review.replaces ? '确认更新' : '确认安装'}
+-                </Button>
++                <>
++                  <Button variant={canGrant || canGrantWorklog ? 'outline' : 'default'} disabled={busy || !!review.release.manifest.problems.length}
++                    onClick={() => ops.accept()}>
++                    {busy && <Loader2 className="animate-spin" />}
++                    {review.replaces ? '确认更新' : '确认安装'}
++                  </Button>
++                  {canGrant && (
++                    <Button disabled={busy || !!review.release.manifest.problems.length} onClick={() => ops.accept('project')}>
++                      {review.replaces ? '更新并授权' : '安装并授权'}
++                    </Button>
++                  )}
++                  {canGrantWorklog && (
++                    <Button disabled={busy || !!review.release.manifest.problems.length} onClick={() => ops.accept('worklog')}>
++                      {review.replaces ? '更新并授权工作日志' : '安装并授权工作日志'}
++                    </Button>
++                  )}
++                </>
+               )}
+             </DialogFooter>
+           </>
+diff --git a/src/chat/plugins/pages.tsx b/src/chat/plugins/pages.tsx
+index 2c2695c..f2f26d4 100644
+--- a/src/chat/plugins/pages.tsx
++++ b/src/chat/plugins/pages.tsx
+@@ -7,7 +7,7 @@ import { contributionKey, resolvePluginPage, type Extension, type PluginPageTarg
+ import { PluginPanel } from './panel';
+ import { pageKey } from './page-assets';
+ import { PageMemory } from './page-memory';
+-import { ProjectPicker } from './project-picker';
++import { ProjectAccess, ProjectPicker } from './project-picker';
+ import { ProjectPickerContext, usePluginProjects } from './use-plugin-projects';
+
+ const maxPages = 4;
+@@ -73,6 +73,9 @@ export const PluginPages = memo(function PluginPages({ target }: { target: Plugi
+         </div>
+       )}
+       {/* Moving an iframe in the DOM reloads it. Keep DOM order independent of recency. */}
++      {projects && current && target && projects.missing.length > 0 && (
++        <ProjectAccess key={pageKey(target)} name={current.manifest.name} scope={target.scope} missing={projects.missing} />
++      )}
+       {[...pages.keys()].sort().map((key) => {
+         const entry = pages.get(key)!;
+         const visible = entry === target;
+diff --git a/src/chat/plugins/project-picker.tsx b/src/chat/plugins/project-picker.tsx
+index efb2c80..e93ab82 100644
+--- a/src/chat/plugins/project-picker.tsx
++++ b/src/chat/plugins/project-picker.tsx
+@@ -1,182 +1,150 @@
+-import { Check, ChevronDown, Folder, FolderOpen, Search, ShieldCheck } from 'lucide-react';
+-import { useRef, useState } from 'react';
+-import { PluginService } from '../../mygo';
++import { Check, ChevronDown, Folder, FolderOpen, LoaderCircle, ShieldCheck } from 'lucide-react';
++import { useState } from 'react';
++import type { PluginRef } from '../../mygo';
+ import { sidebarLayoutKey, sidebarPreferences } from '../lib/sidebar-projects';
+ import { useSidebarPreferences } from '../lib/use-sidebar-preferences';
+ import { useSidebarProjects } from '../lib/use-sidebar-projects';
+ import { useShellActions } from '../store';
+ import { Button } from '../ui/button';
+-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
+-import { Input } from '../ui/input';
+-import { getPlugins, pluginError, refreshPlugins } from './client';
+-import { hasGrant, permissions, resolvePluginPage } from './model';
++import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '../ui/command';
++import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '../ui/popover';
++import { grantProjectAccess, pluginError } from './client';
++import { permissions } from './model';
+ import type { ProjectControl } from './use-plugin-projects';
+
+-export function ProjectPicker({ name, path, granted, open, expanded, dialog }: ProjectControl) {
+-  const trigger = useRef<HTMLButtonElement>(null);
++export function ProjectPicker(props: ProjectControl) {
++  const { name, path, open, expanded, anchor, close } = props;
+   return (
+     <div className="min-w-0 max-w-[26%] pr-1 [--app-region:no-drag] max-[680px]:max-w-36">
+-      <Button
+-        ref={trigger}
+-        size="toolbar"
+-        variant="ghost-muted"
+-        className="max-w-full max-[560px]:px-1"
+-        title={path || '选择工作区项目'}
+-        aria-label={'切换工作区项目 · ' + (name || '未选择')}
+-        aria-haspopup="dialog"
+-        aria-expanded={expanded}
+-        onClick={open}
+-      >
+-        <FolderOpen className="size-3.5" />
+-        <span className="truncate max-[510px]:hidden">{name || '选择项目'}</span>
+-        {path && !granted && <span className="text-status-warning-text max-[560px]:hidden">未授权</span>}
+-        <ChevronDown className="size-3.5" />
+-      </Button>
+-      {expanded && <ProjectDialog {...dialog} restoreFocus={() => trigger.current?.focus({ preventScroll: true })} />}
++      <Popover modal open={expanded} onOpenChange={(value) => value ? open() : close()}>
++        {anchor && <PopoverAnchor virtualRef={{ current: anchor }} />}
++        <PopoverTrigger asChild>
++          <Button
++            size="toolbar"
++            variant="ghost-muted"
++            className="max-w-full max-[560px]:px-1"
++            title={path || '选择工作区项目'}
++            aria-label={'切换工作区项目 · ' + (name || '未选择')}
++            aria-haspopup="listbox"
++            onKeyDown={(event) => {
++              if (event.key !== 'ArrowDown' || expanded || event.nativeEvent.isComposing) return;
++              event.preventDefault();
++              open();
++            }}
++          >
++            <FolderOpen className="size-3.5" />
++            <span className="truncate max-[510px]:hidden">{name || '选择项目'}</span>
++            <ChevronDown className="size-3.5" />
++          </Button>
++        </PopoverTrigger>
++        {expanded && <ProjectOptions {...props} />}
++      </Popover>
+     </div>
+   );
+ }
+
+-function ProjectDialog({
+-  catalog,
+-  target,
+-  name,
+-  capability,
+-  granted,
+-  blocked,
+-  close,
+-  restoreFocus,
+-}: ProjectControl['dialog'] & { restoreFocus: () => void }) {
++function ProjectOptions({ catalog, target, blocked, anchor, close }: ProjectControl) {
+   const actions = useShellActions();
+   const [layout] = useSidebarPreferences(sidebarLayoutKey, sidebarPreferences);
+   const { sortedProjects } = useSidebarProjects(catalog, layout);
+-  const [query, search] = useState('');
+-  const [selected, select] = useState(target.scope.project);
+-  const [busy, pending] = useState(false);
++  const [busy, pending] = useState('');
+   const [error, fail] = useState('');
+-  const needle = query.trim().toLowerCase();
+-  const rows = sortedProjects.filter((p) => (p.name + ' ' + p.path).toLowerCase().includes(needle));
+-  const next = rows.find((p) => p.path === selected && p.path !== target.scope.project);
+-  const canGrant = !next && !granted && !!target.scope.identity && !!selected && selected === target.scope.project;
+-  const disabled = busy || catalog.locked;
+-  const canApply = !disabled && (canGrant || (!!next && !blocked));
+-  async function apply() {
+-    if (!canApply || !resolvePluginPage(getPlugins(), target)) return;
+-    pending(true);
++  const disabled = !!busy || catalog.locked || blocked;
++  const current = target.scope.project;
++  async function choose(path: string) {
++    if (disabled) return;
++    if (path === current) return close();
++    pending(path);
+     fail('');
+     try {
+-      if (next) {
+-        if (!(await actions.switchPluginProject(target, next.path))) throw new Error('无法切换项目，请检查项目是否仍可用。');
+-      } else if (canGrant) {
+-        await PluginService.grant(target.scope, capability, target.scope.project, true);
+-        const snapshot = await refreshPlugins();
+-        const updated = snapshot?.installed.find((i) => i.current.manifest.key === target.scope.key);
+-        if (!updated || !hasGrant(updated, target.scope, capability)) throw new Error('未能确认项目授权，请重新打开插件核对。');
+-      }
++      if (!(await actions.switchPluginProject(target, path))) throw new Error('无法切换项目，请检查项目是否仍可用。');
+       close();
+     } catch (cause) {
+       fail(pluginError(cause));
+     } finally {
+-      pending(false);
++      pending('');
+     }
+   }
+   return (
+-    <Dialog
+-      open
+-      onOpenChange={(value) => {
+-        if (!value && !busy) close();
++    <PopoverContent
++      role="region"
++      aria-label="工作区项目"
++      align={anchor ? 'start' : 'end'}
++      collisionPadding={8}
++      data-plugin-project-picker=""
++      onEscapeKeyDown={(event) => {
++        if (event.isComposing || busy) event.preventDefault();
++      }}
++      onInteractOutside={(event) => {
++        if (busy) event.preventDefault();
++      }}
++      className="plugin-security-chrome bg-popover flex max-h-(--radix-popover-content-available-height) w-80 max-w-[calc(100vw-1rem)] flex-col p-0"
++      onCloseAutoFocus={(event) => {
++        if (!anchor?.frame.isConnected) return;
++        event.preventDefault();
++        anchor.frame.contentWindow?.focus();
+       }}
+     >
+-      <DialogContent
+-        className="plugin-security-chrome max-w-lg gap-3"
+-        data-plugin-project-picker=""
+-        onCloseAutoFocus={(event) => {
+-          event.preventDefault();
+-          restoreFocus();
+-        }}
+-      >
+-        <DialogHeader>
+-          <DialogTitle className="text-base font-semibold">切换工作区项目</DialogTitle>
+-          <DialogDescription className="text-muted-foreground text-xs leading-5">
+-            {name} · 切换后 Work 会打开所选项目。每个项目需单独授权，切换前请先保存编辑内容。
+-          </DialogDescription>
+-        </DialogHeader>
+-        <div className="relative">
+-          <Search className="text-muted-foreground absolute top-2.5 left-2.5 size-4" />
+-          <Input
+-            className="pl-9"
+-            placeholder="搜索项目名称或路径"
+-            aria-label="搜索工作区项目"
+-            value={query}
+-            disabled={busy}
+-            onChange={(event) => {
+-              search(event.target.value);
+-              select('');
+-              fail('');
+-            }}
+-          />
+-        </div>
+-        <div
+-          className="scrollbar-sleek grid min-h-0 max-h-[42dvh] gap-0.5 overflow-y-auto p-1"
+-          role="group"
+-          aria-label="工作区项目"
+-        >
+-          {rows.map((row) => (
+-            <Button
+-              key={row.path}
+-              variant="ghost"
+-              className="aria-pressed:bg-accent h-auto min-w-0 justify-start gap-2.5 px-2 py-2 text-left font-normal"
+-              aria-pressed={row.path === selected}
+-              title={row.path}
+-              disabled={disabled}
+-              onClick={() => {
+-                select(row.path);
+-                fail('');
+-              }}
+-            >
+-              <Folder className="text-muted-foreground" />
+-              <span className="grid min-w-0 flex-1 gap-0.5">
+-                <span className="truncate font-medium">{row.name}</span>
+-                <span className="text-muted-foreground truncate text-xs">{row.path}</span>
+-              </span>
+-              {row.path === target.scope.project && <span className="text-muted-foreground text-xs">当前项目</span>}
+-              {row.path === selected && <Check className="size-4" />}
+-            </Button>
+-          ))}
+-          {!rows.length && (
+-            <p className="text-muted-foreground p-4 text-center text-sm">{needle ? '没有匹配的项目' : '请先在工作区添加项目'}</p>
+-          )}
+-        </div>
+-        {canGrant && (
+-          <div className="bg-muted/60 text-muted-foreground rounded-md px-3 py-2 text-xs leading-5 wrap-anywhere">
+-            <p className="text-foreground">
+-              允许「{name}」{permissions[capability]}？
+-            </p>
+-            <p>
+-              {target.scope.key} · {target.scope.project}
+-            </p>
+-          </div>
+-        )}
+-        {blocked && !canGrant && (
+-          <p role="status" className="text-status-warning-text text-xs leading-5">
+-            请先保存或放弃未保存的修改，并结束正在进行的操作，再切换项目。
+-          </p>
+-        )}
+-        {error && (
+-          <p role="alert" className="text-destructive text-xs">
+-            {error}
+-          </p>
+-        )}
+-        <DialogFooter>
+-          <Button variant="ghost" size="sm" onClick={close} disabled={busy}>
+-            取消
+-          </Button>
+-          <Button size="sm" disabled={!canApply} onClick={() => void apply()}>
+-            {canGrant && <ShieldCheck />}
+-            {canGrant ? '允许当前项目' : '切换项目'}
+-          </Button>
+-        </DialogFooter>
+-      </DialogContent>
+-    </Dialog>
++      <Command className="h-auto min-h-0" loop defaultValue={current} label="搜索工作区项目"
++        filter={(value, search, keywords) =>
++          [value, ...(keywords ?? [])].some((word) => word.toLowerCase().includes(search.trim().toLowerCase())) ? 1 : 0
++        }>
++        <CommandInput variant="picker" placeholder="搜索项目名称或路径" />
++        <CommandList className="min-h-0 scroll-py-1" label="工作区项目">
++          <CommandEmpty className="py-4 text-xs">{sortedProjects.length ? '没有匹配的项目' : '请先在工作区添加项目'}</CommandEmpty>
++          <CommandGroup>
++            {sortedProjects.map(({ path, name }) => (
++              <CommandItem key={path} value={path} keywords={[name]} title={path}
++                disabled={disabled} aria-current={path === current ? 'true' : undefined}
++                onSelect={() => void choose(path)} className="gap-2 px-2 py-1.5 text-[13px]">
++                <Folder className="text-muted-foreground size-3.5" />
++                <span className="grid min-w-0 flex-1">
++                  <span className="truncate font-medium">{name}</span>
++                  <span className="text-muted-foreground truncate text-xs">{path}</span>
++                </span>
++                {path === busy ? <LoaderCircle className="size-3.5 motion-safe:animate-spin" /> : path === current && <Check className="size-3.5" />}
++              </CommandItem>
++            ))}
++          </CommandGroup>
++        </CommandList>
++      </Command>
++      {blocked && <p role="status" className="text-status-warning-text border-t px-3 py-2 text-xs leading-5">请先保存或放弃未保存的修改，并结束当前操作。</p>}
++      {error && <p role="alert" className="text-destructive border-t px-3 py-2 text-xs wrap-anywhere">{error}</p>}
++    </PopoverContent>
++  );
++}
++
++// Keep consent in Work's chrome. Switching a workspace never grants access.
++export function ProjectAccess({ name, scope, missing }: { name: string; scope: PluginRef; missing: string[] }) {
++  const [busy, setBusy] = useState(false);
++  const [error, fail] = useState('');
++  async function allow(caps: string[]) {
++    if (busy || !scope.identity || document.hidden) return;
++    setBusy(true);
++    fail('');
++    try {
++      await grantProjectAccess(scope, caps);
++    } catch (cause) {
++      fail(pluginError(cause));
++    } finally {
++      setBusy(false);
++    }
++  }
++  return (
++    <section aria-label="当前项目权限" className="plugin-security-chrome bg-muted/50 flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2 text-xs">
++      <ShieldCheck className="size-4 shrink-0" />
++      <div className="min-w-0 flex-1 basis-52 leading-5">
++        <p className="font-medium wrap-anywhere">{name} · {scope.key} · {scope.project || '请先选择本机项目'}</p>
++        {missing.map((cap) => <p className="text-muted-foreground" key={cap}>{permissions[cap]}</p>)}
++        {error && <p role="alert" className="text-destructive">{error}</p>}
++      </div>
++      {missing.includes('workspace:read') && missing.length > 1 && (
++        <Button variant="outline" size="sm" disabled={busy || !scope.identity} onClick={() => void allow(['workspace:read'])}>允许读取当前项目</Button>
++      )}
++      <Button size="sm" disabled={busy || !scope.identity} onClick={() => void allow(missing)}>
++        {busy && <LoaderCircle className="size-3.5 motion-safe:animate-spin" />}
++        {missing.length === 1 && missing[0] === 'testing:trial' ? '允许网页试跑' : '允许当前项目'}
++      </Button>
++    </section>
+   );
+ }
+diff --git a/src/chat/plugins/review.tsx b/src/chat/plugins/review.tsx
+index 8c2c9c1..45d68f9 100644
+--- a/src/chat/plugins/review.tsx
++++ b/src/chat/plugins/review.tsx
+@@ -96,6 +96,7 @@ export function useApproval(visible = true) {
+   return {
+     approve,
+     dismiss,
++    review: visible ? review : null,
+     dialog: visible && review ? <Confirm key={review.request.id} review={review} origin={origin} /> : null,
+   };
+ }
+diff --git a/src/chat/plugins/task.tsx b/src/chat/plugins/task.tsx
+index 892caf8..1507b0d 100644
+--- a/src/chat/plugins/task.tsx
++++ b/src/chat/plugins/task.tsx
+@@ -11,8 +11,9 @@ import { Button } from '../ui/button';
+ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
+ import { SelectField } from '../ui/select';
+ import { Textarea } from '../ui/textarea';
+-import { pluginError, refreshPlugins, type TaskIntent } from './client';
++import { grantProjectAccess, pluginError, refreshPlugins, type TaskIntent } from './client';
+ import { activePlugins, featureEnabled, hasGrant, permissions, pluginRef } from './model';
++import { ConfirmationDetails } from './approval-dialog';
+ import { useApproval } from './review';
+ type ScheduleEditor = typeof import('../components/automations/editor').default;
+
+@@ -44,7 +45,7 @@ export default function PluginTask({
+   const [editor, showEditor] = useState<{ Component: ScheduleEditor; config: AutomationConfig }>();
+   const [launched, markLaunched] = useState(false);
+   const pending = useRef(false);
+-  const { approve, dialog } = useApproval();
++  const { approve, dialog, review } = useApproval();
+   const taskDisabled = !!install && !featureEnabled(install, 'chat', task.id);
+   const invalid =
+     !install ||
+@@ -243,186 +244,188 @@ export default function PluginTask({
+         </Button>
+       </div>
+     );
++  const form = (
++    <>
++      <DialogHeader>
++        <DialogTitle className="pr-6 text-base font-semibold">{title}</DialogTitle>
++        <DialogDescription className="text-muted-foreground text-xs wrap-anywhere">
++          {title !== manifest.name && manifest.name + ' · '}
++          {manifest.key} ·{' '}
++          {destination
++            ? '请核对内容和个人信息。此步骤不会发送消息或执行任务。'
++            : message
++              ? '仅处理选定的消息内容'
++              : '原聊天草稿与附件将保留'}
++        </DialogDescription>
++      </DialogHeader>
++      {stale && taskDisabled && sameProject(scope, snapshot) && scope.project === shell.workspace.path ? (
++        <>
++          <p role="alert" className="text-muted-foreground text-sm">
++            此任务已关闭。可在插件详情中重新启用。{prompt && '关闭窗口前可复制草稿。'}
++          </p>
++          {prompt && <Textarea aria-label="任务草稿" value={prompt} readOnly rows={7} className="max-h-[42dvh] resize-y" />}
++        </>
++      ) : stale ? (
++        <p role="alert" className="text-destructive text-sm">
++          插件或工作区已变更，请重新发起操作。
++        </p>
++      ) : need.length ? (
++        <>
++          <div className="bg-muted space-y-2 rounded-lg p-4 text-sm">
++            <p className="flex items-center gap-2 font-medium">
++              <ShieldCheck className="size-4" />
++              允许插件在此项目中读取以下内容？
++            </p>
++            <p className="text-muted-foreground text-xs break-all">{scope.project || '请先打开本机项目'}</p>
++            {need.map((cap) => (
++              <p key={cap}>{permissions[cap]}</p>
++            ))}
++          </div>
++          <p className="text-muted-foreground text-xs">只在你调用插件时读取。可在插件详情中撤销项目授权。</p>
++        </>
++      ) : prompt === null ? (
++        !error && (
++          <div className="flex items-center gap-2 text-sm" role="status">
++            <LoaderCircle className="size-4 motion-safe:animate-spin" />
++            正在生成任务草稿…
++          </div>
++        )
++      ) : (
++        <>
++          <label className="space-y-2 text-xs font-medium">
++            任务草稿
++            <Textarea
++              autoFocus
++              aria-label="任务草稿"
++              value={prompt}
++              rows={7}
++              disabled={busy}
++              className="mt-2 max-h-[clamp(5rem,calc(100dvh-19rem),42dvh)] min-h-20 resize-y text-sm font-normal"
++              onChange={(e) => edit(e.target.value)}
++            />
++          </label>
++          <div className="grid min-w-0 gap-3 min-[460px]:grid-cols-2">
++            <div className="min-w-0 space-y-1.5">
++              <div className="text-muted-foreground text-xs">智能体与模型</div>
++              <AgentLaunchPicker
++                chatOnly
++                handoff
++                hidePermissions
++                allowedAgents={agentChoices}
++                c={options}
++                update={(patch) => pick({ ...options, ...patch })}
++                disabled={busy || !agent}
++              />
++            </div>
++            <div className="min-w-0 space-y-1.5">
++              <div className="text-muted-foreground text-xs">目标工作区</div>
++              <SelectField
++                label="目标工作区"
++                value={switching || scope.project}
++                options={[...targets.values()]}
++                placeholder="选择本机项目"
++                disabled={busy || shell.workspaceBusy || !targets.size}
++                change={changeWorkspace}
++              />
++            </div>
++          </div>
++          {!agent ? (
++            <p className="text-muted-foreground text-xs">
++              没有可用的智能体模型。
++              <Button variant="ghost" size="xs" onClick={() => void actions.refreshModels()} disabled={shell.catalogBusy}>
++                刷新模型
++              </Button>
++            </p>
++          ) : (
++            <p className="text-muted-foreground text-xs wrap-anywhere">
++              {scope.project || '请先打开本机项目'} ·{' '}
++              {destination === 'automation'
++                ? '默认暂停，可在编辑器中更改'
++                : draftOnly
++                  ? '仅打开草稿'
++                  : agent === 'pi'
++                    ? 'Pi 具有完全访问权限'
++                    : '请求批准'}
++              {intent.project !== scope.project && ' · 已切换工作区，草稿来自原项目'}
++            </p>
++          )}
++        </>
++      )}
++      {error && (
++        <p role="alert" className="text-destructive text-xs wrap-anywhere">
++          {error}
++        </p>
++      )}
++      <DialogFooter className="flex-wrap">
++        <Button variant="outline" disabled={busy} onClick={close}>
++          {stale ? '关闭' : '取消'}
++        </Button>
++        {!stale &&
++          (need.length ? (
++            <Button
++              disabled={busy || !scope.identity}
++              onClick={() => void run(() => grantProjectAccess(scope, need))}
++            >
++              允许当前项目
++            </Button>
++          ) : (
++            prompt !== null && (
++              <>
++                {draftOnly && canRun && (
++                  <Button
++                    disabled={draftDisabled}
++                    onClick={() => {
++                      try {
++                        actions.openPluginDraft(scope, destination, prompt, agent, selection);
++                        close();
++                      } catch (e) {
++                        fail(pluginError(e));
++                      }
++                    }}
++                  >
++                    {destination === 'workbench' ? <MessagesSquare /> : <Workflow />}
++                    {destination === 'workbench' ? '打开工作台草稿' : '打开编排编辑器'}
++                  </Button>
++                )}
++                {canSave && !draftOnly && (
++                  <Button
++                    variant={destination ? 'default' : 'secondary'}
++                    disabled={disabled}
++                    onClick={() => openSchedule(automation(prompt, options))}
++                  >
++                    <CalendarClock />
++                    {destination ? '设置自动化' : '保存为自动化'}
++                  </Button>
++                )}
++                {canRun && !destination && (
++                  <Button disabled={disabled} onClick={launch}>
++                    审阅任务
++                    <ChevronRight />
++                  </Button>
++                )}
++              </>
++            )
++          ))}
++      </DialogFooter>
++    </>
++  );
+   return (
+     <Dialog
+       open
+       onOpenChange={(open) => {
+-        if (!open && !busy) close();
++        if (open) return;
++        if (review) review.finish(false);
++        else if (!busy) close();
+       }}
+     >
+       <DialogContent
+         data-plugin-task=""
++        data-plugin-review={review?.request.operation.kind}
+         className="plugin-security-chrome max-w-[640px] gap-3 p-4 sm:gap-4 sm:p-6"
+-        showClose={!busy}
++        showClose={!busy || !!review}
+         onInteractOutside={(e) => e.preventDefault()}
+       >
+-        <DialogHeader>
+-          <DialogTitle className="pr-6 text-base font-semibold">{title}</DialogTitle>
+-          <DialogDescription className="text-muted-foreground text-xs wrap-anywhere">
+-            {title !== manifest.name && manifest.name + ' · '}
+-            {manifest.key} ·{' '}
+-            {destination
+-              ? '请核对内容和个人信息。此步骤不会发送消息或执行任务。'
+-              : message
+-                ? '仅处理选定的消息内容'
+-                : '原聊天草稿与附件将保留'}
+-          </DialogDescription>
+-        </DialogHeader>
+-        {stale && taskDisabled && sameProject(scope, snapshot) && scope.project === shell.workspace.path ? (
+-          <>
+-            <p role="alert" className="text-muted-foreground text-sm">
+-              此任务已关闭。可在插件详情中重新启用。{prompt && '关闭窗口前可复制草稿。'}
+-            </p>
+-            {prompt && <Textarea aria-label="任务草稿" value={prompt} readOnly rows={7} className="max-h-[42dvh] resize-y" />}
+-          </>
+-        ) : stale ? (
+-          <p role="alert" className="text-destructive text-sm">
+-            插件或工作区已变更，请重新发起操作。
+-          </p>
+-        ) : need.length ? (
+-          <>
+-            <div className="bg-muted space-y-2 rounded-lg p-4 text-sm">
+-              <p className="flex items-center gap-2 font-medium">
+-                <ShieldCheck className="size-4" />
+-                允许插件在此项目中读取以下内容？
+-              </p>
+-              <p className="text-muted-foreground text-xs break-all">{scope.project || '请先打开本机项目'}</p>
+-              {need.map((cap) => (
+-                <p key={cap}>{permissions[cap]}</p>
+-              ))}
+-            </div>
+-            <p className="text-muted-foreground text-xs">只在你调用插件时读取。可在插件详情中撤销项目授权。</p>
+-          </>
+-        ) : prompt === null ? (
+-          !error && (
+-            <div className="flex items-center gap-2 text-sm" role="status">
+-              <LoaderCircle className="size-4 motion-safe:animate-spin" />
+-              正在生成任务草稿…
+-            </div>
+-          )
+-        ) : (
+-          <>
+-            <label className="space-y-2 text-xs font-medium">
+-              任务草稿
+-              <Textarea
+-                autoFocus
+-                aria-label="任务草稿"
+-                value={prompt}
+-                rows={7}
+-                disabled={busy}
+-                className="mt-2 max-h-[clamp(5rem,calc(100dvh-19rem),42dvh)] min-h-20 resize-y text-sm font-normal"
+-                onChange={(e) => edit(e.target.value)}
+-              />
+-            </label>
+-            <div className="grid min-w-0 gap-3 min-[460px]:grid-cols-2">
+-              <div className="min-w-0 space-y-1.5">
+-                <div className="text-muted-foreground text-xs">智能体与模型</div>
+-                <AgentLaunchPicker
+-                  chatOnly
+-                  handoff
+-                  hidePermissions
+-                  allowedAgents={agentChoices}
+-                  c={options}
+-                  update={(patch) => pick({ ...options, ...patch })}
+-                  disabled={busy || !agent}
+-                />
+-              </div>
+-              <div className="min-w-0 space-y-1.5">
+-                <div className="text-muted-foreground text-xs">目标工作区</div>
+-                <SelectField
+-                  label="目标工作区"
+-                  value={switching || scope.project}
+-                  options={[...targets.values()]}
+-                  placeholder="选择本机项目"
+-                  disabled={busy || shell.workspaceBusy || !targets.size}
+-                  change={changeWorkspace}
+-                />
+-              </div>
+-            </div>
+-            {!agent ? (
+-              <p className="text-muted-foreground text-xs">
+-                没有可用的智能体模型。
+-                <Button variant="ghost" size="xs" onClick={() => void actions.refreshModels()} disabled={shell.catalogBusy}>
+-                  刷新模型
+-                </Button>
+-              </p>
+-            ) : (
+-              <p className="text-muted-foreground text-xs wrap-anywhere">
+-                {scope.project || '请先打开本机项目'} ·{' '}
+-                {destination === 'automation'
+-                  ? '默认暂停，可在编辑器中更改'
+-                  : draftOnly
+-                    ? '仅打开草稿'
+-                    : agent === 'pi'
+-                      ? 'Pi 具有完全访问权限'
+-                      : '请求批准'}
+-                {intent.project !== scope.project && ' · 已切换工作区，草稿来自原项目'}
+-              </p>
+-            )}
+-          </>
+-        )}
+-        {error && (
+-          <p role="alert" className="text-destructive text-xs wrap-anywhere">
+-            {error}
+-          </p>
+-        )}
+-        <DialogFooter className="flex-wrap">
+-          <Button variant="outline" disabled={busy} onClick={close}>
+-            {stale ? '关闭' : '取消'}
+-          </Button>
+-          {!stale &&
+-            (need.length ? (
+-              <Button
+-                disabled={busy || !scope.identity}
+-                onClick={() =>
+-                  void run(async () => {
+-                    for (const cap of need) await PluginService.grant(scope, cap, scope.project, true);
+-                    await refreshPlugins();
+-                  })
+-                }
+-              >
+-                允许当前项目
+-              </Button>
+-            ) : (
+-              prompt !== null && (
+-                <>
+-                  {draftOnly && canRun && (
+-                    <Button
+-                      disabled={draftDisabled}
+-                      onClick={() => {
+-                        try {
+-                          actions.openPluginDraft(scope, destination, prompt, agent, selection);
+-                          close();
+-                        } catch (e) {
+-                          fail(pluginError(e));
+-                        }
+-                      }}
+-                    >
+-                      {destination === 'workbench' ? <MessagesSquare /> : <Workflow />}
+-                      {destination === 'workbench' ? '打开工作台草稿' : '打开编排编辑器'}
+-                    </Button>
+-                  )}
+-                  {canSave && !draftOnly && (
+-                    <Button
+-                      variant={destination ? 'default' : 'secondary'}
+-                      disabled={disabled}
+-                      onClick={() => openSchedule(automation(prompt, options))}
+-                    >
+-                      <CalendarClock />
+-                      {destination ? '设置自动化' : '保存为自动化'}
+-                    </Button>
+-                  )}
+-                  {canRun && !destination && (
+-                    <Button disabled={disabled} onClick={launch}>
+-                      审阅任务
+-                      <ChevronRight />
+-                    </Button>
+-                  )}
+-                </>
+-              )
+-            ))}
+-        </DialogFooter>
+-        {dialog}
++        {review ? <ConfirmationDetails key={review.request.id} review={review} /> : form}
+       </DialogContent>
+     </Dialog>
+   );
+diff --git a/src/chat/plugins/use-market-operations.ts b/src/chat/plugins/use-market-operations.ts
+index d792492..0e25dee 100644
+--- a/src/chat/plugins/use-market-operations.ts
++++ b/src/chat/plugins/use-market-operations.ts
+@@ -1,7 +1,8 @@
+ import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+ import { PluginService, type PluginReview, type PluginSnapshot, type Release, type Source } from '../../mygo';
+ import { useShellActions } from '../store';
+-import { pluginError, refreshPlugins } from './client';
++import { grantProjectAccess, pluginError, refreshPlugins } from './client';
++import { isRead, pluginRef } from './model';
+ import { themeChoice } from './theme-choice';
+ import type { PluginListEntry as Entry } from './market';
+ import type { CatalogCardHandlers } from './cards';
+@@ -153,8 +154,12 @@ export function useMarketOperations(
+     const { source, manifest } = review.release;
+     run(() => check(source, manifest.key, manifest.hash), manifest.key);
+   }
+-  function accept() {
+-    if (!review || needsReview || staged.current !== review.id) return;
++  function accept(access?: 'project' | 'worklog') {
++    if (!review || !snapshot || needsReview || staged.current !== review.id) return;
++    const manifest = review.release.manifest;
++    const scope = pluginRef(snapshot, manifest);
++    const grants = access === 'project' && scope.identity ? manifest.capabilities.filter(isRead) : [];
++    const worklog = access === 'worklog' && manifest.capabilities.includes('worklog:manage');
+     const started = session.current;
+     run(async () => {
+       // Install consumes the approval even when publishing fails. A retry must
+@@ -167,6 +172,19 @@ export function useMarketOperations(
+         throw e;
+       }
+       if (started !== session.current) return;
++      if (grants.length || worklog) {
++        await refreshPlugins();
++        if (started !== session.current) return;
++        try {
++          if (worklog) {
++            await PluginService.grant(scope, 'worklog:manage', '', true);
++            await refreshPlugins();
++          } else await grantProjectAccess(scope, grants);
++        } catch (error) {
++          actions.notifyToast('插件已安装，请在插件详情中核对权限。' + pluginError(error));
++        }
++        if (started !== session.current) return;
++      }
+       if (!review.replaces && review.release.manifest.execution === 'data') await applyAppearance(review.release);
+       if (started !== session.current) return;
+       if (queue.length > 1) {
+diff --git a/src/chat/plugins/use-plugin-projects.ts b/src/chat/plugins/use-plugin-projects.ts
+index aa69809..97215d6 100644
+--- a/src/chat/plugins/use-plugin-projects.ts
++++ b/src/chat/plugins/use-plugin-projects.ts
+@@ -3,15 +3,33 @@ import { projectNameFor } from '../lib/sidebar-projects';
+ import { WorktreeCatalogContext } from '../lib/use-worktree-catalog';
+ import { useShellFields } from '../store';
+ import { usePlugins } from './client';
+-import { hasGrant, projectCapability, resolvePluginPage, type PluginPageTarget } from './model';
++import { hasGrant, pendingProjectGrants, projectCapability, resolvePluginPage, type PluginPageTarget } from './model';
+ import { pageKey } from './page-assets';
+
+-// The sandbox may request this Work-owned picker, never enumerate other
+-// projects, supply a path, or grant itself access to a selected project.
++// An iframe can suggest the position of its button, never a project or grant.
++// Invalid or out-of-frame coordinates fall back to the Work toolbar.
++export function projectAnchor(frame: HTMLIFrameElement, params: unknown) {
++  const rect = (params as { anchor?: DOMRectInit } | null)?.anchor;
++  if (!rect) return;
++  const { x, y, width, height } = rect;
++  if (
++    typeof x !== 'number' || typeof y !== 'number' || typeof width !== 'number' || typeof height !== 'number' ||
++    ![x, y, width, height].every(Number.isFinite) || x < 0 || y < 0 || width <= 0 || height <= 0 ||
++    x + width > frame.clientWidth + 1 || y + height > frame.clientHeight + 1
++  ) return;
++  return {
++    frame,
++    getBoundingClientRect() {
++      const bounds = frame.getBoundingClientRect();
++      return new DOMRect(bounds.x + x, bounds.y + y, width, height);
++    },
++  };
++}
++type Anchor = ReturnType<typeof projectAnchor>;
+ export const ProjectPickerContext = createContext<{
+   key: string;
+   displayName: string;
+-  open: () => void;
++  open: (anchor?: Anchor) => void;
+   setBlocked: (blocked: boolean) => void;
+ } | null>(null);
+
+@@ -21,44 +39,38 @@ export function usePluginProjects(target: PluginPageTarget | null) {
+   const catalog = useContext(WorktreeCatalogContext);
+   const { shell } = useShellFields('workspace');
+   const { snapshot } = usePlugins();
+-  const [opened, show] = useState<PluginPageTarget | null>();
++  const [opened, show] = useState<{ target: PluginPageTarget; anchor: Anchor } | null>(null);
+   const [blockedPage, block] = useState<PluginPageTarget | null>(null);
+   const page = target && resolvePluginPage(snapshot, target);
+-  const manifest = page?.manifest;
+-  const capability = page && projectCapability(page);
+-  if (!target || !catalog || !manifest || !capability) return null;
++  if (!target || !catalog || !page) return null;
+   const install = snapshot?.installed.find((i) => i.current.manifest.key === target.scope.key);
+   const path = target.scope.project;
+   if (!install || shell.workspace.path !== path) return null;
+   const name = catalog.projectMeta[path]?.displayName || projectNameFor(path, shell.workspace.recent);
+-  const granted = hasGrant(install, target.scope, capability);
+-  // PluginPages is keyed by workspace. Only a switch initiated in this picker
+-  // can show the new project's review once. A dismissal stays dismissed.
+-  const expanded = opened === target || (opened === undefined && !!target.reviewProject && !granted);
+-  const open = () => show(target);
++  const capability = projectCapability(page);
++  const open = (anchor?: Anchor) => show({ target, anchor });
++  // All pages get the host toolbar. Only an authorized sandbox can read its name.
+   const bridge = {
+     key: pageKey(target),
+-    displayName: granted ? name : '',
++    displayName: capability && hasGrant(install, target.scope, capability) ? name : '',
+     open,
+     setBlocked: (blocked: boolean) => block(blocked ? target : null),
+   };
++  // Message access is optional until the user explicitly selects a message.
++  const missing = pendingProjectGrants(install, target.scope).filter((cap) => cap !== 'chat:read');
+   return {
+     bridge,
++    missing,
+     control: {
+       name,
+       path,
+-      granted,
+       open,
+-      expanded,
+-      dialog: {
+-        catalog,
+-        target,
+-        name: manifest.name,
+-        capability,
+-        granted,
+-        blocked: blockedPage === target,
+-        close: () => show(null),
+-      },
++      expanded: opened?.target === target,
++      anchor: opened?.target === target ? opened.anchor : undefined,
++      catalog,
++      target,
++      blocked: blockedPage === target,
++      close: () => show(null),
+     },
+   };
+ }
+diff --git a/src/chat/plugins/web-review.tsx b/src/chat/plugins/web-review.tsx
+index 33fdcb6..2695d74 100644
+--- a/src/chat/plugins/web-review.tsx
++++ b/src/chat/plugins/web-review.tsx
+@@ -6,7 +6,7 @@ import { Input } from '../ui/input';
+ import { SelectField } from '../ui/select';
+ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
+ import { activePlugins, hasGrant } from './model';
+-import { usePlugins, refreshPlugins, pluginError } from './client';
++import { usePlugins } from './client';
+
+ // Only this trusted Work component can receive a one-use ticket, private media
+ // URL or model key. None are placed into the iframe port.
+@@ -149,52 +149,6 @@ function WebDialog({ pending: { data, finish }, scope, manifest }: { pending: Pe
+     </Dialog>
+   );
+ }
+-// This control is in Work's own window, outside the plugin iframe. No RPC
+-// exposed to the plugin can grant access, choose another scope or skip review.
+-function TrialPermission({ scope, name, workspace }: { scope: PluginRef; name: string; workspace: boolean }) {
+-  const [busy, setBusy] = useState(false);
+-  const [error, fail] = useState('');
+-  async function allow() {
+-    if (busy || !scope.identity || document.hidden) return;
+-    setBusy(true);
+-    fail('');
+-    try {
+-      await PluginService.grant(scope, workspace ? 'workspace:read' : 'testing:trial', scope.project, true);
+-      await refreshPlugins();
+-    } catch (cause) {
+-      fail(pluginError(cause));
+-    } finally {
+-      setBusy(false);
+-    }
+-  }
+-  return (
+-    <section
+-      aria-label="网页试跑权限"
+-      className="plugin-security-chrome bg-muted/50 flex shrink-0 flex-wrap items-center gap-3 border-b px-4 py-2.5 text-xs"
+-    >
+-      <ShieldCheck className="size-4 shrink-0" />
+-      <div className="min-w-0 flex-1 basis-56 leading-5">
+-        <p className="truncate font-medium" title={scope.project}>
+-          {name} · {scope.project || '请先打开本机项目'}
+-        </p>
+-        <p className="text-muted-foreground">
+-          {workspace
+-            ? '允许读取当前项目和分支，以便按项目保存草稿。'
+-            : '允许管理本项目的试跑用例与回放。操作网页、向模型发送截图或运行本机脚本前，Work 会再次确认。'}
+-        </p>
+-        {error && (
+-          <p role="alert" className="text-destructive">
+-            {error}
+-          </p>
+-        )}
+-      </div>
+-      <Button size="sm" disabled={busy || !scope.identity} onClick={() => void allow()}>
+-        {workspace ? '允许读取当前项目' : '允许网页试跑'}
+-      </Button>
+-    </section>
+-  );
+-}
+-
+ export function useWebReview(visible: boolean, scope: PluginRef, manifest: Manifest) {
+   const [pending, show] = useState<Pending>();
+   const active = useRef<Pending | undefined>(undefined);
+@@ -258,9 +212,6 @@ export function useWebReview(visible: boolean, scope: PluginRef, manifest: Manif
+   );
+   return {
+     access: needsWorkspace ? 'workspace' : granted ? 'granted' : 'trial',
+-    permission: current && (needsWorkspace || !granted) && (
+-      <TrialPermission key={String(needsWorkspace)} name={manifest.name} scope={scope} workspace={needsWorkspace} />
+-    ),
+     review,
+     dismiss,
+     dialog: pending && (
+diff --git a/src/chat/store.tsx b/src/chat/store.tsx
+index a1e6809..94aee4e 100644
+--- a/src/chat/store.tsx
++++ b/src/chat/store.tsx
+@@ -4,6 +4,7 @@ import { initialWorkspace as readInitialWorkspace } from './lib/initial-workspac
+ import { requestNativeChatMessageReveal } from './lib/message-reveal';
+ import {
+   clearPluginTheme,
++  ensureWorkerStarted,
+   getPlugins,
+   hasSelectedPanel,
+   localPlugins,
+@@ -12,7 +13,7 @@ import {
+   selectPanel,
+   subscribePlugins,
+ } from './plugins/client';
+-import { hasGrant, projectCapability, resolvePluginPage, type PluginPageTarget } from './plugins/model';
++import { resolvePluginPage, type PluginPageTarget } from './plugins/model';
+ import { panelTaskManifest } from './plugins/panel-task';
+ import {
+   agentCommandPreview,
+@@ -7573,10 +7574,9 @@ function createChatStore() {
+     },
+     switchPluginProject: async (from, path) => {
+       const page = resolvePluginPage(getPlugins(), from);
+-      const capability = page && projectCapability(page);
+       if (
+         model.pluginPage !== from ||
+-        !capability ||
++        !page ||
+         model.workspaceBusy ||
+         model.gitBusy ||
+         !model.workspace.recent.some((project) => project.path === path)
+@@ -7605,7 +7605,13 @@ function createChatStore() {
+         notifyToast('项目已切换，原插件已更新或停用，请重新打开。');
+         return false;
+       }
+-      shellActions.openPluginPage({ ...target, reviewProject: !hasGrant(install, scope, capability) });
++      shellActions.openPluginPage(target);
++      // Resume only a Worker already trusted for this exact release.
++      if (install.current.manifest.main && install.trusted && !install.running && model.pluginPage === target) {
++        void ensureWorkerStarted(scope, install, async () => null).catch((error) => {
++          if (model.pluginPage === target) notifyToast(String(error));
++        });
++      }
+       return true;
+     },
+     openPluginPage: (target) =>
+diff --git a/tests/browser/plugins.mjs b/tests/browser/plugins.mjs
+index 009c65d..4d67a6d 100644
+--- a/tests/browser/plugins.mjs
++++ b/tests/browser/plugins.mjs
+@@ -190,6 +190,11 @@ function fixture({ packages, bundles, assets, files, content, documents, catalog
+         entry.running = false;
+         return;
+       case 'PluginService.Grant':
++        if (op === 'worklog:manage') {
++          if (args[2] !== '') throw new Error('invalid worklog scope');
++          entry.worklogSince = args[3] ? Date.now() : 0;
++          return;
++        }
+         if (args[3]) entry.grants.push({ project: key.project, identity: key.identity, capability: op });
+         else entry.grants = entry.grants.filter((g) => g.capability !== op);
+         return;
+@@ -3517,6 +3522,8 @@ test('斜杠命令保留原草稿，逐次审阅后创建独立聊天和自动
+   await shot(page, 'draft');
+   await byName('审阅任务').click();
+   await page.locator('[data-plugin-review="agent"]').waitFor();
++  assert.equal(await page.locator('[data-plugin-task][data-plugin-review="agent"]').count(), 1);
++  assert.equal(await page.locator('[data-slot="dialog-overlay"]').count(), 1);
+   assert.equal(await page.evaluate(() => window.requests.length), 0);
+   await page.locator('[data-plugin-review] button').filter({ hasText: '取消' }).click();
+   assert.equal(await prompt.inputValue(), '核对更新记录');
+@@ -5039,60 +5046,61 @@ if (process.env.WORK_PLUGIN_TIMINGS) {
+   }
+ }
+
+-async function projectPicker(t) {
++async function projectPicker(t, capabilities = ['workspace:read', 'storage:own']) {
+   const data = buildCenter();
+-  data.packages[0].manifest.capabilities = ['workspace:read', 'storage:own'];
++  data.packages[0].manifest.capabilities = capabilities;
+   data.assets['local.build-center/leftSidebar/build'] =
+     '<button>选择项目</button><button id="block">暂停切换</button><output></output><script>' +
+     'const guard=document.getElementById("block");guard.onclick=async()=>{const blocked=guard.textContent==="暂停切换";' +
+     'await work.host.call("work.setProjectSwitchBlocked",{blocked});guard.textContent=blocked?"恢复切换":"暂停切换"};' +
+     'async function current(){document.querySelector("output").textContent=JSON.stringify(await work.host.call("work.currentProject"))}' +
+-    'work.on("host.methodsChanged",current);current();document.querySelector("button").onclick=()=>work.host.call("work.openProjectPicker")</script>';
++    'work.on("host.methodsChanged",current);current();document.querySelector("button").onclick=(e)=>work.host.call("work.openProjectPicker",{anchor:e.currentTarget.getBoundingClientRect().toJSON()})</script>';
+   const { page, byName } = await open(t, data);
+   await page.locator('[data-app-rail-item="panel:local.build-center/build"]').click();
+   const frame = page.frameLocator('#plugin-page iframe');
+-  const dialog = page.getByRole('dialog', { name: '切换工作区项目' });
++  const menu = page.locator('[data-plugin-project-picker]');
+   const current = (name) => frame.getByText(name ? JSON.stringify({ displayName: name }) : 'null', { exact: true }).waitFor();
+-  const choose = async (name) => {
+-    await dialog.getByRole('button', { name: new RegExp('^' + name) }).click();
+-    await byName('切换项目').click();
+-  };
+-  return { page, byName, frame, dialog, choose, current };
++  const choose = (name) => menu.getByRole('option').filter({ hasText: name }).click();
++  return { page, byName, frame, menu, choose, current };
+ }
+
+ test('工作区项目选择器由 Work 展示，切换后继续打开同一插件，逐个项目确认权限', async (t) => {
+-  const { page, byName, frame, dialog, choose, current } = await projectPicker(t);
++  const { page, byName, frame, menu, choose, current } = await projectPicker(t);
+   await current();
+-  await byName('切换工作区项目 · alpha').click();
+   await byName('允许当前项目').click();
+   await current('alpha');
+   await frame.getByRole('button', { name: '选择项目' }).click();
+-  await dialog.waitFor();
+-  const rows = dialog.getByRole('group').getByRole('button');
++  await menu.waitFor();
++  const trigger = await frame.getByRole('button', { name: '选择项目' }).boundingBox();
++  const bounds = await menu.boundingBox();
++  assert.ok(Math.abs(bounds.x - trigger.x) <= 1 && Math.abs(bounds.y - trigger.y - trigger.height - 4) <= 1);
++  assert.equal(await page.getByRole('dialog').count(), 0);
++  assert.equal(await byName('切换项目').count(), 0);
++  const rows = menu.getByRole('option');
+   assert.deepEqual(await rows.evaluateAll((items) => items.map((item) => item.title)), ['/alpha', '/beta', '/gamma']);
+-  await dialog.getByLabel('搜索工作区项目').fill('bet');
+-  assert.equal(await dialog.getByRole('group').getByRole('button').count(), 1);
+-  await choose('beta');
++  await menu.getByLabel('搜索工作区项目').fill('bet');
++  assert.equal(await menu.getByRole('option').count(), 1);
++  await menu.getByLabel('搜索工作区项目').press('Enter');
+   await byName('允许当前项目').waitFor();
+-  await byName('取消').click();
++  await menu.waitFor({ state: 'hidden' });
++  assert.equal(await page.getByRole('dialog').count(), 0);
+   await byName('切换工作区项目 · beta').waitFor();
+   await current();
+   assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants.map((g) => g.project)), ['/alpha']);
+-  await byName('切换工作区项目 · beta').click();
+   await byName('允许当前项目').click();
+   await current('beta');
+   await frame.getByRole('button', { name: '选择项目' }).click();
+   await choose('alpha');
+   await byName('切换工作区项目 · alpha').waitFor();
+   await current('alpha');
++  assert.equal(await byName('允许当前项目').count(), 0);
+   assert.deepEqual(await page.evaluate(() => window.selections), ['/beta', '/alpha']);
+   assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants.map((g) => g.project)), ['/alpha', '/beta']);
+ });
+
+ test('工作区项目选择器同步别名、隐藏和排序，取消、草稿阻止和离线均保留原项目', async (t) => {
+-  const { page, byName, frame, dialog, choose, current } = await projectPicker(t);
++  const { page, byName, frame, menu, choose, current } = await projectPicker(t);
+   await current();
+-  await byName('切换工作区项目 · alpha').click();
+   await byName('允许当前项目').click();
+   await current('alpha');
+   await page.evaluate(() => {
+@@ -5113,22 +5121,23 @@ test('工作区项目选择器同步别名、隐藏和排序，取消、草稿
+   await frame.getByRole('button', { name: '暂停切换' }).click();
+   await frame.getByRole('button', { name: '恢复切换' }).waitFor();
+   await trigger.click();
+-  const list = dialog.getByRole('group').getByRole('button');
++  const list = menu.getByRole('option');
+   assert.deepEqual(await list.evaluateAll((rows) => rows.map((row) => row.title)), ['/beta', '/alpha']);
+-  await dialog.getByText('测试项目').click();
+-  assert.equal(await byName('切换项目').isDisabled(), true);
+-  await byName('取消').click();
++  assert.equal(await list.first().getAttribute('aria-disabled'), 'true');
++  await menu.getByRole('status').waitFor();
++  await page.keyboard.press('Escape');
++  await menu.waitFor({ state: 'hidden' });
+   assert.deepEqual(await page.evaluate(() => window.selections), []);
+   await frame.getByRole('button', { name: '恢复切换' }).click();
+   await frame.getByRole('button', { name: '暂停切换' }).waitFor();
+-  await trigger.click();
+-  await dialog.getByLabel('搜索工作区项目').fill('gamma');
+-  await dialog.getByText('没有匹配的项目').waitFor();
+-  await dialog.getByLabel('搜索工作区项目').fill('/beta');
++  await trigger.press('ArrowDown');
++  await menu.getByLabel('搜索工作区项目').fill('gamma');
++  await menu.getByText('没有匹配的项目').waitFor();
++  await menu.getByLabel('搜索工作区项目').fill('/beta');
+   await choose('测试项目');
+-  await dialog.getByRole('alert').filter({ hasText: /无法切换项目/ }).waitFor();
++  await menu.getByRole('alert').filter({ hasText: /无法切换项目/ }).waitFor();
+   await page.keyboard.press('Escape');
+-  await dialog.waitFor({ state: 'hidden' });
++  await menu.waitFor({ state: 'hidden' });
+   await page.locator('[aria-label="切换工作区项目 · 聊天项目"]:focus').waitFor();
+   await current('聊天项目');
+   assert.deepEqual(await page.evaluate(() => window.selections), ['/beta']);
+@@ -5152,3 +5161,145 @@ test('工作区项目选择器不会在切换期间打开已被替换的插件
+   assert.equal(await page.locator('#plugin-page iframe').count(), 0);
+   assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants), []);
+ });
++
++test('工作区项目选择器可用于无读取权限的插件，不向插件公开项目也不产生授权', async (t) => {
++  const data = buildCenter();
++  data.assets['local.build-center/leftSidebar/build'] =
++    '<output></output><script>document.querySelector("output").textContent=String(work.host.has("work.currentProject"))</script>';
++  const { page, byName } = await open(t, { ...data, theme: 'dark' });
++  await page.locator('[data-app-rail-item="panel:local.build-center/build"]').click();
++  const frame = page.frameLocator('#plugin-page iframe');
++  await frame.getByText('false').waitFor();
++  await page.setViewportSize({ width: 490, height: 570 });
++  await byName('切换工作区项目 · alpha').click();
++  const menu = page.locator('[data-plugin-project-picker]');
++  const box = await menu.boundingBox();
++  assert.ok(box.x >= 0 && box.x + box.width <= 490);
++  await menu.getByRole('option').filter({ hasText: 'beta' }).click();
++  await byName('切换工作区项目 · beta').waitFor();
++  await frame.getByText('false').waitFor();
++  assert.deepEqual(await page.evaluate(() => window.selections), ['/beta']);
++  assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants), []);
++});
++
++test('插件授权一次开通工作区读取与试跑，保留单独的消息权限，不重复申请', async (t) => {
++  const { page, byName, current } = await projectPicker(t, ['workspace:read', 'testing:trial', 'chat:read', 'agent:launch']);
++  await current();
++  await byName('允许当前项目').click();
++  await current('alpha');
++  await page.getByRole('region', { name: '当前项目权限' }).waitFor({ state: 'hidden' });
++  assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants.map((g) => g.capability)), ['workspace:read', 'testing:trial']);
++  assert.equal(await page.getByRole('dialog').count(), 0);
++  await byName('切换工作区项目 · alpha').click();
++  await page.locator('[data-plugin-project-picker]').getByRole('option').filter({ hasText: 'alpha' }).click();
++  assert.deepEqual(await page.evaluate(() => window.selections), []);
++  assert.equal(await page.evaluate(() => window.calls.filter(([m]) => m === 'PluginService.Grant').length), 2);
++});
++
++test('插件授权 · 部分成功后重试只申请余下的权限', async (t) => {
++  const { page, byName, current } = await projectPicker(t, ['workspace:read', 'testing:trial']);
++  await current();
++  await page.evaluate(() => {
++    const call = window.mygo.callWith;
++    window.grantAttempts = [];
++    window.mygo.callWith = async (method, args, opts) => {
++      if (method === 'PluginService.Grant') {
++        window.grantAttempts.push(args[1]);
++        if (window.grantAttempts.length === 2) throw new Error('试跑授权暂时不可用');
++      }
++      return call(method, args, opts);
++    };
++  });
++  await byName('允许当前项目').click();
++  await current('alpha');
++  const access = page.getByRole('region', { name: '当前项目权限' });
++  await access.getByRole('alert').filter({ hasText: '试跑授权暂时不可用' }).waitFor();
++  await byName('允许网页试跑').click();
++  await access.waitFor({ state: 'hidden' });
++  assert.deepEqual(await page.evaluate(() => window.grantAttempts), ['workspace:read', 'testing:trial', 'testing:trial']);
++  assert.equal(await page.getByRole('dialog').count(), 0);
++});
++
++test('工作区项目选择器切换后自动恢复同版本受信任的 Worker，无需再次审阅', async (t) => {
++  const { page, byName, second, frame } = await workerMenus(t);
++  await second.click();
++  await frame.getByText('日志整页').waitFor();
++  await page.evaluate(() => {
++    const call = window.mygo.callWith;
++    window.mygo.callWith = async (method, args, opts) => {
++      const result = await call(method, args, opts);
++      if (method === 'AppService.SelectWorkspace' || method === 'AppService.SelectWorkspaceAtRef') {
++        window.pluginState.installed[1].running = false;
++      }
++      return result;
++    };
++  });
++  await byName('切换工作区项目 · alpha').click();
++  await page.locator('[data-plugin-project-picker]').getByRole('option').filter({ hasText: 'beta' }).click();
++  await byName('切换工作区项目 · beta').waitFor();
++  await frame.getByText('日志整页').waitFor();
++  assert.deepEqual(await page.evaluate(() => window.starts), ['local.second', 'local.second']);
++  assert.equal(await page.evaluate(() => window.calls.some(([m]) => m === 'PluginService.Review')), false);
++  assert.equal(await page.getByRole('dialog').count(), 0);
++});
++
++test('插件详情批量授权仅包含本版本尚未开启的项目权限，可以单独撤销', async (t) => {
++  const data = buildCenter();
++  data.packages[0].manifest.capabilities = ['workspace:read', 'agent:read', 'chat:read', 'storage:own', 'agent:launch'];
++  const { page, rail, byName } = await open(t, data);
++  await rail.click();
++  await page.locator('[data-plugin-key="local.build-center"] [data-plugin-row-name]').first().click();
++  await page.getByRole('tab', { name: '权限', exact: true }).click();
++  await byName('允许当前项目').first().click();
++  await byName('撤销授权').waitFor();
++  await byName('一键授权当前项目').click();
++  await byName('撤销授权').nth(2).waitFor();
++  assert.equal(await byName('一键授权当前项目').count(), 0);
++  assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants.map((g) => g.capability)), ['workspace:read', 'agent:read', 'chat:read']);
++  await byName('撤销授权').last().click();
++  await byName('允许当前项目').waitFor();
++  assert.equal(await byName('撤销授权').count(), 2);
++});
++
++test('插件授权 · 工作日志需要明确选择本机范围，安装后可以撤销', async (t) => {
++  const { page, rail, byName } = await open(t, { withTask: false });
++  await page.evaluate((pkg) => {
++    pkg.manifest.capabilities = ['worklog:manage', 'storage:own'];
++    window.manualPackage = pkg;
++  }, sample);
++  await rail.click();
++  await byName('添加插件').click();
++  await page.getByRole('menuitem', { name: '从文件夹…' }).click();
++  const dialog = page.getByRole('dialog');
++  await dialog.getByRole('textbox', { name: '插件文件夹路径' }).fill('/tmp/example');
++  await dialog.getByRole('button', { name: '安装', exact: true }).click();
++  await dialog.getByText(/从现在起记录本机所有现有和新增项目/).waitFor();
++  assert.equal(await byName('安装并授权').count(), 0);
++  await byName('安装并授权工作日志').click();
++  await page.locator('[data-plugin-details="local.sample"]').waitFor();
++  await page.getByRole('tab', { name: '权限', exact: true }).click();
++  await byName('撤销工作日志授权').click();
++  await byName('允许本机所有项目').waitFor();
++  assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants), []);
++});
++
++for (const combined of [true, false]) {
++  test('插件授权 · ' + (combined ? '安装时一并授权当前项目' : '仅安装不触发任何授权'), async (t) => {
++    const { page, rail, byName } = await open(t, { withTask: false });
++    await page.evaluate((pkg) => {
++      pkg.manifest.capabilities = ['workspace:read', 'chat:read', 'storage:own', 'agent:launch', 'automation:write'];
++      window.manualPackage = pkg;
++    }, sample);
++    await rail.click();
++    await byName('添加插件').click();
++    await page.getByRole('menuitem', { name: '从文件夹…' }).click();
++    const dialog = page.getByRole('dialog');
++    await dialog.getByRole('textbox', { name: '插件文件夹路径' }).fill('/tmp/example');
++    await dialog.getByRole('button', { name: '安装', exact: true }).click();
++    await dialog.getByText(/将为 .*alpha/).waitFor();
++    await byName(combined ? '安装并授权' : '确认安装').click();
++    await page.locator('[data-plugin-details="local.sample"]').waitFor();
++    assert.equal(await dialog.count(), 0);
++    assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants.map((g) => g.capability)), combined ? ['workspace:read', 'chat:read'] : []);
++  });
++}
+diff --git a/tests/browser/support/desktop-window.mjs b/tests/browser/support/desktop-window.mjs
+index 042fb8a..16962b5 100644
+--- a/tests/browser/support/desktop-window.mjs
++++ b/tests/browser/support/desktop-window.mjs
+@@ -151,7 +151,7 @@ try {
+       await shot('work-editor');
+     }
+     await button('审阅运行').click();
+-    await button('交给 Work 确认').click();
++    if (!(await plugin.locator('html').evaluate(() => window.work.host.reviewsTestRuns))) await button('交给 Work 确认').click();
+     await review.waitFor();
+     assert.doesNotMatch(await review.innerText(), /样例/);
+     assert.match(await review.innerText(), /2 字/);

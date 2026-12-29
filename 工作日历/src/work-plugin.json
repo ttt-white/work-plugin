@@ -4,7 +4,7 @@
   "publisher": "local",
   "name": "工作日历",
   "description": "按天汇总本机各项目的工作台、编排和自动化记录。支持编辑、AI 总结、回到来源与导出 Markdown。",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "execution": "sandboxed-ui",
   "cover": {
     "path": "assets/cover.png",

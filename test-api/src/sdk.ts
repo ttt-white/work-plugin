@@ -93,6 +93,9 @@ export interface PanelAPI extends PluginAPI {
   /** 右侧面板、左侧菜单整页或自定义编辑器。 */
   readonly surface: PanelSurface;
   readonly host: PluginAPI['host'] & {
+    /** Work 会在实际执行前展示完整计划并要求用户确认。旧版宿主未声明时保留插件预览。 */
+    readonly reviewsTestRuns?: boolean;
+    call(method: 'work.setProjectSwitchBlocked', params: { blocked: boolean }): Promise<void>;
     /** 仅限可见右侧面板的用户操作，打开同一面板已声明的左侧菜单整页。 */
     call(method: 'work.openPage'): Promise<{ opened: true }>;
     /** Opens the native task review. Launching and scheduling still require explicit approval. */

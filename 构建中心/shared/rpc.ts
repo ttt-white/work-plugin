@@ -20,7 +20,7 @@ export type Requests = {
   log: LogTarget;
   workloads: { id: string };
   review: Draft;
-  start: { id: string; confirmed: true };
+  start: { id: string; confirmed: true; previousChecked?: true };
   follow: { id: string };
   library: Record<string, never>;
   save: Draft & { name: string; id?: string };

@@ -212,6 +212,26 @@ test('预览与工作区绑定，修改执行条件、库版本或权限均作�
   assert.equal(count('runs.start'), 0);
 });
 
+test('Work 提供最终审阅时只提交一次，仍保留未映射站点的人工选择', async (t) => {
+  const { d, client, handlers, count } = fake(t);
+  client.work.host.reviewsTestRuns = true;
+  handlers['runs.start'] = () => { throw Error('Work 已取消本次审阅'); };
+  await turn();
+  d.previewCases();
+  d.previewCases();
+  await turn();
+  assert.equal(d.snapshot().modal, undefined);
+  assert.equal(count('runs.start'), 1);
+  assert.match(d.snapshot().error, /取消/);
+  const p = structuredClone(sample.preview.result);
+  p.plan.unmapped = ['https://example.test'];
+  handlers['runs.preview'] = () => p;
+  d.previewCases();
+  await turn();
+  assert.equal(d.snapshot().modal.kind, 'preview');
+  assert.equal(count('runs.start'), 1);
+});
+
 test('未映射站点逐项核对，重新预览内容发生变化则拦截', async (t) => {
   const { client, handlers, count } = fake(t);
   await turn();

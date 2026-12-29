@@ -35,7 +35,16 @@ import {
   plan,
   type Form,
 } from './core/trial.ts';
-import { failureSummary, message, modelName, nextComponent, upgrade, type Run } from './core/client.ts';
+import {
+  failureSummary,
+  isVideoPolicy,
+  message,
+  modelName,
+  nextComponent,
+  upgrade,
+  videoOptions,
+  type Run,
+} from './core/client.ts';
 import { AlertText, Modal, Summary, type Overlay, type ScreenProps } from './common.tsx';
 
 type Props = ScreenProps & { close: () => void };
@@ -43,7 +52,8 @@ export function Environment({ state, session, close }: Props) {
   const { runtime, library, job, busy } = state;
   const supported = session.api.supportsRuns();
   const browser = state.project.draft.form.browser;
-  const needed = nextComponent(runtime, browser);
+  const needed = nextComponent(runtime, browser, library.video);
+  const canSetVideo = session.api.has('testing.trial.setVideo');
   const hasTools = !!runtime?.tools;
   const installing = !!state.project.jobId;
   const disabled = !!busy || !!state.project.ticket || installing;
@@ -65,8 +75,9 @@ export function Environment({ state, session, close }: Props) {
     ['基础组件', '', hasTools],
     ['Playwright', runtime?.playwright || '', hasTools],
     ['Midscene', runtime?.midscene || '', hasTools],
-    ['Chromium', browserText(browser), !needed],
+    ['Chromium', browserText(browser), !nextComponent(runtime, browser)],
   ];
+  if (library.video && library.video !== 'off') components.push(['FFmpeg', '连续录屏', !!runtime?.browsers?.ffmpeg]);
   return (
     <Modal title="运行环境" description="Work 管理组件和测试模型。准备环境不会启动试跑。" close={close}>
       {state.error && <AlertText danger>{state.error}</AlertText>}
@@ -127,10 +138,37 @@ export function Environment({ state, session, close }: Props) {
           session.api.has('testing.runtime.ensure') && (
             <Button size="sm" variant="outline" disabled={disabled} onClick={() => void session.ensure(needed)}>
               {busy === 'ensure' ? <Spinner data-icon="inline-start" /> : <Download data-icon="inline-start" />}准备
-              {needed === 'tools' ? '运行组件' : ' Chromium'}
+              {needed === 'tools' ? '运行组件' : needed === 'ffmpeg' ? ' FFmpeg' : ' Chromium'}
             </Button>
           )
         )}
+      </div>
+      <Separator />
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-medium">连续录屏</h3>
+          {canSetVideo && (
+            <SelectField
+              size="sm"
+              label="连续录屏"
+              className="w-40"
+              options={videoOptions}
+              value={library.video ?? ''}
+              placeholder="待检测"
+              disabled={disabled || !hasTools || !library.video}
+              change={(v) => {
+                if (isVideoPolicy(v)) void session.setVideo(v);
+              }}
+            />
+          )}
+        </div>
+        <p className="trial-help">
+          {!canSetVideo
+            ? '当前 Work 未提供录屏设置，请使用支持连续录屏设置的版本。'
+            : !hasTools
+              ? '准备运行组件后可设置录屏。'
+              : '对本项目后续试跑和复跑生效。浏览器视频保存在本机，可能包含敏感画面。'}
+        </p>
       </div>
       <Separator />
       <div className="flex min-w-0 flex-col gap-2">
@@ -201,6 +239,7 @@ export function ReviewDialog({ session, state, close }: Props) {
           ['操作', input.steps],
           ['通过条件', input.expected],
           ['浏览器', 'Chromium · ' + browserText(input.browser) + ' · 原址运行'],
+          ...(isVideoPolicy(preview?.video) ? ([['连续录屏', videoOptions[preview.video]]] as [string, string][]) : []),
           ['测试模型', script || !preview ? '不调用模型' : preview.plan.model || '未配置'],
           ...(script
             ? []

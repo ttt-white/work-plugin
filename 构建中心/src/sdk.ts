@@ -9,7 +9,7 @@ export type Listener<T> = (event: T) => void | Promise<void>;
 export type RequestOptions = { signal?: AbortSignal };
 
 /** work-plugin.json 顶层的 automationActions 条目。由用户选择任务成功后执行的动作。 */
-export type AutomationAction = { id: string; title: string; handler: 'storage.receive' | 'worklog.summarize' };
+export type AutomationAction = { id: string; title: string; handler: 'storage.receive' | 'worklog.summarize' | 'build.pipeline' };
 export type AutomationReceipt = { runId: string; title: string; status: 'completed'; completedAt: number; result: string };
 export type WorklogEntry = {
   id: string;
@@ -62,6 +62,7 @@ export interface PluginAPI {
   };
   readonly storage: DataChanges & {
     get(key: string): Promise<JSONValue>;
+    compareAndSet?(key: string, expected: JSONValue, value: JSONValue): Promise<boolean>;
     set(key: string, value: JSONValue): Promise<void>;
     delete(key: string): Promise<void>;
     keys(): Promise<string[]>;
@@ -79,6 +80,7 @@ export interface PanelAPI extends PluginAPI {
   readonly host: PluginAPI['host'] & {
     /** 仅限可见右侧面板的用户操作，打开同一面板已声明的左侧菜单整页。 */
     call(method: 'work.openPage'): Promise<{ opened: true }>;
+    call(method: 'work.openBuildAutomation', params: { actionId: string; draft: JSONValue; mode: 'build' | 'inspect' }): Promise<{ opened: true }>;
     /** Opens the native task review. Launching and scheduling still require explicit approval. */
     call(method: 'task.openDraft', params: { taskId: string; input: string }): Promise<{ opened: true }>;
     /** Only opens an editable draft. Check host.has('work.openTask') on earlier hosts. */
@@ -98,6 +100,10 @@ export interface PanelAPI extends PluginAPI {
 
 /** 只有明确启用 trusted-worker 并通过信任确认的插件才会收到这个对象。 */
 export interface WorkerAPI extends PluginAPI {
+  /** 仅在 Work 已核验的后台构建进程中提供，与面板请求隔离。 */
+  readonly builds?: {
+    handle(id: string, handler: (input: unknown, context: { signal: AbortSignal }) => unknown): Disposable;
+  };
   readonly grantedCapabilities: readonly string[];
   log(...args: unknown[]): void;
   readonly commands: {

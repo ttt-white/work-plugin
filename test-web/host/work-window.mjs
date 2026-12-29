@@ -71,6 +71,15 @@ const capture = (name) =>
 const frame = page.frameLocator('#plugin-page iframe');
 const button = (name) => frame.getByRole('button', { name, exact: true });
 const review = page.locator('[data-plugin-review="web"]');
+async function reviewRun(total) {
+  if (await frame.locator('html').evaluate(() => window.work.host.reviewsTestRuns)) {
+    await review.getByText(total + ' 项', { exact: false }).first().waitFor();
+    assert.equal(await button('提交 Work 审阅').count(), 0);
+  } else {
+    await frame.getByText('共 ' + total + ' 次执行', { exact: true }).waitFor();
+    await button('提交 Work 审阅').click();
+  }
+}
 async function approve(title, yes, shot = 'review') {
   await review.getByText(title, { exact: true }).first().waitFor();
   if (title === '确认执行测试' && yes) await capture(shot);
@@ -105,8 +114,7 @@ try {
   await capture('editor');
   for (const allow of [false, true]) {
     await button('预览运行').click();
-    await frame.getByText('共 2 次执行', { exact: true }).waitFor();
-    await button('提交 Work 审阅').click();
+    await reviewRun(2);
     await approve('确认执行测试', allow);
     if (!allow) await frame.getByText(/已取消本次审阅|网页测试审阅已取消/).waitFor();
   }
@@ -126,8 +134,7 @@ try {
   await button('确认导入 1 个副本').click();
   await approve('导入独立副本', true);
   await button('运行套件 订单多端回归').click();
-  await frame.getByText('共 8 次执行', { exact: true }).waitFor();
-  await button('提交 Work 审阅').click();
+  await reviewRun(8);
   await approve('确认执行测试', true, 'matrix-review');
   await button('仅复测此行').waitFor({ timeout: 60000 });
   await button('历史').click();
@@ -140,8 +147,7 @@ try {
   await capture('failed');
   assert.equal(await page.evaluate(() => window.webTestHost({ op: 'fix' })), true);
   await button('仅复测此行').click();
-  await frame.getByText('共 1 次执行', { exact: true }).waitFor();
-  await button('提交 Work 审阅').click();
+  await reviewRun(1);
   await approve('确认执行测试', true, 'retry-review');
   await frame.getByText('通过 1', { exact: true }).first().waitFor({ timeout: 30000 });
   await button('历史').click();

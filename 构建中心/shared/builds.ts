@@ -23,7 +23,7 @@ export type Summary = {
   deploy: boolean;
 };
 export type Plan = Summary & { params: Values; images: string[] };
-export type Ticket = Plan & { id: string; target: Target; job: string; source: string; expires: number };
+export type Ticket = Plan & { id: string; target: Target; job: string; source: string; expires: number; previous?:string[] };
 export type Status = {
   job: string;
   number: number | null;
@@ -37,10 +37,11 @@ export type Build = Draft &
     id: string;
     job: string;
     started: number;
+    automationRun?: string;
     baseline: number | null;
     queueId?: string;
     number: number | null;
-    state: Status['state'] | '待核对' | '已被取代';
+    state: Status['state'] | '待核对' | '已被取代' | '已核对';
     duration: number | null;
     remaining: number | null;
     note: string;

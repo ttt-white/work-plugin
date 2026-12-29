@@ -1,6 +1,6 @@
 {
   "name": "work-knowledge-base",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Work 业务知识库 · 可选本地或宿主模型检索与带引用的问答",
   "type": "module",
   "exports": "./src/sdk.ts",
@@ -33,6 +33,7 @@
     "test:icon": "node tools/test-icon.mjs",
     "test:chat": "node tools/test-chat.mjs",
     "test:models": "node tools/test-models.mjs",
+    "test:automation": "node tests/check-background.mjs",
     "test:host": "node tools/host.mjs",
     "test:work-model": "node tools/test-work-model.mjs",
     "test:native": "node tools/native.mjs",

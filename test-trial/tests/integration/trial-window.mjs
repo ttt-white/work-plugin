@@ -74,7 +74,7 @@ const fixture = await receive();
 const site = await preview({
   configFile: false,
   logLevel: 'silent',
-  build: { outDir: 'dist' },
+  build: { outDir: process.env.WORK_PREVIEW_DIST || 'dist' },
   preview: { host: '127.0.0.1', port: 0, open: false },
 });
 const browser = await (fixture.engine === 'chromium' ? chromium : webkit).launch();
@@ -85,9 +85,15 @@ const errors = [],
 let queue = Promise.resolve();
 page.on('pageerror', (e) => errors.push(e.message));
 const url = site.resolvedUrls.local[0];
-await page.route(/^https?:/, (route) =>
-  new URL(route.request().url()).origin === new URL(url).origin ? route.continue() : route.abort(),
-);
+await page.route(/^https?:/, (route) => {
+  const target = new URL(route.request().url());
+  // WebKit labels the native player's byte-range requests as 'other'.
+  const media =
+    target.hostname === '127.0.0.1' &&
+    /\/video\/\d+$/.test(target.pathname) &&
+    ['media', 'other'].includes(route.request().resourceType());
+  return target.origin === new URL(url).origin || media ? route.continue() : route.abort();
+});
 await page.exposeBinding('webTestHost', ({ frame }, data) => {
   if (frame !== page.mainFrame()) throw Error('trusted parent required');
   calls.push(data.method || data.op);
@@ -192,10 +198,23 @@ try {
   await review.getByLabel('API 密钥').fill('local-fixture-only');
   await approve(true);
   await frame.getByText('deepseek-flash', { exact: true }).first().waitFor();
+  const policy = frame.getByRole('combobox', { name: '连续录屏' });
+  if (fixture.recording) {
+    for (const consent of [false, true]) {
+      await policy.getByText('关闭', { exact: true }).first().waitFor();
+      await policy.click();
+      await frame.getByRole('option', { name: '全部保留' }).click();
+      await review.getByRole('heading', { name: '连续录屏 · 全部保留' }).waitFor();
+      await approve(consent);
+    }
+    await policy.getByText('全部保留', { exact: true }).first().waitFor();
+    await capture('recording');
+  }
   await button('完成').click();
+  const hostReview = await frame.locator('html').evaluate(() => window.work.host.reviewsTestRuns);
   async function launch(yes) {
     await button('核对试跑').click();
-    await button('确认试跑').click();
+    if (!hostReview) await button('确认试跑').click();
     await review
       .getByText(/准备周报/)
       .first()
@@ -210,6 +229,35 @@ try {
   assert.equal(counts.added, 1);
   assert.ok(counts.model >= 4);
   const model = counts.model;
+  async function verifyVideo(entry = '播放视频') {
+    await button(entry).click();
+    const video = review.locator('video');
+    await video.waitFor();
+    assert.equal(await frame.locator('video').count(), 0);
+    await page.waitForFunction(() => {
+      const v = document.querySelector('[data-plugin-review="web"] video');
+      return v?.error || (v?.readyState >= 1 && v.duration > 0);
+    });
+    const info = await video.evaluate((v) => {
+      if (v.error) throw Error('视频解码失败 ' + v.error.code);
+      return [v.videoWidth, v.videoHeight, v.duration];
+    });
+    assert.ok(info.every((n) => n > 0 && Number.isFinite(n)));
+    await page.waitForFunction(() => document.querySelector('[data-plugin-review="web"] video').currentTime > 0.1);
+    await video.evaluate((v) => {
+      v.pause();
+      v.currentTime = v.duration / 2;
+    });
+    await page.waitForFunction(() => {
+      const v = document.querySelector('[data-plugin-review="web"] video');
+      return !v.seeking && v.readyState >= 2 && Math.abs(v.currentTime - v.duration / 2) < 0.1;
+    });
+    console.error(fixture.engine, 'video playback and seek', info);
+    await capture('video');
+    await page.keyboard.press('Escape');
+    await review.waitFor({ state: 'hidden' });
+  }
+  if (fixture.recording) await verifyVideo();
   await frame.getByRole('tab', { name: /脚本草稿/ }).click();
   const editor = frame.locator('#scriptBody');
   assert.match(await editor.inputValue(), /准备周报/);
@@ -219,13 +267,26 @@ try {
   }
   assert.match(await editor.inputValue(), /await expect/);
   await button('复跑脚本').click();
-  await frame.getByRole('checkbox').click();
-  await button('确认复跑').click();
+  if (!hostReview) {
+    await frame.getByRole('checkbox').click();
+    await button('确认复跑').click();
+  }
   await approve(true);
   await frame.getByText(/AI 试跑通过，V[12] 复跑通过/).waitFor({ timeout: 30000 });
   assert.equal(counts.added, 2);
+  if (fixture.recording) await verifyVideo();
   assert.equal(counts.model, model);
   await capture('done');
+  if (fixture.recording) {
+    await button('运行历史').click();
+    await frame.getByRole('dialog').getByRole('button', { name: /AI 试跑/ }).click();
+    await frame.getByText('历史记录 · 只读', { exact: true }).waitFor();
+    await frame.getByRole('slider').press('ArrowRight');
+    await capture('history');
+    await verifyVideo('从此步播放视频');
+    assert.equal(counts.model, model);
+    assert.equal(counts.visits, 2);
+  }
   console.error(fixture.engine, counts);
   assert.deepEqual(errors, []);
 } catch (error) {

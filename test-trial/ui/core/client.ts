@@ -43,7 +43,10 @@ export type Preview = {
   };
 };
 export type ModelChoice = { id: string; label: string };
-export type Library = { revision: string; cases: Asset[]; models: ModelChoice[]; selected: string };
+export const videoOptions = { off: '关闭', all: '全部保留', failed: '仅保留失败' };
+export type VideoPolicy = keyof typeof videoOptions;
+export const isVideoPolicy = (v: unknown): v is VideoPolicy => typeof v === 'string' && Object.hasOwn(videoOptions, v);
+export type Library = { revision: string; cases: Asset[]; models: ModelChoice[]; selected: string; video?: VideoPolicy };
 export type Runtime = {
   tools: boolean;
   node?: number | string;
@@ -74,11 +77,12 @@ export const launchRejected = (err: unknown) =>
     message(err),
   );
 export const getComponent = (browser: Browser) => (browser === 'headed' ? 'chromium' : 'chromium-headless-shell');
-export function nextComponent(runtime: Runtime | undefined, browser: Browser) {
+export function nextComponent(runtime: Runtime | undefined, browser: Browser, video?: VideoPolicy) {
   if (!runtime?.tools) return 'tools';
   const key = getComponent(browser);
   const available = runtime.browsers;
-  return available?.[key] || (browser === 'headed' && (available?.chrome || available?.msedge)) ? '' : key;
+  if (!available?.[key] && !(browser === 'headed' && (available?.chrome || available?.msedge))) return key;
+  return video && video !== 'off' && !available.ffmpeg ? 'ffmpeg' : '';
 }
 export function failureSummary(run: Run, step?: number) {
   const row = run.rows[0];
@@ -240,12 +244,14 @@ export function trialClient(work: PanelAPI, visible = () => true, blocked = () =
     progress: (id: string) => call<Job>('testing.runtime.progress', { id }),
     cancelInstall: (id: string) => call('testing.runtime.cancel', { id }),
     model: (revision: string, id: string) => call('testing.models.select', { revision, id }),
+    setVideo: (revision: string, video: VideoPolicy) => call('testing.trial.setVideo', { revision, video }),
     async library(): Promise<Library> {
       const value = await call<{
         revision: string;
         cases?: Asset[];
         providers?: { id: string; models: { id: string }[] }[];
         selected?: string;
+        video?: string;
       }>('testing.assets.list', {});
       if (!value?.revision) throw Error('未能读取测试库版本，请重新刷新。');
       return {
@@ -255,6 +261,7 @@ export function trialClient(work: PanelAPI, visible = () => true, blocked = () =
           (p.models ?? []).map((m) => ({ id: p.id + ':' + m.id, label: m.id })),
         ),
         selected: value.selected ?? '',
+        video: isVideoPolicy(value.video) ? value.video : undefined,
       };
     },
     async preview(request: Launch) {

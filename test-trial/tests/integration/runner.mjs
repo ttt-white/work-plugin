@@ -301,7 +301,7 @@ async function exercise(browser, { rpc }, origin) {
     await click(frame, '播放');
     await click(frame, '暂停');
     await frame.getByRole('slider').press('End');
-    await click(frame, '查看录屏');
+    await click(frame, '从此步播放视频');
     const location = await Promise.race([
       video.promise,
       new Promise((_, reject) => setTimeout(() => reject(Error('no video request')), 5500).unref()),

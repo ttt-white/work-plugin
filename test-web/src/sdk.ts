@@ -2,6 +2,8 @@
 export type FeatureOptions = { defaultEnabled?: boolean };
 export type PanelSurface = 'panel' | 'page' | 'editor';
 export type PanelFrame = 'iframe' | 'react';
+/** 选择器按钮在当前 iframe 视口内的坐标。仅用于定位 Work 绘制的下拉列表。 */
+export type ProjectAnchor = { x: number; y: number; width: number; height: number };
 /** React 模式的默认导出组件接收实例专属的接口和当前可见性。 */
 export type ReactPanelProps = { readonly work: PanelAPI; readonly visible: boolean };
 /** contributes.panels 注册右侧的侧栏面板。 */
@@ -93,9 +95,11 @@ export interface PanelAPI extends PluginAPI {
   /** 右侧面板、左侧菜单整页或自定义编辑器。 */
   readonly surface: PanelSurface;
   readonly host: PluginAPI['host'] & {
+    /** Work 会在实际执行前展示完整计划并要求用户确认。旧版宿主未声明时保留插件预览。 */
+    readonly reviewsTestRuns?: boolean;
     /** 可选整页接口。仅返回当前已授权项目的显示名，项目列表和切换操作由 Work 管理。 */
     call(method: 'work.currentProject'): Promise<{ displayName: string } | null>;
-    call(method: 'work.openProjectPicker'): Promise<{ opened: true }>;
+    call(method: 'work.openProjectPicker', params?: { anchor: ProjectAnchor }): Promise<{ opened: true }>;
     call(method: 'work.setProjectSwitchBlocked', params: { blocked: boolean }): Promise<void>;
     /** 仅限可见右侧面板的用户操作，打开同一面板已声明的左侧菜单整页。 */
     call(method: 'work.openPage'): Promise<{ opened: true }>;

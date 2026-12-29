@@ -57,6 +57,16 @@ test('工作日历只分发两个沙箱入口与本地资源，保留授权与�
   checkPackage(existsSync(output) ? output : source);
 });
 
+test('Work 接入补丁注册清单中的图标并使用插件内的同一份 SVG', () => {
+  const { icon } = work.contributes.panels[0];
+  const svg = readFileSync(join(source, icon + '.svg'), 'utf8').trimEnd();
+  const patch = readFileSync(join(root, 'host/work-calendar-icon.patch'), 'utf8').replaceAll('\r\n', '\n');
+  assert.ok(patch.includes('+++ b/src/chat/icons/' + icon + '.svg\n'));
+  assert.ok(patch.includes(svg.replace(/^/gm, '+') + '\n'));
+  assert.ok(patch.includes(`+import workCalendar from '../icons/${icon}.svg';`));
+  assert.ok(patch.includes(`+  '${icon}': brandIcon('${icon}', workCalendar),`));
+});
+
 test('开发导出保留预览和测试，离线构建不覆盖本地修改，拒绝夹带日志', (t) => {
   const project = mkdtempSync(join(tmpdir(), 'Work 日历导出-'));
   t.after(() => rmSync(project, { recursive: true, force: true }));

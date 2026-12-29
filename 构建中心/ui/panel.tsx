@@ -50,7 +50,7 @@ function ConnectionInfo({ source }: { source: string }) {
         <ol className="grid list-decimal gap-3 pl-5 text-[13px] leading-6 wrap-anywhere">
           <li>在 Work 插件详情审查并信任「构建中心」，启动 Worker。需要 Node.js 24 或以上。</li>
           <li>Worker 从用户配置中读取已启用的 masterlink-ops，依次查找 Codex 和 Pi。无需在面板中填写令牌。</li>
-          <li>选择流水线并核对参数。只有在预览窗口中确认，才会向 Jenkins 提交构建。</li>
+          <li>手动构建需在预览中确认。授权自动化后，Work 会按保存的参数在后台执行。</li>
         </ol>
       </DialogContent>
     </Dialog>

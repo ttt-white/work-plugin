@@ -113,24 +113,27 @@ try {
     }
   }
   await frame.locator('img[data-brand="test-api"]').evaluate((img) => img.decode())
+  const hostReview = await frame.locator('html').evaluate(() => window.work.host.reviewsTestRuns)
   await button('填入订单示例').click()
   await field('请求地址').fill(fixture.base + '/orders/{id}')
   await button('调试').click()
-  await button('交给 Work 确认').click()
+  if (!hostReview) await button('交给 Work 确认').click()
   await check('确认发送一次请求', false)
   await frame
     .getByText(/已取消 Work 审阅/)
     .first()
     .waitFor()
   await button('调试').click()
-  await button('交给 Work 确认').click()
+  if (!hostReview) await button('交给 Work 确认').click()
   await check(fixture.base + '/orders/1001')
   await frame.getByText('HTTP 200', { exact: true }).waitFor()
   await shot('debug')
   await button('保存并运行').click()
   await check('保存测试用例')
-  await frame.getByText('运行预览', { exact: true }).waitFor()
-  await button('交给 Work 确认').click()
+  if (!hostReview) {
+    await frame.getByText('运行预览', { exact: true }).waitFor()
+    await button('交给 Work 确认').click()
+  }
   await review.waitFor()
   await shot('review')
   await check('确认执行测试')

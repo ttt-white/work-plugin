@@ -11,7 +11,7 @@ import { Editor, Recording } from './editor.tsx';
 import { Inspector, Queue } from './inspector.tsx';
 import { Blank, IconButton, Problem, Tabs, type Props } from './kit.tsx';
 import { HistoryPage, QualityPage } from './reports.tsx';
-import { Tree } from './tree.tsx';
+import { ProjectPicker, Tree } from './tree.tsx';
 import { Workspace, dirty } from './workspace.ts';
 import webIcon from '../src/test-web.svg?inline';
 import './theme.css';
@@ -119,11 +119,7 @@ export function WorkPage() {
           <Blank
             title="选择并授权工作区项目"
             icon={ShieldCheck}
-            action={
-              <Button size="sm" disabled={s.busy} onClick={d.chooseProject} aria-label="切换工作区项目" aria-haspopup="dialog">
-                选择并授权项目
-              </Button>
-            }
+            action={<ProjectPicker d={d} s={s} />}
           >
             每个项目都有独立的用例库。在 Work 中点「允许当前项目」后，将自动加载用例。
           </Blank>

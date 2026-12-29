@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Columns2, FileCode2, ListRestart, MessagesSquare, RefreshCw } from 'lucide-react';
+import { ArrowRight, Columns2, FileCode2, ListRestart, MessagesSquare, RefreshCw, Video, VideoOff } from 'lucide-react';
 import { scriptVerdict } from './core/project.ts';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -30,7 +30,7 @@ const options = {
 export function Sample({ visible }: { visible: boolean }) {
   const [which, setWhich] = useState<keyof typeof samples>('todo');
   return (
-    <section className="flex min-w-0 flex-col gap-3" aria-label="示例回放">
+    <section className="trial-record flex min-w-0 flex-col gap-3" aria-label="示例回放">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-1">
         <SelectField
           label="回放示例"
@@ -58,6 +58,8 @@ export function Evidence({
 }: ScreenProps & { run: Run; open?: Open; compare?: boolean; reportStep?: (value?: number) => void }) {
   const [data, setData] = useState<Replay>();
   const [error, setError] = useState('');
+  const [watching, setWatching] = useState(false);
+  const [videoError, setVideoError] = useState('');
   const [retry, setRetry] = useState(0);
   const row = run.rows[0];
   const live = active(run.status);
@@ -92,8 +94,21 @@ export function Evidence({
   const name = mode === 'script' ? '脚本复跑' + (record?.version ? ' V' + record.version : '') : 'AI 试跑';
   const title = run.name?.replace(/^(?:提示词试跑|AI 试跑|脚本复跑)\s*·\s*/, '') || name;
   const status = data?.items.some((s) => failed(s.status)) && failed(run.status);
+  // A recording can outlive its step index. Always offer playback from the beginning.
+  async function playVideo() {
+    if (!row?.hasVideo || !media.video || watching) return;
+    setWatching(true);
+    setVideoError('');
+    try {
+      await media.video({ runId: run.runId, rowId: row.rowId, seq: 1, offsetMs: 0 });
+    } catch (e) {
+      setVideoError('无法打开连续录屏。' + message(e));
+    } finally {
+      setWatching(false);
+    }
+  }
   return (
-    <section className="flex min-w-0 flex-col gap-3" aria-label={name + '记录'}>
+    <section className="trial-record flex min-w-0 flex-col gap-3" aria-label={name + '记录'}>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <h2 className="mr-auto min-w-0 truncate text-base font-semibold tracking-tight" title={title}>
           {title}
@@ -111,21 +126,42 @@ export function Evidence({
         ) : (
           run.model && <span className="max-w-[15rem] truncate">{run.model}</span>
         )}
-        {open && !live && (
-          <div className="ml-auto flex flex-wrap gap-1">
-            {failed(run.status) && session.api.canOpenTask() && (
+        {!live && (
+          <div className="ml-auto flex flex-wrap items-center gap-1">
+            {row?.hasVideo && media.video ? (
+              <Button size="xs" disabled={watching} onClick={() => void playVideo()}>
+                <Video data-icon="inline-start" />
+                播放视频
+              </Button>
+            ) : row?.hasVideo ? (
+              <span>当前 Work 不支持播放视频</span>
+            ) : row && open ? (
+              <Button
+                size="xs"
+                variant="ghost-muted"
+                title="本次未保存视频，打开运行环境查看录屏设置"
+                onClick={() => open('environment')}
+              >
+                <VideoOff data-icon="inline-start" />
+                未保存视频
+              </Button>
+            ) : null}
+            {open && failed(run.status) && session.api.canOpenTask() && (
               <Button variant="ghost-muted" size="xs" onClick={() => open('summary')}>
                 <MessagesSquare data-icon="inline-start" />
                 分析失败
               </Button>
             )}
-            <Button size="xs" variant="ghost-muted" onClick={() => open('compare')}>
-              <Columns2 data-icon="inline-start" />
-              对照
-            </Button>
+            {open && (
+              <Button size="xs" variant="ghost-muted" onClick={() => open('compare')}>
+                <Columns2 data-icon="inline-start" />
+                对照
+              </Button>
+            )}
           </div>
         )}
       </div>
+      {videoError && <AlertText danger>{videoError}</AlertText>}
       {error && (
         <AlertText>
           {error}
@@ -146,8 +182,8 @@ export function Evidence({
           data={data}
           client={media}
           live={live}
-          visible={visible}
-          label={mode === 'script' ? 'Playwright · Chromium' : 'Midscene · Chromium'}
+          visible={visible && !watching}
+          label={mode === 'script' ? 'Playwright · Chromium · 步骤截图' : 'Midscene · Chromium · 步骤截图'}
           totalMs={run.duration}
           showUsage={mode === 'ai'}
           tokens={row?.tokens || run.tokens}
@@ -189,7 +225,7 @@ export function Results({
   if (!current) return <Sample visible={state.visible} />;
   const showDraft = !viewed && !!script.source && !project.ticket;
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className="trial-results flex min-w-0 flex-col gap-4">
       {viewed && (
         <div className="flex items-center justify-between gap-2">
           <Badge variant="secondary" className="rounded-md">

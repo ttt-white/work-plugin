@@ -19,7 +19,8 @@ import { Separator } from '@/components/ui/separator'
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/class-names'
-import { SessionContext, useBridge, useLibrary, useSession } from './session.tsx'
+import { SessionContext, useBridge, useLibrary, useSession, useTask } from './session.tsx'
+import { planRun, startRun, type Ticket } from './domain/client.ts'
 import { clearUploads, destination, isRequest, original } from './domain/model.ts'
 import type { LaunchRequest, RequestCase } from './domain/types.ts'
 import { APIIcon, Confirm, IconButton, Notice } from './parts/common.tsx'
@@ -49,7 +50,7 @@ function Workspace() {
     [mobile, showMenu] = useState(false)
   const [environment, setEnvironment] = useState(original),
     [flowDirty, setFlowDirty] = useState(false)
-  const [pending, setPending] = useState<{ input: LaunchRequest; rerun?: boolean }>(),
+  const [pending, setPending] = useState<{ input: LaunchRequest; rerun?: boolean; initialTicket?: Ticket }>(),
     [focus, setFocus] = useState<{ id: string; row?: string }>()
   const [leave, setLeave] = useState<{ accept: () => void }>(),
     [note, setNote] = useState('')
@@ -58,6 +59,17 @@ function Workspace() {
     target = destination(row.url, environment, lib.environments)
   const prev = useRef({ target, id: row.id })
   const missingEnv = environment !== original && lib.revision && !lib.environments.some((e) => e.id === environment)
+  const review = useTask()
+  const blocked = !!(saving || store.dirty || flowDirty || store.dialog || store.discard || leave || pending || review.busy)
+  useEffect(() => {
+    const host = client.api?.host
+    if (session.visible && host?.has('work.setProjectSwitchBlocked'))
+      void host.call('work.setProjectSwitchBlocked', { blocked }).catch(() => {})
+  }, [blocked, client, session.visible, session.epoch])
+  const revision = useRef(0)
+  useEffect(() => {
+    revision.current++
+  }, [session.visible, session.epoch, environment, view])
   useEffect(() => {
     const changed = prev.current.id === row.id && target !== prev.current.target
     prev.current = { target, id: row.id }
@@ -85,7 +97,21 @@ function Workspace() {
     if (flowDirty && view === 'flows' && page !== view) setLeave({ accept })
     else accept()
   }
-  const launch: Launch = (input, rerun) => setPending({ input, rerun })
+  const launch: Launch = (input, rerun) => {
+    if (!client.api?.host.reviewsTestRuns) return setPending({ input, rerun })
+    const version = revision.current
+    void review.act(async () => {
+      const ticket = await planRun(client, { ...input, keepOrigins: [] })
+      if (!client.visible || version !== revision.current) return
+      const { plan } = ticket.preview
+      if (plan.unmapped?.length || plan.modelIssue || plan.cases.some((c) => c.issue)) {
+        setPending({ input, rerun, initialTicket: ticket })
+        return
+      }
+      const id = await startRun(client, ticket)
+      if (client.visible && version === revision.current) report(id)
+    })
+  }
   function report(id: string, row?: string) {
     navigate('reports', () => setFocus(id ? { id, row } : undefined))
   }
@@ -158,7 +184,7 @@ function Workspace() {
             <span className="hidden lg:inline">接口测试</span>
             <ChevronRight className="hidden size-3 lg:block" aria-hidden />
             <span className="text-foreground truncate">{pageTitle}</span>
-            {loading && <Spinner className="size-3.5" />}
+            {(loading || review.busy) && <Spinner className="size-3.5" />}
           </div>
           {temporary && (
             <Badge variant="outline" className="text-muted-foreground shrink-0 font-normal">
@@ -201,6 +227,7 @@ function Workspace() {
             {!temporary && !client.has('assets.list') && <Notice warning>{client.missing()}</Notice>}
             {missingEnv && <Notice warning>所选环境已被移除，请重新选择运行环境。</Notice>}
             <Notice error={session.error} retry={() => void session.reload()} />
+            <Notice error={review.error} dismiss={() => review.setError('')} />
             {note && <Notice dismiss={() => setNote('')}>{note}</Notice>}
             {view === 'requests' && <RequestsView store={store} environment={environment} launch={launch} />}
             {view === 'flows' && <Flows environment={environment} launch={launch} report={report} block={setFlowDirty} />}
