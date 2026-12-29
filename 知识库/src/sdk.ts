@@ -29,6 +29,7 @@ export type RequestOptions = { signal?: AbortSignal };
 export type KnowledgeModel = { agent: string; model: string; label: string; default: boolean };
 export type KnowledgeCandidate = { id: number; title: string; lines: string[] };
 export type KnowledgeRequest = { agent: string; model: string; question: string; candidates: KnowledgeCandidate[] };
+export type KnowledgeProgress = { id: number; line: number }[];
 export type KnowledgeResponse = { cancelled: true } | { text: string };
 
 /** work-plugin.json 顶层的 automationActions 条目。由用户选择任务成功后执行的动作。 */
@@ -100,8 +101,11 @@ export interface PanelAPI extends PluginAPI {
   /** 右侧面板、左侧菜单整页或自定义编辑器。 */
   readonly surface: PanelSurface;
   readonly host: PluginAPI['host'] & {
+    /** Work reviews the prompt once. Only this call receives assistant text deltas. */
+    call(method: 'model.list', params?: { refresh?: boolean }): Promise<KnowledgeModel[]>;
+    call(method: 'model.generate', params: {agent: string; model: string; prompt: string}, options?: RequestOptions & {onDelta?: (text: string) => void}): Promise<KnowledgeResponse>;
     call(method: 'knowledge.models', params?: { refresh: boolean }): Promise<KnowledgeModel[]>;
-    call(method: 'knowledge.retrieve', params: KnowledgeRequest, options?: RequestOptions): Promise<KnowledgeResponse>;
+    call(method: 'knowledge.retrieve', params: KnowledgeRequest, options?: RequestOptions & {onProgress?: (matches: KnowledgeProgress) => void}): Promise<KnowledgeResponse>;
     /** 仅限可见右侧面板的用户操作，打开同一面板已声明的左侧菜单整页。 */
     call(method: 'work.openPage'): Promise<{ opened: true }>;
     /** Opens the native task review. Launching and scheduling still require explicit approval. */

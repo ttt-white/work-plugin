@@ -168,7 +168,7 @@ export function citedLines(text,count) {
   const lines=cleaned.replace(/(\[\d+\][。！？])(?=[^\n])/g,'$1\n').split(/\r?\n/).map(s=>s.trim().replace(/^[-*#]+\s*/,'')).filter(s=>{
     const refs=Array.from(s.matchAll(/\[(\d+)\]/g),m=>Number(m[1]));
     if(/^(?:证据不足|现有原文不足|资料不足|没有足够的证据)/.test(s))return false;
-    return /\[\d+\][。！？.!？\s]*$/.test(s) && refs.length && refs.every(n=>count instanceof Set?count.has(n):n>=1 && n<=count) && s.replace(/\[\d+\]/g,'').trim().length>=3;
+    return /\[\d+\][。！？.!?\s]*$/.test(s) && refs.length && refs.every(n=>count instanceof Set?count.has(n):n>=1 && n<=count) && s.replace(/\[\d+\]/g,'').trim().length>=3;
   });
   return lines.slice(0,8).join('\n');
 }
@@ -215,7 +215,9 @@ export class LocalChat {
         onTextChunk:chunk=>{
           if(signal?.aborted)return;
           partial+=chunk;
-          const boundary=Math.max(partial.lastIndexOf('\n')+1,partial.lastIndexOf(']。')+2);
+          // A complete citation can close the last line before the next token arrives.
+          const boundary=/[\]】][。！？.!?\s]*$/.test(partial)?partial.length:partial.lastIndexOf('\n')+1;
+          if(!boundary)return;
           const valid=groundedLines(partial.slice(0,boundary),proof);
           if(valid && last!==valid){last=valid;onText(valid);}
         }

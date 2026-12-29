@@ -1,0 +1,213 @@
+diff --git a/internal/backend/plugin_events.go b/internal/backend/plugin_events.go
+index 6ddf693f40419b65cd10a7ab55cd9e5256f6e714..18d22fd62e3f69612f10159fa51e2b212c11b532 100644
+--- a/internal/backend/plugin_events.go
++++ b/internal/backend/plugin_events.go
+@@ -13,6 +13,7 @@ import (
+ // A fresh port gets a new instance ID. Disposing the port also disposes its
+ // event subscriptions. No conversation, prompt or agent output is broadcast.
+ type pluginFrame struct {
++	modelRun                  *pluginModelRun
+ 	desktopEpoch              uint64
+ 	desktopRevoked            *atomic.Bool
+ 	react                     bool
+@@ -32,6 +33,7 @@ var pluginEventGrants = map[string]string{"workspace.changed": "workspace:read",
+ func (s *PluginService) invalidateFramesLocked(invalid func(pluginFrame) bool) {
+ 	for instance, frame := range s.frames {
+ 		if invalid(frame) {
++			s.closeModelLocked(instance)
+ 			s.webDetachLocked(instance)
+ 			s.invalidateDesktopLocked(instance, frame)
+ 			delete(s.frames, instance)
+@@ -81,7 +83,11 @@ func (s *PluginService) registerFrameLocked(id int, ref PluginRef, surface, entr
+ 	}
+ 	frame.events = map[string]bool{}
+ 	s.frames[instance] = frame
+-	return availableMethods(surface, i), nil
++	methods := availableMethods(surface, i)
++	if react {
++		methods = slices.DeleteFunc(methods, func(name string) bool { return name == pluginModelGenerate || name == pluginModelList })
++	}
++	return methods, nil
+ }
+ func (s *PluginService) DetachFrame(ctx context.Context, instance string) error {
+ 	id, err := s.caller(ctx)
+@@ -91,6 +97,7 @@ func (s *PluginService) DetachFrame(ctx context.Context, instance string) error
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
+ 	if s.frames[instance].scope.window == id {
++		s.closeModelLocked(instance)
+ 		s.webDetachLocked(instance)
+ 		s.invalidateDesktopLocked(instance, s.frames[instance])
+ 		delete(s.frames, instance)
+diff --git a/internal/backend/plugin_host.go b/internal/backend/plugin_host.go
+index a80cfd145ad888e8298d340edff818b8f76f2c58..80cbb885ef35f0b4c61a228b791402b2376d96c9 100644
+--- a/internal/backend/plugin_host.go
++++ b/internal/backend/plugin_host.go
+@@ -22,6 +22,7 @@ const (
+ // Keep the capability table shared by host.has and dispatch. A method the host
+ // doesn't implement is unavailable even to a fully trusted Worker.
+ var pluginHostCapabilities = map[string]string{
++	pluginModelList: "agent:launch", pluginModelGenerate: "agent:launch",
+ 	"worklog.month": worklogCapability, "worklog.day": worklogCapability, "worklog.edit": worklogCapability,
+ 	"worklog.models": worklogCapability, "worklog.generate": worklogCapability, "worklog.openSource": worklogCapability, "worklog.export": worklogCapability,
+ 	"workspace.readContext": "workspace:read", "workspace.list": "workspace:read", "project.list": "workspace:read",
+@@ -49,6 +50,9 @@ func availableMethods(surface string, i PluginInstall) []string {
+ 		}
+ 	}
+ 	for k, cap := range pluginHostCapabilities {
++		if (k == pluginModelList || k == pluginModelGenerate) && (!isPanelSurface(surface) || !i.Trusted || i.Current.Manifest.Execution != "trusted-worker") {
++			continue
++		}
+ 		if cap == worklogCapability && (!isPanelSurface(surface) || i.WorklogSince <= 0 || i.Current.Manifest.Execution != "sandboxed-ui") {
+ 			continue
+ 		}
+@@ -183,6 +187,10 @@ func (s *PluginService) host(ctx context.Context, scope pluginScope, key, hash,
+ 		s.mu.Unlock()
+ 		return nil, errPluginChanged
+ 	}
++	if method == pluginModelList || method == pluginModelGenerate {
++		defer s.mu.Unlock()
++		return s.modelRequestLocked(instance, method, params)
++	}
+ 	if method == "editor.readTypography" {
+ 		v := s.typography[scope.window]
+ 		s.mu.Unlock()
+diff --git a/src/chat/plugins/frame-shell.ts b/src/chat/plugins/frame-shell.ts
+index ffadb44d9c45c9441d21bbeb2113f056ddc74b7f..47c61bb019cb6ccb42fa4e642213239b93e7d58d 100644
+--- a/src/chat/plugins/frame-shell.ts
++++ b/src/chat/plugins/frame-shell.ts
+@@ -35,12 +35,17 @@ const bridge = String.raw`
+     if(opts?.signal?.aborted||pending.size>=32)return Promise.reject(new Error('Cancelled or busy'));
+     const id=++seq;
+     return new Promise((ok,fail)=>{
+-      const stop=()=>done({error:'Cancelled'});
+-      const timeout=setTimeout(()=>done({error:'Host timed out'}),method==='worklog.generate'||method==='worklog.export'||method==='testing.desktop.select'||method.startsWith('testing.')?300000:method==='plugin.request'?125000:30000);
++      const cancel=error=>{
++        if(method==='model.generate')post({kind:'evt',event:'model.cancel',id});
++        done({error});
++      };
++      const stop=()=>cancel('Cancelled');
++      const timeout=setTimeout(()=>cancel('Host timed out'),method==='model.generate'||method==='worklog.generate'||method==='worklog.export'||method==='testing.desktop.select'||method.startsWith('testing.')?300000:method==='plugin.request'?125000:30000);
+       function done(reply){
+         pending.delete(id);clearTimeout(timeout);opts?.signal?.removeEventListener('abort',stop);
+         if(reply.error)fail(new Error(reply.error));else ok(reply.result);
+       }
++      if(method==='model.generate' && typeof opts?.onDelta==='function')done.delta=opts.onDelta;
+       pending.set(id,done);opts?.signal?.addEventListener('abort',stop,{once:true});
+       try{post({kind:'req',id,method,params})}catch(e){done({error:e.message})}
+     });
+@@ -132,6 +137,10 @@ const bridge = String.raw`
+       }
+       return;
+     }
++    if(m.kind==='delta'){
++      if(typeof m.text==='string')pending.get(m.id)?.delta?.(m.text);
++      return;
++    }
+     if(m.kind==='res')return pending.get(m.id)?.(m);
+     if(m.kind==='req'){
+       try{await emit(m.method,m.params);post({kind:'res',id:m.id})}
+diff --git a/src/chat/plugins/frame.tsx b/src/chat/plugins/frame.tsx
+index ff3c007c38054503d97a0bda37e274bc4b9dfac4..3eb09600aeb9147fb4c5d19cbb7eda826b273e2a 100644
+--- a/src/chat/plugins/frame.tsx
++++ b/src/chat/plugins/frame.tsx
+@@ -16,6 +16,7 @@ import { getPlugins, pluginError } from './client';
+ import { projectCapability, resolvePluginPage, type Extension } from './model';
+ import { designTokens, usePanelEvents, usePanelMethods, subscribePanel, callPanel, panelAction } from './panel-host';
+ import { useApproval } from './review';
++import { Channel } from 'mygo-runtime';
+ import { useDesktopGrant, useDesktopReview } from './desktop-review';
+ import { desktopDraft } from './desktop-draft';
+ 
+@@ -78,7 +79,27 @@ export default function PluginFrame({
+   const visible = usePageRetention(lifecycle, ready && !error);
+   const isVisible = useEffectEvent(() => visible);
+   const pageState = useEffectEvent(() => lifecycle?.state);
+-  const { approve, dialog } = useApproval(visible);
++  const { approve, dismiss, dialog } = useApproval(visible);
++  const modelCall = useRef<{ id: number; ctrl: AbortController } | null>(null);
++  useLayoutEffect(() => {
++    const hide = () => {
++      if (!visible || document.hidden) modelCall.current?.ctrl.abort();
++    };
++    hide();
++    document.addEventListener('visibilitychange', hide);
++    return () => document.removeEventListener('visibilitychange', hide);
++  }, [visible]);
++  const reviewModel = useEffectEvent(async (request: PluginRequest, signal: AbortSignal, live: () => boolean) => {
++    if (!request.id || request.operation.kind !== 'model.generate' || !request.operation.prompt)
++      throw new Error('模型确认已失效，请重试');
++    const cancel = () => dismiss(request.id);
++    signal.addEventListener('abort', cancel, { once: true });
++    try {
++      return await approve(manifest, scope, request.operation, request, live);
++    } finally {
++      signal.removeEventListener('abort', cancel);
++    }
++  });
+   const { review: reviewDesktop, dismiss: dismissDesktop, dialog: desktopDialog } = useDesktopReview(visible, scope, manifest);
+   const desktopInstance = useRef('');
+   const { access: trialAccess, permission: trialPermission, review: reviewWeb, dismiss: dismissWeb, dialog: webDialog } =
+@@ -205,6 +226,8 @@ export default function PluginFrame({
+       if (ctrl.signal.aborted) return;
+       dismissWeb();
+       clearTimeout(watchdog);
++      modelCall.current?.ctrl.abort();
++      modelCall.current = null;
+       ctrl.abort();
+       if (desktopInstance.current===nonce) {desktopInstance.current=''; dismissDesktop();}
+       channel.current?.close();
+@@ -229,6 +252,10 @@ export default function PluginFrame({
+         return;
+       }
+       if (data.kind === 'evt') {
++        if (data.event === 'model.cancel' && modelCall.current && modelCall.current.id === data.id) {
++          modelCall.current.ctrl.abort();
++          return;
++        }
+         if (data.event === 'page.state') {
+           const memory = pageState();
+           if (!memory) return;
+@@ -289,7 +316,41 @@ export default function PluginFrame({
+               (method!=='testing.desktop.read' || !(params as {cursor?:number})?.cursor) && !navigator.userActivation?.isActive)
+               throw new Error('请在可见的本机测试整页中点击操作');
+           }
+-          result = await callPanel(current, surface, nonce, method, params, ctrl.signal);
++          const refresh = method === 'model.list' && (params as { refresh?: boolean } | null)?.refresh === true;
++          if (refresh || method === 'model.generate') {
++            if (!node || previewTheme || document.hidden || document.activeElement !== node || !node.getClientRects().length)
++              throw new Error('请在可见的插件面板中操作');
++          }
++          if (refresh) {
++            if (!navigator.userActivation?.isActive) throw new Error('请点击面板中的刷新按钮');
++            await actions.refreshModels();
++            if (channel.current !== port || !isVisible() || document.hidden) throw new Error('插件面板已关闭');
++          }
++          if (method === 'model.generate') {
++            if (modelCall.current) throw new Error('上一次模型调用尚未结束');
++            const op = { id: data.id as number, ctrl: new AbortController() };
++            modelCall.current = op;
++            const { signal } = op.ctrl;
++            const live = () => !signal.aborted && channel.current === port && isVisible() && !document.hidden;
++            try {
++              const pending = await callPanel(current, surface, nonce, method, params, ctrl.signal);
++              const request = await reviewModel(pending as PluginRequest, signal, live);
++              if (!request || !live()) {
++                if (request) await PluginService.cancel(request.id);
++                result = { cancelled: true };
++              } else {
++                const out = new Channel<string>((text) => {
++                  if (live()) port.postMessage({ kind: 'delta', id: op.id, text });
++                });
++                const text = await PluginService.generateModel.with({ signal })(request.id, out);
++                result = live() ? { text } : { cancelled: true };
++              }
++            } finally {
++              if (modelCall.current === op) modelCall.current = null;
++            }
++          } else {
++            result = await callPanel(current, surface, nonce, method, params, ctrl.signal);
++          }
+           if (web && page) {
+             result = await reviewWeb(current, nonce, method, result,
+               () => channel.current === port && isVisible() && !document.hidden && !ctrl.signal.aborted);

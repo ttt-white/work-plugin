@@ -85,8 +85,8 @@ func TestKnowledgeBaseNativeWindow(t *testing.T) {
       const reply=await dispatch('plugin.request',{name:'kb.search',input:{query:'ops_work_assignment'}});
       if(reply.output.value.hits.length!==1)throw Error('exact match failed');
       if(withModel){
-        if(!methods.includes('knowledge.retrieve')||!methods.includes('knowledge.models'))throw Error('missing model methods');
-        const models=await dispatch('knowledge.models',{});
+        if(!methods.includes('model.generate')||!methods.includes('model.list'))throw Error('missing model methods');
+        const models=await dispatch('model.list',{});
         if(models.length!==1||models[0].agent!=='pi'||models[0].model!=='test/synthetic')throw Error('wrong model catalog');
         const {agent,model}=models[0];
         const worker=async(name,input)=>{
@@ -98,15 +98,22 @@ func TestKnowledgeBaseNativeWindow(t *testing.T) {
         if((await worker('kb.status',{})).preference.model!==model)throw Error('selection not shared');
         const input={query:'工单开工',agent,model,searchOnly:surface==='panels'};
         const {question,candidates,snapshot}=await worker('kb.prepare',input);
-        const review=()=>dispatch('knowledge.retrieve',{agent,model,question,candidates});
+        const review=()=>dispatch('model.generate',{agent,model,prompt:JSON.stringify({question,candidates})});
         const rejected=await review();
         await call('Cancel',rejected.id);
         let refused=false;
-        try{await call('RetrieveKnowledge',rejected.id);}catch{refused=true;}
+        try{await call('GenerateModel',rejected.id,mygo.channel(()=>{}));}catch{refused=true;}
         if(!refused)throw Error('cancelled request reached agent');
         const approved=await review();
         if(!approved.operation.prompt.includes('工位可用才能开工'))throw Error('missing reviewed passage');
-        const text=await call('RetrieveKnowledge',approved.id);
+        let finished=false;
+        const progress=[];
+        const out=mygo.channel(text=>{progress.push({text,finished});});
+        const answer=call('GenerateModel',approved.id,out).finally(()=>{finished=true;});
+        for(let i=0;i<120 && !finished && !progress.length;i++)await wait(20);
+        if(finished||!progress.length||!progress[0].text.endsWith('工单'))throw Error('no prefix before completion');
+        const text=await answer;
+        if(progress.length!==3||progress.some(p=>p.finished)||progress.map(p=>p.text).join('')!==text||text.includes('ignored'))throw Error('invalid channel output');
         const result=await worker('kb.resolve',{...input,reply:{text,snapshot}});
         if(result.engine!=='work'||result.hits[0].reason!=='Work 模型精排')throw Error('missing ranked evidence');
         if(input.searchOnly?result.answer!==undefined:!result.answer.includes('工位可用才能开工 [1]'))throw Error('wrong answer mode');
@@ -126,7 +133,7 @@ func TestKnowledgeBaseNativeWindow(t *testing.T) {
 		if err != nil || string(calls) != strings.Repeat("call\n", 2) {
 			t.Fatal("wrong number of synthetic model calls", err)
 		}
-		t.Log("Verified real MyGo model bindings, cancel, single-use approval, ranked passages and cited answers")
+		t.Log("Verified real MyGo model bindings, private text deltas before completion, cancel, single-use approval, ranked passages and cited answers")
 	}
 	t.Log("Native MyGo host loaded both sandboxed iframes from the verified package, queried the trusted Worker and revoked it")
 }

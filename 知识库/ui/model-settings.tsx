@@ -6,7 +6,7 @@ import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { SelectField } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { call, errorText, local, modelKey, type Preference } from '@/lib/kb';
-import { unavailable, workModels } from '@/lib/work-model';
+import { supportsModelStream, unavailable, workModels } from '@/lib/work-model';
 import type { KnowledgeModel } from '../src/sdk.ts';
 
 const keyOf = (m: KnowledgeModel) => modelKey({source:'work',agent:m.agent,model:m.model});
@@ -96,6 +96,9 @@ export function ModelSettings({current, available, refresh}: {
     <p className="text-xs leading-5 text-muted-foreground">{work
       ? '无需安装本地模型。智能检索和问答会先由 Work 展示问题与候选原文，追问时可能附上上一问的摘录。确认后才交给模型，内容可能离开本机并消耗额度。'
       : '在本机完成检索和问答。缺少本地模型时仍可检索原文。'}全文搜索始终在本机运行。</p>
+    {work && available && <p className="text-xs leading-5 text-muted-foreground">{supportsModelStream()
+      ? '已连接 Work 流式接口。问答时会边接收边核对原文。'
+      : '当前 Work 使用旧版检索接口，支持模型返回后显示答案。'}</p>}
     {work && !available && <Alert><AlertDescription>{unavailable}</AlertDescription></Alert>}
     {failure && <Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert>}
     <div className="flex items-center justify-between gap-2">

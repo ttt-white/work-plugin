@@ -41,7 +41,8 @@ for (const engine of [webkit,chromium]) {
         return catalog==='removed'?[first]:[first,model,model];
       },
       'knowledge.retrieve':async params=>{
-        invocations.push(params);
+        const {stream,...request}=params;
+        invocations.push(request);
         if(outcome==='denied')return {cancelled:true};
         if(outcome==='failed')throw Error('private error');
         if(outcome==='slow')await new Promise(resolve=>{release=resolve;});

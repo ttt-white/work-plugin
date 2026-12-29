@@ -10,7 +10,8 @@ function passages(rows, question) {
     return {
       id: index + 1,
       title: proof.出处,
-      lines: proof.片段.split('\n').map(line => line.trim()).filter(Boolean),
+      lines: proof.片段.split('\n').map(line => line.trim().replace(/^\|\s*|\s*\|$/g, '').replace(/\s+\|\s+/g, ' · ')
+        .replace(/\[(\d+)\]/g, '［$1］').trim()).filter(Boolean),
     };
   });
 }
@@ -60,9 +61,7 @@ export async function hostSearch(db, config, request, { reply, signal, first }) 
     if (!line || lines.length >= 3) continue;
     // The model can select an existing line but cannot supply a statement or
     // citation. Renumber references after sorting, even for sparse selections.
-    const source = candidates[id - 1].lines[line - 1];
-    const text = source.replace(/^\|\s*|\s*\|$/g, '').replace(/\s+\|\s+/g, ' · ')
-      .replace(/\[(\d+)\]/g, '［$1］').trim();
+    const text = candidates[id - 1].lines[line - 1];
     if (text) lines.push(text + ' [' + (index + 1) + ']');
   }
   const seen = new Set(ranked.map(h => h.id));

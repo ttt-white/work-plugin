@@ -10,7 +10,7 @@ import { canon,identifiers,parseDocument,profilesFor,refsIn,resolveLink,tokens }
 import { openDB,counts,document,listDocs,readMeta,relations,sources,syncIndex } from '../src/core/corpus.mjs';
 import { safeFile,hash,settings } from '../src/core/paths.mjs';
 import { analyze,Retriever } from '../src/core/search.mjs';
-import { answerProof,citedLines,groundedLines,evidence,searchQuestion,taskEvidence } from '../src/core/answers.mjs';
+import { LocalChat,answerProof,citedLines,groundedLines,evidence,searchQuestion,taskEvidence } from '../src/core/answers.mjs';
 import { materialize } from '../src/core/qmd.mjs';
 import { build,runIndex } from '../src/core/index-job.mjs';
 import { connect } from '../src/worker.mjs';
@@ -187,4 +187,26 @@ test('逐句核对引用，拒绝模型更换业务对象、添加条件或引�
   const proof=[{编号:2,片段:'| 工位 | 工序可开工，示例条件 | 未分配工位时待核实 |'},{编号:3,片段:'这是另一项事实。'}];
   assert.equal(groundedLines('工序可开工，示例条件[2]。未分配工位时待核实 [2]',proof),'工序可开工，示例条件。 [2]\n未分配工位时待核实 [2]');
   for(const invalid of ['工单可开工，示例条件[2]','工序可开工，状态为 8[2]','工序可开工，示例条件[3]','证据不足[3]','工位可开工[9]'])assert.equal(groundedLines(invalid,proof),'');
+});
+
+test('本地回答在完整引用到达时推送已核对的句子，丢弃无依据的片段',async()=>{
+  const chat=new LocalChat(),received=[];
+  const first='工位可用才能开工 [1]',second='还需核对设备状态 [2]';
+  chat.warm=async()=>{};
+  chat.sequence={clearHistory:async()=>{}};
+  chat.model={tokenize:()=>[]};
+  chat.api={QwenChatWrapper:class {},LlamaChatSession:class {
+    async prompt(_, {onTextChunk:push}){
+      push('这是虚构的说法 [1]\n');push('工位可用才能开工 [');
+      assert.deepEqual(received,[]);
+      push('1]');assert.deepEqual(received,[first]);
+      push('\n还需核对设备状态 [2]');
+      assert.deepEqual(received,[first,first+'\n'+second]);
+      return first+'\n'+second;
+    }
+    dispose(){}
+  }};
+  const proof=[{编号:1,片段:'工位可用才能开工'},{编号:2,片段:'还需核对设备状态'}];
+  const answer=await chat.generate({query:'开工要求',rows:[{}],proof,onText:text=>received.push(text)});
+  assert.equal(received.length,2);assert.equal(received.at(-1),answer);
 });

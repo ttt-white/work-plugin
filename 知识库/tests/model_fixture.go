@@ -13,15 +13,48 @@ func installKnowledgeTestModel(t *testing.T, s *PluginService) string {
 	t.Helper()
 	bin := t.TempDir()
 	agent := filepath.Join(bin, "pi")
-	stub := `#!/bin/sh
-set -eu
-case "$*" in
-  *--no-session*--no-tools*--no-mcp*--no-extensions*--provider\ test*--model\ synthetic) ;;
-  *) exit 2;;
-esac
-cat > "$KB_FIXTURE_PROMPT"
-echo call >> "$KB_FIXTURE_CALLS"
-echo '{"matches":[{"id":1,"line":2}],"terms":[]}'
+	stub := `#!/usr/bin/env node
+const fs = require('node:fs');
+const rl = require('node:readline').createInterface({input:process.stdin});
+const send = event => console.log(JSON.stringify(event));
+const chunk = delta => send({type:'message_update',assistantMessageEvent:{type:'text_delta',delta}});
+const flags = process.argv.slice(2);
+for(const flag of ['--no-session','--no-tools','--no-mcp','--no-extensions','--no-context-files','--no-skills','--no-prompt-templates']){
+  if(!flags.includes(flag))process.exit(2);
+}
+if(!/work-plugin-model-/.test(process.cwd()))process.exit(3);
+let ready=false;
+rl.on('line',async row=>{
+  const msg=JSON.parse(row);
+  if(msg.type==='set_model'&&msg.provider==='test'&&msg.modelId==='synthetic'){
+    ready=true;
+    send({type:'response',command:'set_model',success:true});
+    return;
+  }
+  if(!ready||msg.type!=='prompt')process.exit(4);
+  fs.writeFileSync(process.env.KB_FIXTURE_PROMPT,msg.message);
+  fs.appendFileSync(process.env.KB_FIXTURE_CALLS,'call\n');
+  send({type:'message_update',assistantMessageEvent:{type:'thinking_delta',delta:'ignored'}});
+  const facts=JSON.parse(msg.message.split('\n').at(-1));
+  const candidate=facts.candidates.find(c=>c.lines.some(l=>l.includes('工位可用才能开工')));
+  const line=candidate.lines.findIndex(l=>l.includes('工位可用才能开工'))+1;
+  const text=candidate.lines[line-1];
+  const data=JSON.stringify({matches:[{id:candidate.id,line,text}],terms:[]});
+  const split=data.indexOf(text)+2;
+  chunk(data.slice(0,split));
+  const gate=process.env.KB_FIXTURE_GATE;
+  if(gate&&!msg.message.includes('只做检索')){
+    for(let n=0;!fs.existsSync(gate);n++){
+      if(n>1000)process.exit(5);
+      await new Promise(resolve=>setTimeout(resolve,20));
+    }
+    fs.unlinkSync(gate);
+  }else await new Promise(resolve=>setTimeout(resolve,300));
+  chunk(data.slice(split,-2));
+  chunk(data.slice(-2));
+  send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text:data}]}});
+  send({type:'agent_end'});
+});
 `
 	if err := os.WriteFile(agent, []byte(stub), 0700); err != nil {
 		t.Fatal(err)

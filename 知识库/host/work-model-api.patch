@@ -1,0 +1,636 @@
+diff --git a/internal/backend/plugin_model.go b/internal/backend/plugin_model.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..afeff19794270553d48b615ea51c9df551b10256
+--- /dev/null
++++ b/internal/backend/plugin_model.go
+@@ -0,0 +1,210 @@
++package backend
++
++import (
++	"context"
++	"encoding/json"
++	"errors"
++	"os"
++	"path/filepath"
++	"strings"
++	"time"
++	"unicode/utf8"
++
++	"github.com/egoist/mygo"
++)
++
++const (
++	pluginModelList     = "model.list"
++	pluginModelGenerate = "model.generate"
++)
++
++func pluginModelSupported(agent, model string) bool {
++	if model == "" || strings.TrimSpace(model) != model || len(model) > 256 || strings.HasPrefix(model, "-") || strings.ContainsAny(model, "\x00\r\n") {
++		return false
++	}
++	switch agent {
++	case "pi":
++		provider, name, ok := strings.Cut(model, "/")
++		return ok && provider != "" && name != ""
++	case "claude", "codex", "antigravity", "opencode", "cursor":
++		return true
++	}
++	return false
++}
++
++// Called with s.mu held. Never return provider configuration or credentials.
++// Only the Work renderer sees the one-use review, never the requesting frame.
++func (s *PluginService) modelRequestLocked(instance, method string, raw json.RawMessage) (any, error) {
++	f := s.frames[instance]
++	w := s.workers[f.key]
++	if f.react || !isPanelSurface(f.surface) || w == nil || w.ctx.Err() != nil || w.scope != f.scope {
++		return nil, errPluginChanged
++	}
++	catalog := s.app.Models
++	if method == pluginModelList {
++		catalog.mu.RLock()
++		defer catalog.mu.RUnlock()
++		models := []Frame{}
++		for _, m := range catalog.Models {
++			if pluginModelSupported(m.Agent, m.Value) {
++				models = append(models, Frame{"agent": m.Agent, "model": m.Value, "label": m.Label, "default": m.Default})
++			}
++		}
++		return models, nil
++	}
++	var req struct{ Agent, Model, Prompt string }
++	if json.Unmarshal(raw, &req) != nil || !pluginModelSupported(req.Agent, req.Model) || strings.TrimSpace(req.Prompt) == "" || len(req.Prompt) > 64<<10 || strings.ContainsRune(req.Prompt, 0) {
++		return nil, errors.New("模型或提示内容无效")
++	}
++	if _, err := catalog.Lookup(req.Agent, req.Model, ""); err != nil {
++		return nil, err
++	}
++	if f.modelRun != nil {
++		return nil, errors.New("上一次模型调用尚未结束")
++	}
++	r := s.stageReviewLocked(f.scope, PluginRef{Key: f.key, Hash: f.hash}, PluginOperation{Kind: pluginModelGenerate, Agent: req.Agent, Model: req.Model, Prompt: req.Prompt})
++	p := s.pending[r.ID]
++	p.target, p.worker, p.expires = instance, w, time.Now().Add(2*time.Minute)
++	s.pending[r.ID] = p
++	return r, nil
++}
++
++type pluginModelRun struct{ cancel context.CancelFunc }
++
++func (s *PluginService) closeModelLocked(instance string) {
++	if run := s.frames[instance].modelRun; run != nil {
++		run.cancel()
++	}
++	for token, p := range s.pending {
++		if p.op.Kind == pluginModelGenerate && p.target == instance {
++			s.retireLocked(token)
++		}
++	}
++}
++
++// GenerateModel streams assistant text to the calling window over a private
++// channel. The final return value also covers providers with a single reply.
++func (s *PluginService) GenerateModel(ctx context.Context, token string, output *mygo.Channel[string]) (string, error) {
++	id, err := s.caller(ctx)
++	if err != nil {
++		return "", err
++	}
++	return s.generateModel(ctx, id, token, output.Send, s.app.pluginModelTurn)
++}
++
++type pluginModelTurn func(context.Context, TurnRequest, func(string) error) error
++
++func (s *PluginService) generateModel(ctx context.Context, window int, token string, send func(string) error, generate pluginModelTurn) (string, error) {
++	s.mu.Lock()
++	p, err := s.takeLocked(window, token, pluginModelGenerate)
++	if err != nil {
++		s.mu.Unlock()
++		return "", err
++	}
++	f, ok := s.frames[p.target]
++	if !ok || p.worker == nil || f.scope != p.scope || f.key != p.key || f.hash != p.hash || f.react || !isPanelSurface(f.surface) || f.modelRun != nil {
++		s.mu.Unlock()
++		return "", errPluginChanged
++	}
++	p.expires = time.Now().Add(2 * time.Minute)
++	op, cancel := context.WithDeadline(ctx, p.expires)
++	run := &pluginModelRun{cancel}
++	f.modelRun = run
++	s.frames[p.target] = f
++	s.mu.Unlock()
++	stop := context.AfterFunc(p.worker.ctx, cancel)
++	defer func() {
++		stop()
++		cancel()
++		s.mu.Lock()
++		defer s.mu.Unlock()
++		if current := s.frames[p.target]; current.modelRun == run {
++			current.modelRun = nil
++			s.frames[p.target] = current
++		}
++	}()
++	current := func() error {
++		s.mu.Lock()
++		defer s.mu.Unlock()
++		if op.Err() != nil || s.frames[p.target].modelRun != run {
++			return errPluginCancelled
++		}
++		return s.recheckLocked(p)
++	}
++	if _, err = s.app.Models.Lookup(p.op.Agent, p.op.Model, ""); err != nil {
++		return "", err
++	}
++	if err = current(); err != nil {
++		return "", err
++	}
++	var text strings.Builder
++	emit := func(delta string) error {
++		if delta == "" || strings.HasPrefix(delta, ReasoningChunkPrefix) || strings.HasPrefix(delta, CodexWarningPrefix) {
++			return nil
++		}
++		if strings.HasPrefix(delta, ToolChunkPrefix) || text.Len()+len(delta) > 48<<10 || !utf8.ValidString(delta) || strings.ContainsRune(delta, 0) {
++			return errors.New("模型返回了无效或过长的内容")
++		}
++		if err := current(); err != nil {
++			return err
++		}
++		// Channel.Send may block on the receiver. Never hold the service lock here.
++		if err := send(delta); err != nil {
++			return err
++		}
++		text.WriteString(delta)
++		return nil
++	}
++	req := TurnRequest{Agent: p.op.Agent, Model: p.op.Model, Prompt: p.op.Prompt}
++	if err = generate(op, req, emit); err != nil {
++		return "", err
++	}
++	if err = current(); err != nil {
++		return "", err
++	}
++	if strings.TrimSpace(text.String()) == "" {
++		return "", errors.New("模型未返回正文")
++	}
++	return text.String(), nil
++}
++
++// No workspace, saved conversation, attachments, approvals or extra CLI args
++// come from the plugin. Prefix text so a prompt cannot become a slash command.
++func (a *AppService) pluginModelTurn(ctx context.Context, req TurnRequest, send func(string) error) error {
++	dir, err := os.MkdirTemp("", "work-plugin-model-*")
++	if err != nil {
++		return errors.New("无法建立独立模型目录")
++	}
++	defer os.RemoveAll(dir)
++	a.agentRunning(1)
++	defer a.agentRunning(-1)
++	const instruction = "仅处理以下文本并返回正文。不要读取文件、执行操作、联网或调用工具。"
++	// An app-server can resolve the /var alias on macOS before reporting cwd.
++	req.Path, err = filepath.EvalSymlinks(dir)
++	if err != nil {
++		return errors.New("无法确认独立模型目录")
++	}
++	req.Prompt = instruction + "\n" + req.Prompt
++	ctx = context.WithValue(ctx, isolatedReview{}, req.Path)
++	var usage TurnUsage
++	switch req.Agent {
++	case "pi":
++		err = pluginPiTurn(ctx, req, send)
++	case "claude":
++		err = ClaudeTurn(ctx, req, send, &usage)
++	case "codex":
++		err = pluginCodexTurn(ctx, req, send)
++	case "cursor", "opencode", "antigravity":
++		req.Plan = true
++		err = acpTurn(ctx, req, send, &usage, nil, instruction)
++	default:
++		return errPluginChanged
++	}
++	if ctx.Err() != nil {
++		return errPluginCancelled
++	}
++	if err != nil {
++		return errors.New("模型调用失败，请检查所选模型、登录状态和权限")
++	}
++	return nil
++}
+diff --git a/internal/backend/plugin_model_providers.go b/internal/backend/plugin_model_providers.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..c4069139796917162fb40e261a0e4700e15a1ee0
+--- /dev/null
++++ b/internal/backend/plugin_model_providers.go
+@@ -0,0 +1,180 @@
++package backend
++
++import (
++	"context"
++	"encoding/json"
++	"errors"
++	"strings"
++)
++
++// Use Pi's exact RPC selection and disable context files, skills and templates
++// in addition to the restrictions on Work's catalog probe.
++func pluginPiTurn(ctx context.Context, req TurnRequest, send func(string) error) error {
++	args := append(piArgs(false), "--no-tools", "--no-skills", "--no-context-files", "--no-prompt-templates")
++	cmd := agentCommand(ctx, "pi", req.Path, args...)
++	provider, model, _ := strings.Cut(req.Model, "/")
++	var submitted, streamed bool
++	return frames(ctx, cmd, func(enc *json.Encoder) error {
++		return enc.Encode(Frame{"type": "set_model", "provider": provider, "modelId": model})
++	}, func(line []byte, enc *json.Encoder) (bool, error) {
++		var e struct {
++			Type, Command         string
++			Success               bool
++			AssistantMessageEvent struct{ Type, Delta string }
++			Message               struct {
++				Role, StopReason string
++				Content          []struct{ Type, Text string }
++			}
++		}
++		if json.Unmarshal(line, &e) != nil {
++			return false, nil
++		}
++		if e.Type == "response" {
++			if !e.Success {
++				return false, errors.New("Pi 请求失败")
++			}
++			if !submitted && e.Command == "set_model" {
++				submitted = true
++				return false, enc.Encode(Frame{"type": "prompt", "message": req.Prompt})
++			}
++		}
++		if !submitted {
++			return false, nil
++		}
++		switch e.Type {
++		case "message_update":
++			if e.AssistantMessageEvent.Type == "text_delta" && e.AssistantMessageEvent.Delta != "" {
++				streamed = true
++				return false, send(e.AssistantMessageEvent.Delta)
++			}
++		case "message_end":
++			if e.Message.Role != "assistant" {
++				return false, nil
++			}
++			if e.Message.StopReason == "error" || e.Message.StopReason == "aborted" {
++				return false, errors.New("Pi 回复失败")
++			}
++			if !streamed {
++				for _, part := range e.Message.Content {
++					if part.Type == "text" {
++						if err := send(part.Text); err != nil {
++							return false, err
++						}
++					}
++				}
++			}
++		case "agent_end":
++			return true, nil
++		}
++		return false, nil
++	})
++}
++
++// Use a fresh, ephemeral app-server thread. Do not fall back to a regular
++// workspace turn when a provider cannot confirm read-only isolation.
++func pluginCodexTurn(ctx context.Context, req TurnRequest, send func(string) error) error {
++	args := []string{"app-server", "-c", `web_search="disabled"`, "-c", "mcp_servers={}"}
++	for _, feature := range []string{"plugins", "apps", "shell_tool", "view_image", "image_generation", "goals", "multi_agent", "multi_agent_v2", "memories"} {
++		args = append(args, "-c", "features."+feature+"=false")
++	}
++	cmd := agentCommand(ctx, "codex", req.Path, args...)
++	waiting := "1"
++	var thread, turn string
++	streamed := map[string]string{}
++	ignored := map[string]bool{}
++	return frames(ctx, cmd, func(enc *json.Encoder) error {
++		return enc.Encode(Frame{"id": 1, "method": "initialize", "params": Frame{"clientInfo": Frame{"name": appSlug, "version": appVersion()}}})
++	}, func(line []byte, enc *json.Encoder) (bool, error) {
++		var msg struct {
++			ID     json.RawMessage
++			Method string
++			Error  *CodexFailure
++			Result struct {
++				codexPermissionReport
++				Model  string
++				Thread struct {
++					ID, Cwd   string
++					Ephemeral bool
++				}
++				Turn struct{ ID string }
++			}
++			Params codexEvent
++		}
++		if json.Unmarshal(line, &msg) != nil {
++			return false, nil
++		}
++		if len(msg.ID) > 0 && msg.Method != "" {
++			return false, errPermissionUnavailable
++		}
++		if msg.Method == "" {
++			if waiting == "" || string(msg.ID) != waiting {
++				return false, nil
++			}
++			if msg.Error != nil {
++				return false, errPermissionUnavailable
++			}
++			switch waiting {
++			case "1":
++				if err := enc.Encode(Frame{"method": "initialized"}); err != nil {
++					return false, err
++				}
++				params := codexThreadPermissions(req)
++				params["model"], params["ephemeral"] = req.Model, true
++				waiting = "2"
++				return false, enc.Encode(Frame{"id": 2, "method": "thread/start", "params": params})
++			case "2":
++				t := msg.Result.Thread
++				if t.ID == "" || !t.Ephemeral || t.Cwd != req.Path || msg.Result.Model != req.Model ||
++					len(msg.Result.Sandbox) == 0 || len(msg.Result.ApprovalPolicy) == 0 || !msg.Result.codexPermissionReport.matches(req) {
++					return false, errPermissionUnavailable
++				}
++				thread, waiting = t.ID, "3"
++				return false, enc.Encode(Frame{"id": 3, "method": "turn/start", "params": Frame{"threadId": thread, "model": req.Model, "input": []Frame{{"type": "text", "text": req.Prompt}}}})
++			case "3":
++				turn, waiting = msg.Result.Turn.ID, ""
++				if turn == "" {
++					return false, errPluginChanged
++				}
++			}
++			return false, nil
++		}
++		e := msg.Params
++		if thread == "" || e.ThreadID != "" && e.ThreadID != thread || turn != "" && e.TurnID != "" && e.TurnID != turn {
++			return false, nil
++		}
++		switch msg.Method {
++		case "item/started":
++			switch e.Item.Type {
++			case "agentMessage":
++				ignored[e.Item.ID] = e.Item.Phase == "commentary"
++			case "commandExecution", "fileChange", "mcpToolCall", "dynamicToolCall", "collabAgentToolCall", "webSearch", "imageView", "imageGeneration":
++				return false, errPermissionUnavailable
++			}
++		case "item/agentMessage/delta":
++			if ignored[e.ItemID] || e.Delta == "" {
++				return false, nil
++			}
++			if err := send(e.Delta); err != nil {
++				return false, err
++			}
++			streamed[e.ItemID] += e.Delta
++		case "item/completed":
++			if e.Item.Type == "agentMessage" && !ignored[e.Item.ID] && e.Item.Phase != "commentary" {
++				prefix := streamed[e.Item.ID]
++				if !strings.HasPrefix(e.Item.Text, prefix) {
++					return false, errPluginChanged
++				}
++				streamed[e.Item.ID] = e.Item.Text
++				if len(prefix) < len(e.Item.Text) {
++					return false, send(e.Item.Text[len(prefix):])
++				}
++			}
++		case "turn/completed":
++			if e.Turn.Status != "completed" || turn != "" && e.Turn.ID != turn {
++				return false, errPluginChanged
++			}
++			return true, nil
++		}
++		return false, nil
++	})
++}
+diff --git a/internal/backend/plugin_model_test.go b/internal/backend/plugin_model_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..87e80e4c5c3fdbb2ea8d806142e160e9a7260f3c
+--- /dev/null
++++ b/internal/backend/plugin_model_test.go
+@@ -0,0 +1,165 @@
++package backend
++
++import (
++	"context"
++	"encoding/json"
++	"errors"
++	"os"
++	"path/filepath"
++	"slices"
++	"strings"
++	"testing"
++	"time"
++
++	"ttjl/work/internal/plugins"
++)
++
++func TestPluginModelReview(t *testing.T) {
++	ctx := t.Context()
++	s := pluginTestService(t)
++	dir := t.TempDir()
++	for file, text := range map[string]string{
++		"work-plugin.json": `{"manifestVersion":2,"id":"test-model","name":"模型测试","version":"1.0.0","engines":{"work":">=1.5.0"},"execution":"trusted-worker","main":"worker.mjs","capabilities":["agent:launch"],"contributes":{"panels":[{"id":"chat","title":"模型","entry":"panel.html"}]},"leftSidebar":[{"panel":"chat","title":"模型"}]}`,
++		"panel.html":       "<main>test</main>", "worker.mjs": "export function activate() {}",
++	} {
++		if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0600); err != nil {
++			t.Fatal(err)
++		}
++	}
++	m := pluginInstallSource(t, s, plugins.Source{Kind: "folder", Path: dir}).Manifest
++	ref := pluginTestRef(s, 7, m.Key)
++	scope := s.scope(7)
++	if slices.Contains(availableMethods("panels", s.db.Installed[m.Key]), pluginModelGenerate) {
++		t.Fatal("before trust")
++	}
++	trust, err := s.reviewLocked(7, ref, PluginOperation{Kind: "worker"})
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err = s.startWorker(ctx, 7, ref, trust.ID, nil); err != nil {
++		t.Fatal(err)
++	}
++	const instance = "test-plugin-model-panel"
++	s.mu.Lock()
++	_, err = s.methodsLocked(7, ref, "panels", "chat", instance)
++	install := s.db.Installed[m.Key]
++	s.mu.Unlock()
++	if err != nil {
++		t.Fatal(err)
++	}
++	for _, surface := range []string{"panels", "leftSidebar", "worker", "customEditors"} {
++		for _, method := range []string{pluginModelList, pluginModelGenerate} {
++			if slices.Contains(availableMethods(surface, install), method) != isPanelSurface(surface) {
++				t.Fatal(surface, method)
++			}
++		}
++	}
++	install.Current.Manifest.Capabilities = nil
++	if slices.Contains(availableMethods("panels", install), pluginModelList) {
++		t.Fatal("missing permission")
++	}
++	models := []Model{{Agent: "pi", Value: "mock/test", Label: "测试", Default: true}, {Agent: "other", Value: "unknown"}}
++	s.app.Models.Models = models
++	call := func(method, raw string) (any, error) {
++		return s.host(ctx, scope, ref.Key, ref.Hash, "panels", instance, method, []byte(raw), nil)
++	}
++	list, err := call(pluginModelList, "{}")
++	if err != nil || len(list.([]Frame)) != 1 || len(list.([]Frame)[0]) != 4 {
++		t.Fatal(list, err)
++	}
++	const raw = `{"agent":"pi","model":"mock/test","prompt":"待处理内容","path":"ignored","permission":"ignored"}`
++	for _, bad := range []string{strings.Replace(raw, "mock/test", "not/found", 1), strings.Replace(raw, "待处理内容", " ", 1), strings.Replace(raw, "待处理内容", strings.Repeat("x", 65537), 1)} {
++		if _, err := call(pluginModelGenerate, bad); err == nil {
++			t.Fatal("unexpected review")
++		}
++	}
++	review := func() PluginRequest {
++		t.Helper()
++		r, e := call(pluginModelGenerate, raw)
++		if e != nil {
++			t.Fatal(e)
++		}
++		return r.(PluginRequest)
++	}
++	count := 0
++	var deltas []string
++	run := func(id int, r PluginRequest, gen pluginModelTurn) (string, error) {
++		return s.generateModel(ctx, id, r.ID, func(text string) error { deltas = append(deltas, text); return nil }, gen)
++	}
++	generate := func(_ context.Context, req TurnRequest, send func(string) error) error {
++		count++
++		if req.Agent != "pi" || req.Model != "mock/test" || req.Prompt != "待处理内容" || req.Path != "" || req.PermissionMode != "" {
++			t.Fatal("unreviewed fields")
++		}
++		for _, delta := range []string{ReasoningChunkPrefix + "ignored", "第一", CodexWarningPrefix + "ignored", "段"} {
++			if err := send(delta); err != nil {
++				return err
++			}
++		}
++		return nil
++	}
++	r := review()
++	preview, _ := json.Marshal(r.Operation)
++	if strings.Contains(string(preview), "ignored") || r.Operation.Prompt != "待处理内容" || count != 0 {
++		t.Fatal("review mismatch")
++	}
++	r.Operation.Model = "ignored"
++	if _, err = run(8, r, generate); err == nil {
++		t.Fatal("foreign window")
++	}
++	if text, err := run(7, r, generate); err != nil || text != "第一段" || !slices.Equal(deltas, []string{"第一", "段"}) {
++		t.Fatal(text, err, deltas)
++	}
++	if _, err = run(7, r, generate); err == nil {
++		t.Fatal("reused approval")
++	}
++	r = review()
++	s.app.Models.Models = nil
++	if _, err = run(7, r, generate); err == nil || count != 1 {
++		t.Fatal("used missing model")
++	}
++	s.app.Models.Models = models
++	for _, bad := range []string{ToolChunkPrefix + "ignored", strings.Repeat("x", 48<<10+1), "\x00"} {
++		_, err = run(7, review(), func(_ context.Context, _ TurnRequest, send func(string) error) error { return send(bad) })
++		if err == nil || len(deltas) != 2 {
++			t.Fatal("unexpected output")
++		}
++	}
++	r = review()
++	started, done := make(chan struct{}), make(chan error, 1)
++	go func() {
++		_, e := run(7, r, func(op context.Context, _ TurnRequest, send func(string) error) error {
++			close(started)
++			<-op.Done()
++			if send("late") == nil {
++				return errors.New("late delivery")
++			}
++			return op.Err()
++		})
++		done <- e
++	}()
++	select {
++	case <-started:
++	case err := <-done:
++		t.Fatal(err)
++	case <-time.After(3 * time.Second):
++		t.Fatal("not started")
++	}
++	if _, err = call(pluginModelGenerate, raw); err == nil {
++		t.Fatal("overlapping call")
++	}
++	s.mu.Lock()
++	s.invalidateFramesLocked(func(f pluginFrame) bool { return f.key == ref.Key })
++	s.mu.Unlock()
++	select {
++	case e := <-done:
++		if !errors.Is(e, context.Canceled) || len(deltas) != 2 {
++			t.Fatal(e, deltas)
++		}
++	case <-time.After(3 * time.Second):
++		t.Fatal("not cancelled")
++	}
++	if _, err = call(pluginModelList, "{}"); err == nil {
++		t.Fatal("detached frame")
++	}
++}
+diff --git a/src/chat/plugins/approval-dialog.tsx b/src/chat/plugins/approval-dialog.tsx
+index fbe69d49c3f0612dfc4ab485a7cdf071624db8fa..a1c6bc594a47492baadcd77ff8ab3c86f944d228 100644
+--- a/src/chat/plugins/approval-dialog.tsx
++++ b/src/chat/plugins/approval-dialog.tsx
+@@ -22,6 +22,7 @@ const labels: Record<string, [string, string]> = {
+   open: ['使用插件打开文件？', '确认打开'],
+   create: ['从插件模板新建文件？', '确认新建'],
+   save: ['将插件编辑的内容写入磁盘？', '确认保存'],
++  'model.generate': ['允许插件调用 Work 模型？', '确认调用'],
+   'worklog.generate': ['生成工作日志？', '生成总结'],
+ };
+ function agentLabel(id?: string) {
+@@ -104,11 +105,22 @@ export function Confirm({ review: { manifest: m, scope, request, finish }, origi
+             {m.name} · {m.key} · {m.version}
+           </DialogDescription>
+         </DialogHeader>
+-        {op.kind !== 'react' && !op.automation && !op.worklog && scope.project && (
++        {op.kind !== 'react' && op.kind !== 'model.generate' && !op.automation && !op.worklog && scope.project && (
+           <p className="text-muted-foreground text-xs break-all select-text">
+             {scope.project} {op.branch && ' · ' + op.branch}
+           </p>
+         )}
++        {op.kind === 'model.generate' && (
++          <>
++            <p className="text-sm leading-6 wrap-anywhere">
++              使用 <strong>{agentLabel(op.agent)} · {op.model}</strong> 处理下方内容。模型回复会实时返回此插件。
++            </p>
++            <p className="text-muted-foreground text-xs leading-5">
++              请核对插件提供的全文。内容可能发往模型服务并消耗额度。Work 不附加当前项目或聊天记录。
++            </p>
++            <Preview text={op.prompt ?? ''} />
++          </>
++        )}
+         {op.worklog && (
+           <div className="flex flex-col gap-3 text-sm leading-6 wrap-anywhere">
+             <p>
+diff --git a/src/chat/plugins/debug-events.ts b/src/chat/plugins/debug-events.ts
+index 0f0c6583b268d1c17d4a64a7cf62ae42635d1d39..ba0463ed2a7b6a5f679b7b1403ce50d0248eca1f 100644
+--- a/src/chat/plugins/debug-events.ts
++++ b/src/chat/plugins/debug-events.ts
+@@ -21,6 +21,8 @@ const names = new Set([
+   'page.closed',
+   'work.openPage',
+   'worklog.edit',
++  'model.list',
++  'model.generate',
+   'worklog.generate',
+   'worklog.openSource',
+ ]);
+diff --git a/src/chat/plugins/review.tsx b/src/chat/plugins/review.tsx
+index 11715d7af24c95854e78d7a66c85af3de8966a9c..8c2c9c19dce782c47565e91efd8e52d29da105d8 100644
+--- a/src/chat/plugins/review.tsx
++++ b/src/chat/plugins/review.tsx
+@@ -47,7 +47,8 @@ export function useApproval(visible = true) {
+   }, [snapshot, review, visible]);
+   useEffect(() => {
+     if (!review) return;
+-    const timeout = window.setTimeout(() => review.finish(false), review.request.operation.worklog ? 120000 : 300000);
++    const { worklog, kind } = review.request.operation;
++    const timeout = window.setTimeout(() => review.finish(false), worklog || kind === 'model.generate' ? 120000 : 300000);
+     return () => clearTimeout(timeout);
+   }, [review]);
+   function dismiss(id: string) {

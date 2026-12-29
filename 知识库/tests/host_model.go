@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"ttjl/work/internal/plugins"
@@ -47,6 +48,8 @@ func TestKnowledgeWindowModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin := installKnowledgeTestModel(t, s)
+	gate := filepath.Join(bin, "continue")
+	t.Setenv("KB_FIXTURE_GATE", gate)
 	cmd := exec.CommandContext(ctx, "node", os.Getenv("KB_MODEL_BROWSER"))
 	cmd.Dir = "../.."
 	cmd.Stderr = os.Stderr
@@ -66,7 +69,21 @@ func TestKnowledgeWindowModel(t *testing.T) {
 	if err = encoder.Encode(map[string]any{"release": release, "html": html}); err != nil {
 		t.Fatal(err)
 	}
-	type packet struct{ Op, Instance, Method, Raw, Token string }
+	type packet struct {
+		ID                               int
+		Op, Instance, Method, Raw, Token string
+	}
+	var writes sync.Mutex
+	write := func(reply Frame) error { writes.Lock(); defer writes.Unlock(); return encoder.Encode(reply) }
+	reply := func(p packet, result any, e error) error {
+		data := Frame{"id": p.ID, "result": result}
+		if e != nil {
+			data["error"] = e.Error()
+		}
+		return write(data)
+	}
+	var callsWG sync.WaitGroup
+	active := map[string]context.CancelFunc{}
 	approvals, denials := 0, 0
 	rpc := func(p packet) (any, error) {
 		switch p.Op {
@@ -76,7 +93,7 @@ func TestKnowledgeWindowModel(t *testing.T) {
 			return s.methodsLocked(7, ref, "leftSidebar", "knowledge", p.Instance)
 		case "call":
 			switch p.Method {
-			case "knowledge.retrieve", "knowledge.models", "plugin.request", "storage.get", "storage.set":
+			case pluginModelGenerate, pluginModelList, "plugin.request", "storage.get", "storage.set":
 			default:
 				return nil, errors.New("unexpected fixture method")
 			}
@@ -89,15 +106,20 @@ func TestKnowledgeWindowModel(t *testing.T) {
 		case "cancel":
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			if s.pending[p.Token].op.Kind != knowledgeRetrieve {
+			if s.pending[p.Token].op.Kind != pluginModelGenerate {
 				return nil, errPluginExpired
 			}
 			s.retireLocked(p.Token)
 			denials++
 			return true, nil
-		case "retrieve":
-			approvals++
-			return s.retrieveKnowledge(ctx, 7, p.Token, s.app.generateKnowledgeText)
+		case "stop":
+			if stop := active[p.Token]; stop != nil {
+				stop()
+				return true, nil
+			}
+			return nil, errPluginChanged
+		case "continue":
+			return true, os.WriteFile(gate, nil, 0600)
 		}
 		return nil, errPluginChanged
 	}
@@ -108,15 +130,32 @@ func TestKnowledgeWindowModel(t *testing.T) {
 		if json.Unmarshal(scanner.Bytes(), &p) != nil {
 			t.Fatal("invalid fixture message")
 		}
-		result, e := rpc(p)
-		reply := map[string]any{"result": result}
-		if e != nil {
-			reply["error"] = e.Error()
+		// A real Worker may recheck the first citation while the model is
+		// waiting for the rest of its reply. Keep the transport bidirectional.
+		if p.Op == "generate" {
+			approvals++
+			op, stop := context.WithCancel(ctx)
+			active[p.Token] = stop
+			callsWG.Go(func() {
+				defer stop()
+				result, e := s.generateModel(op, 7, p.Token, func(delta string) error {
+					return write(Frame{"id": p.ID, "delta": delta})
+				}, s.app.pluginModelTurn)
+				if err := reply(p, result, e); err != nil {
+					cancel()
+				}
+			})
+			continue
 		}
-		if err = encoder.Encode(reply); err != nil {
+		result, e := rpc(p)
+		if err = reply(p, result, e); err != nil {
 			t.Fatal(err)
 		}
 	}
+	for _, stop := range active {
+		stop()
+	}
+	callsWG.Wait()
 	if err = scanner.Err(); err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +164,7 @@ func TestKnowledgeWindowModel(t *testing.T) {
 	}
 	calls, _ := os.ReadFile(filepath.Join(bin, "calls"))
 	prompt, _ := os.ReadFile(filepath.Join(bin, "prompt"))
-	if approvals != 4 || denials != 2 || string(calls) != strings.Repeat("call\n", approvals) || !strings.Contains(string(prompt), "工位可用才能开工") || strings.Contains(string(prompt), ".md") {
+	if approvals != 8 || denials != 2 || string(calls) != strings.Repeat("call\n", approvals) || !strings.Contains(string(prompt), "工位可用才能开工") || strings.Contains(string(prompt), ".md") {
 		t.Fatal("unexpected model submissions", approvals, denials)
 	}
 }

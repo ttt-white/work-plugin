@@ -8,7 +8,7 @@
 | [TAPD](tapd/README.md) | `ttt-white.tapd` | 1.4.0 | 浏览迭代、需求和 Bug，处理评论及修复草稿 |
 | [工作日历](工作日历/README.md) | `ttt-white.work-calendar` | 1.4.0 | 记录工作、补充日志、生成总结和导出 Markdown |
 | [构建中心](构建中心/README.md) | `ttt-white.build-center` | 1.4.0 | 预览流水线参数、确认构建、查看执行结果和日志 |
-| [知识库](知识库/README.md) | `ttt-white.knowledge-base` | 1.5.0 | 检索本地文档，核对原文并整理任务草稿。选用宿主模型需配套 Work 接口 |
+| [知识库](知识库/README.md) | `ttt-white.knowledge-base` | 1.5.0 | 连续问答、原文引用和任务草稿。配套 Work 可实时显示宿主模型回复 |
 | [接口测试](test-api/README.md) | `ttt-white.test-api` | 1.6.0 | 导入 OpenAPI，编辑 HTTP 请求和断言，复制 JSON |
 | [网页自动化测试](test-web/README.md) | `ttt-white.test-web` | 1.6.0 | 编写网页用例，管理数据集和回归套件 |
 | [AI 测试助手](test-trial/README.md) | `ttt-white.test-trial` | 1.7.0 | 编排网页任务，确认试跑，查看回放并导出脚本 |

@@ -1,5 +1,5 @@
-import { useCallback,useEffect,useRef,useState } from 'react';
-import { ArrowUp,ArrowUpRight,Cpu,Database,Expand,FilePlus2,FolderTree,HardDrive,Library,LockKeyhole,MessageCircle,MessageSquarePlus,PanelLeft,Search,SearchCheck,Square,X } from 'lucide-react';
+import { useCallback,useEffect,useLayoutEffect,useRef,useState } from 'react';
+import { ArrowDown,ArrowUp,ArrowUpRight,Cpu,Database,Expand,FilePlus2,FolderTree,HardDrive,Library,LockKeyhole,MessageCircle,MessageSquarePlus,PanelLeft,Search,SearchCheck,Square,X } from 'lucide-react';
 import { Alert,AlertDescription,AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Field,FieldLabel } from '@/components/ui/field';
@@ -9,10 +9,12 @@ import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/class-names';
 import { api,call,empty,errorText,keyOf,layers,local,modelKey,modelName,number,progressText,snapshotWarning,systems,type EventMessage,type Focus,type Hit,type Progress,type Result,type Scope,type Status,type Turn } from '@/lib/kb';
-import { retrieveWithWork,supportsWorkModel } from '@/lib/work-model';
+import { retrieveWithWork,supportsWorkModel,supportsModelStream } from '@/lib/work-model';
 import brandMark from '../src/knowledge-base.svg?inline';
 import { Catalog,Reader } from './library';
 import { Management,TaskDialog } from './manage';
+import { responseStream } from '@/lib/response-stream';
+import { useTranscript } from '@/lib/use-transcript';
 import { Reply } from './replies';
 
 const suggested:Record<string,string[]>={
@@ -70,9 +72,19 @@ export function Workspace({panel=false}:{panel?:boolean}){
   const [turns,setTurns]=useState<Turn[]>([]),[query,setQuery]=useState(''),[selection,setSelection]=useState<Hit[]>([]);
   const [catalog,setCatalog]=useState(true),[mobile,setMobile]=useState(false),[manage,setManage]=useState(false),[task,setTask]=useState(false);
   const [problem,setProblem]=useState(''),[reading,setReading]=useState<{focus:Focus;terms:string[]}>();
-  const queryRef=useRef<HTMLTextAreaElement>(null),scroll=useRef<HTMLDivElement>(null),last=useRef<HTMLDivElement>(null);
-  const active=useRef<{requestId:string;ctrl:AbortController;modelKey?:string;usingWork:boolean}|null>(null);
+  const queryRef=useRef<HTMLTextAreaElement>(null);
+  const active=useRef<{requestId:string;ctrl:AbortController;modelKey?:string;usingWork:boolean;stream:ReturnType<typeof responseStream>;finished:boolean}|null>(null);
   const [busy,setBusy]=useState(false);
+  const latest=turns.at(-1);
+  const transcript=useTranscript(latest);
+  // The composer moves when the first turn starts or a chat is cleared.
+  // Focus the new field during the commit, before the next user interaction.
+  const focusComposer=useRef(false);
+  useLayoutEffect(()=>{
+    if(!focusComposer.current)return;
+    focusComposer.current=false;
+    queryRef.current?.focus({preventScroll:true});
+  },[latest?.requestId]);
   const dirty=useRef(false);
   const patch=useCallback((id:string,data:Partial<Turn>)=>setTurns(prev=>prev.map(t=>t.requestId===id?{...t,...data}:t)),[]);
   const stop=useCallback(()=>{
@@ -95,11 +107,12 @@ export function Workspace({panel=false}:{panel?:boolean}){
       }).catch(()=>{});
       const subscription=work.plugin.on('kb.stream',payload=>{
         const event=payload as EventMessage;
-        if(!event?.requestId || active.current?.requestId!==event.requestId)return;
+        const now=active.current;
+        if(!event?.requestId || !now || now.finished || now.requestId!==event.requestId)return;
         if(event.kind==='first')patch(event.requestId,{hits:event.hits,phase:'first'});
         if(event.kind==='ranked')patch(event.requestId,{...event.result,phase:'ranked'});
         if(event.kind==='quote')patch(event.requestId,{quote:event.quote});
-        if(event.kind==='answer')patch(event.requestId,{answer:event.text,phase:'answer'});
+        if(event.kind==='answer')now.stream.push(event.text);
       });
       const keyboard=(e:KeyboardEvent)=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'&&!e.isComposing){e.preventDefault();queryRef.current?.focus();}};
       window.addEventListener('keydown',keyboard);
@@ -110,32 +123,52 @@ export function Workspace({panel=false}:{panel?:boolean}){
     dirty.current=true;setScope(next);
     try {if(api().host?.has?.('storage.set'))void api().storage.set('kb.scope.'+(panel?'panel':'page'),{system:next.system}).catch(()=>{});}catch{/* filters remain usable without a storage grant */}
   }
-  async function submit(text=query,kind=mode,range=scope){
+  async function submit(text=query,kind=mode,range=scope,retry=false){
     const question=text.trim();if(!question || active.current)return;
     const requestId=Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16).padStart(8,'0')).join('');
-    const ctrl=new AbortController();active.current={requestId,ctrl,modelKey:kind!=='search'?selectedKey:undefined,usingWork:kind!=='search'&&usingWork};setBusy(true);setProblem('');dirty.current=true;
-    const history=kind!=='ask'?[]:turns.filter(t=>t.mode==='ask' && t.phase==='done' && t.scope.system===range.system && t.scope.layer===range.layer && modelKey(t.preference)===selectedKey && (!usingWork||t.engine==='work')).slice(-3).map(t=>t.question);
-    setTurns(prev=>[...prev.slice(-19),{...empty,question,mode:kind,phase:'working',scope:range,requestId,preference}]);
-    if(query.trim()===question)setQuery('');
-    requestAnimationFrame(()=>{last.current?.scrollIntoView({block:'start'});});
+    const ctrl=new AbortController();
+    const stream=responseStream(ctrl.signal,answer=>patch(requestId,{answer,phase:'answer'}));
+    active.current={requestId,ctrl,stream,finished:false,modelKey:kind!=='search'?selectedKey:undefined,usingWork:kind!=='search'&&usingWork};setBusy(true);setProblem('');dirty.current=true;
+    const previous=retry?turns.slice(0,-1):turns;
+    const history=kind!=='ask'?[]:previous.filter(t=>t.mode==='ask' && t.phase==='done' && t.scope.system===range.system && t.scope.layer===range.layer && modelKey(t.preference)===selectedKey && (!usingWork||t.engine==='work')).slice(-3).map(t=>t.question);
+    focusComposer.current=true;
+    setTurns([...previous.slice(-19),{...empty,question,mode:kind,phase:'working',scope:range,requestId,preference}]);
+    if(!retry && query.trim()===question)setQuery('');
     try {
       const input={query:question,requestId,...range,history,searchOnly:kind==='retrieve'};
+      const liveHost=kind==='ask' && usingWork && supportsModelStream();
       const result=kind!=='search' && preference.source==='work'
-        ?await retrieveWithWork(input,preference,ctrl.signal,result=>patch(requestId,{...result,phase:'review'}))
+        ?await retrieveWithWork(input,preference,ctrl.signal,
+          result=>patch(requestId,{...result,phase:'review'}),
+          ({answer,hits,terms,engine})=>{
+            if(!answer)return;
+            if(liveHost)patch(requestId,{hits,terms,engine,answer,phase:'answer'});
+            else {
+              patch(requestId,{hits,terms,engine,phase:'answer'});
+              stream.push(answer);
+            }
+          })
         :await call<Result>(kind==='ask'?'ask':'search',{...input,keyword:kind==='search'},ctrl.signal);
-      if(!ctrl.signal.aborted)patch(requestId,{...result,phase:'done'});
-    } catch(e){if(!ctrl.signal.aborted)patch(requestId,{...empty,problem:errorText(e),phase:'error'});}
-    finally {if(requestId===active.current?.requestId){active.current=null;setBusy(false);}}
+      const current=active.current;
+      if(!current || current.requestId!==requestId || ctrl.signal.aborted)return;
+      current.finished=true;
+      if(!liveHost && kind==='ask' && result.answer && /\[\d+\]/.test(result.answer)){
+        patch(requestId,{hits:result.hits,terms:result.terms,engine:result.engine,phase:'answer'});
+        await stream.finish(result.answer);
+      }
+      if(!ctrl.signal.aborted)patch(requestId,{...result,answer:result.answer,phase:'done'});
+    } catch(e){if(!ctrl.signal.aborted)patch(requestId,{...empty,answer:undefined,quote:undefined,problem:errorText(e),phase:'error'});}
+    finally {if(requestId===active.current?.requestId){active.current=null;ctrl.abort();setBusy(false);}}
   }
-  function pick(h:Hit){
+  const pick=useCallback((h:Hit)=>{
     const found=selection.some(o=>keyOf(o)===keyOf(h));
     setProblem('');
     if(found)setSelection(selection.filter(o=>keyOf(o)!==keyOf(h)));
     else if(selection.length<12)setSelection([...selection,h]);
     else setProblem('一次最多选取 12 条证据。');
-  }
-  function read(focus:Focus,terms:string[]=[]){setMobile(false);setReading({focus,terms});}
-  function reset(){stop();setTurns([]);setProblem('');requestAnimationFrame(()=>queryRef.current?.focus());}
+  },[selection]);
+  const read=useCallback((focus:Focus,terms:string[]=[])=>{setMobile(false);setReading({focus,terms});},[]);
+  function reset(){stop();focusComposer.current=true;setSelection([]);setTurns([]);setProblem('');}
   async function expand(){
     try{await api().host.call('work.openPage');}catch(e){setProblem(errorText(e));}
   }
@@ -145,7 +178,7 @@ export function Workspace({panel=false}:{panel?:boolean}){
   const sidebar=<Catalog scope={scope} generation={status?.generation} open={read} selected={reading?.focus.path}/>;
   const submitBlocked=!query.trim() || !!failure || !status?.total || !status.available;
   const engineLabel=mode==='search'?'全文检索':usingWork?(canWork?'Work 宿主模型':'Work 不可用 · 仅全文检索'):status?.ready?'混合检索已就绪':'全文检索';
-  const composer=<div className="space-y-2.5">
+  const composer=<div className="space-y-2">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-muted p-0.5" aria-label="检索方式">
         {modes.map(({name,title,Icon})=><Button key={name} size="toolbar" className={cn('gap-1 has-[>svg]:px-1.5 sm:gap-1.5 sm:has-[>svg]:px-2',mode===name&&'bg-background shadow-xs hover:bg-background')} variant={name===mode?'ghost':'ghost-muted'} aria-pressed={name===mode} onClick={()=>{setMode(name);queryRef.current?.focus();}}><Icon data-icon="inline-start"/>{title}</Button>)}
@@ -159,8 +192,8 @@ export function Workspace({panel=false}:{panel?:boolean}){
     <div className="rounded-2xl border border-input bg-card p-3 shadow-sm transition-shadow focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/10">
       <Field className="gap-1">
         <FieldLabel className="sr-only" htmlFor="kb-query">{mode==='ask'?'输入业务问题':'输入检索词'}</FieldLabel>
-        <Textarea ref={queryRef} variant="plain" id="kb-query" rows={initialized?1:panel?3:2} className={cn('scrollbar-sleek max-h-40 w-full resize-none bg-transparent px-0.5 text-[14px] leading-6 placeholder:text-muted-foreground/80',initialized?'min-h-7':'min-h-14 sm:text-[15px]')}
-          placeholder={mode==='search'?'搜索业务词、接口路径、类名或表名…':mode==='retrieve'?'描述要找的资料，只返回相关原文…':initialized?'继续追问，或输入新问题…':'描述业务场景或异常现象…'}
+        <Textarea ref={queryRef} variant="plain" id="kb-query" rows={initialized?1:panel?3:2} className={cn('scrollbar-sleek field-sizing-content max-h-40 w-full resize-none bg-transparent px-0.5 text-[14px] leading-6 placeholder:text-muted-foreground/80',initialized?'min-h-7':'min-h-14 sm:text-[15px]')}
+          placeholder={mode==='search'?'搜索业务词、接口路径、类名或表名…':mode==='retrieve'?'描述要找的资料，只返回相关原文…':initialized?'继续追问…':'描述业务场景或异常现象…'}
           maxLength={600} value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.altKey){e.preventDefault();if(!submitBlocked&&!busy)void submit();}}}/>
       </Field>
       <div className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
@@ -168,7 +201,7 @@ export function Workspace({panel=false}:{panel?:boolean}){
           {usingWork?<Cpu data-icon="inline-start"/>:<LockKeyhole data-icon="inline-start"/>}<span className="truncate">{usingWork?modelName(preference):'仅本机 · 本地模型'}</span>
         </Button>}
         {query.length>480?<span>{query.length}/600</span>:<span className="hidden sm:inline">· Enter 提交，Shift + Enter 换行</span>}
-        {busy?<Button aria-label="停止生成" className="ml-auto" size="icon-round-compact" variant="outline" onClick={stop}><Square data-icon="inline-start" className="size-3 fill-current"/></Button>:<Button className="ml-auto" size="icon-round-compact" disabled={submitBlocked} aria-label={mode==='ask'?'提交问题':mode==='retrieve'?'开始检索':'开始搜索'} onClick={()=>void submit()}>{mode==='ask'?<ArrowUp data-icon="inline-start"/>:<Search data-icon="inline-start"/>}</Button>}
+        {busy?<Button aria-label="停止生成" className="ml-auto" size="icon-round" variant="default" onClick={stop}><Square data-icon="inline-start" className="size-3 fill-current"/></Button>:<Button className="ml-auto" size="icon-round" disabled={submitBlocked} aria-label={mode==='ask'?'提交问题':mode==='retrieve'?'开始检索':'开始搜索'} onClick={()=>void submit()}>{mode==='ask'?<ArrowUp data-icon="inline-start"/>:<Search data-icon="inline-start"/>}</Button>}
       </div>
     </div>
   </div>;
@@ -189,9 +222,10 @@ export function Workspace({panel=false}:{panel?:boolean}){
       <div className="flex min-w-0 flex-1 flex-col">
         {failure&&<Alert variant="destructive" className="rounded-none border-x-0 border-t-0"><AlertTitle>无法连接知识库</AlertTitle><AlertDescription className="gap-2 [overflow-wrap:anywhere]">{failure} 请在 Work 插件详情检查原生 Worker 信任和运行状态。<Button size="toolbar" variant="outline" onClick={()=>void refresh()}>重新连接</Button></AlertDescription></Alert>}
         {!failure && status && (!status.total||!status.available||!!status.warnings.length)&&<div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-4 py-2 text-xs text-muted-foreground"><span className="[overflow-wrap:anywhere]">{status.warnings[0]||(status.active?progressText(progress):'还没有可检索的文档')}</span><Button variant="outline" size="xs" onClick={()=>setManage(true)}>查看状态</Button></div>}
-        <div className="scrollbar-sleek min-h-0 flex-1 overflow-y-auto" ref={scroll}>
-          <div className={cn('mx-auto flex w-full max-w-3xl flex-col px-3 sm:px-6',!initialized&&'min-h-full',panel&&'sm:px-3')}>
-            {initialized?turns.map((t,i)=><div key={t.requestId} ref={i===turns.length-1?last:null} className="scroll-mt-1 border-b last:border-b-0"><Reply turn={t} latest={i===turns.length-1} selected={selection} pick={pick} read={read} retry={()=>void submit(t.question,t.mode,t.scope)}/></div>):<div className={cn('py-5',panel?'':'my-auto sm:py-12')}>
+        <div className="relative min-h-0 flex-1">
+          <div className="scrollbar-sleek h-full overflow-y-auto overscroll-contain [overflow-anchor:none]" ref={transcript.viewport} data-testid="transcript">
+          <div ref={transcript.content} className={cn('mx-auto flex w-full max-w-3xl flex-col px-3 sm:px-6',initialized?'gap-8 pt-6 pb-5':'min-h-full',panel&&'sm:px-3')}>
+            {initialized?turns.map((t,i)=><Reply key={t.requestId} turn={t} latest={i===turns.length-1} selected={selection} pick={pick} read={read} retry={i===turns.length-1?()=>void submit(t.question,t.mode,t.scope,true):undefined}/>):<div className={cn('py-5',panel?'':'my-auto sm:py-12')}>
               {!panel&&<div className="mb-7 flex flex-col items-center gap-2 text-center">
                 <img data-kb-icon="welcome" className="mb-1 size-14" src={brandMark} alt=""/>
                 <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">{mode==='ask'?'你想了解哪条业务规则？':mode==='retrieve'?'按业务场景查找相关原文':'从业务文档中查找原文'}</h2>
@@ -205,13 +239,15 @@ export function Workspace({panel=false}:{panel?:boolean}){
               {panel&&<p className="mt-4 border-t px-1 pt-3 text-[11px] leading-5 text-muted-foreground">{status?.active?progressText(progress):status?number(status.total)+' 份文档 · '+engineLabel:'本地服务连接中'}</p>}
             </div>}
           </div>
+          </div>
+          {transcript.away&&<Button aria-label="回到最新消息" title="回到最新消息" size="icon-round" variant="outline" className="absolute bottom-2 left-1/2 -translate-x-1/2 shadow-md" onClick={transcript.bottom}><ArrowDown data-icon="inline-start"/></Button>}
         </div>
         {!!problem&&<div role="alert" className="flex items-center gap-1 border-t px-3 py-1 text-xs text-destructive">{problem}<Button size="icon-xs" aria-label="关闭提示" variant="ghost" className="ml-auto" onClick={()=>setProblem('')}><X data-icon="inline-end"/></Button></div>}
         {!!selection.length&&<div className="flex flex-wrap items-center justify-between gap-1 border-t bg-muted/30 px-3 py-2 text-xs sm:px-5">
           <div className="flex items-center gap-1">已选 {selection.length} 条<Button size="xs" variant="ghost-muted" aria-label="清空选择" onClick={()=>setSelection([])}>清空</Button></div>
           <Button size="toolbar" onClick={()=>setTask(true)}><FilePlus2 data-icon="inline-start"/>任务草稿</Button>
         </div>}
-        {initialized&&<div className={cn('mx-auto w-full max-w-3xl border-t px-3 py-3 sm:border-none sm:px-6 sm:pb-5',panel&&'sm:px-3')}>{composer}</div>}
+        {initialized&&<div className={cn('mx-auto w-full max-w-3xl shrink-0 px-3 pt-2 pb-3 sm:px-6 sm:pb-5',panel&&'sm:px-3')}>{composer}</div>}
       </div>
     </div>
     <Sheet open={mobile} onOpenChange={setMobile}><SheetContent side="left" className="gap-0 p-3 data-[side=left]:w-[min(90vw,310px)]">

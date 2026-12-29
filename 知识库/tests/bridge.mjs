@@ -30,7 +30,7 @@ export async function prepare({real=false}={}){
     const hostCalls=[];
     const theme=colorScheme=>({colorScheme,tokens:colorScheme==='light'?{'--work-background':'#ffffff','--work-foreground':'#17202a','--work-muted-foreground':'#647184','--work-primary':'#2456cb','--work-status-success':'#177a58','--work-status-warning':'#99681b'}:{'--work-background':'#18191d','--work-foreground':'#f1f4fa','--work-muted-foreground':'#b2b6c2','--work-primary':'#9fb8ff','--work-status-warning':'#f8d681'}});
     await page.exposeFunction('dispatch',async m=>{
-      const {method,params:p}=m;calls.push(method);hostCalls.push({method,params:p});
+      const {method,params:p}=m;calls.push(method);hostCalls.push({id:m.id,method,params:p});
       if(method==='plugin.request')return {output:await worker.request(p.name,p.input,view)};
       if(method==='storage.get')return {value:storage.get(p.key)??null};
       if(method==='storage.set'){storage.set(p.key,p.value);return {};}

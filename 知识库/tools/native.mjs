@@ -10,7 +10,7 @@ try {
   const overlay=join(f.root,'overlay.json');
   const shell=join(f.root,'shell.js');
   writeFileSync(shell,frameScript().replace('export function frameHTML','function frameHTML'));
-  const withModel=existsSync(join(host,'internal/backend/plugin_knowledge.go'));
+  const withModel=existsSync(join(host,'internal/backend/plugin_model.go'));
   writeFileSync(overlay,JSON.stringify({Replace:{
     [join(host,'internal/backend/knowledge_window_test.go')]:resolve(import.meta.dirname,'../tests/host_native.go'),
     [join(host,'internal/backend/knowledge_model_fixture_test.go')]:resolve(import.meta.dirname,'../tests/model_fixture.go'),

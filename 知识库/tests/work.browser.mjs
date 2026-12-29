@@ -47,7 +47,7 @@ for(const engine of [webkit,chromium]){
       assert.equal(await f.locator('[data-testid=original] script').count(),0);
       await f.getByLabel('跳至原文行').fill('19');await button(f,'跳转').click();
       await f.locator('[data-focus=true]').getByText('19',{exact:true}).waitFor();
-      await button(f,/业务关联/).click();await button(f,/作业调度/).first().click();
+      await button(f,/业务关联/).click();await button(f.getByRole('dialog'),/作业调度/).click();
       await f.getByText('DMP/调度/调度.md',{exact:true}).waitFor();
       await page.keyboard.press('Escape');await f.getByTestId('original').waitFor({state:'hidden'});
       await f.getByRole('checkbox',{name:'选择第 1 条证据'}).last().click();
@@ -63,7 +63,11 @@ for(const engine of [webkit,chromium]){
       await button(f,'清空选择').click();await button(f,'新对话').click();
       await button(f,'全文搜索').click();await edit.fill('/demo/orders/{id}/begin');await edit.press('Enter');
       await f.getByText(/标识符匹配/).first().waitFor();
-      await button(f,'新对话').click();await f.getByLabel('查找文档').fill('工作单');await button(f,'工单开工').first().click();
+      await button(f,'新对话').click();
+      const filter=f.getByLabel('查找文档');await filter.fill('工作单');
+      await filter.evaluate(el=>new Promise(resolve=>requestAnimationFrame(()=>resolve())));
+      assert(await filter.evaluate(el=>el===document.activeElement),'new chat stole focus from document search');
+      await button(f,'工单开工').first().click();
       await f.getByTestId('original').waitFor();await page.keyboard.press('Escape');
       await button(f,'知识库管理').click();
       const table=f.getByRole('table',{name:'系统文档数量'});await table.waitFor();
