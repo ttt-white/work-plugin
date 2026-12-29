@@ -3,6 +3,92 @@
   "name": "Work 插件",
   "plugins": [
     {
+      "id": "ttt-white.work-messages",
+      "description": "在 Work 中与助手对话、处理收件箱、派发任务并定时跟进。",
+      "categories": [
+        "panels",
+        "integrations"
+      ],
+      "source": {
+        "kind": "git",
+        "url": "https://github.com/ttt-white/work-plugin.git",
+        "ref": "main",
+        "path": "消息/src"
+      },
+      "releases": [
+        {
+          "name": "Work Bot",
+          "version": "0.1.0",
+          "commit": "cdbeffb7f8debbb67f0a8285be34404e61cb6ca5",
+          "contentHash": "48a5c53be39d6664e2ec836759f4de3aa9df7aff8b9ebbd04146c341b6938c03",
+          "updatedAt": "2026-12-30T00:39:45+08:00",
+          "changelog": "Work Bot 助手对话、收件箱、派单和定时跟进独立交付，支持原生工作区聊天、审批、交付与可选主题，首次启用备份并迁移旧消息记录。需要 Work 插件接口 1.13.0。",
+          "minimumWork": "1.13.0",
+          "execution": "trusted-worker",
+          "capabilities": [
+            "storage:own",
+            "workspace:read",
+            "agent:launch",
+            "notifications:show",
+            "chat:read"
+          ],
+          "contributes": [
+            {
+              "kind": "panels",
+              "name": "Work Bot",
+              "detail": "左侧菜单 · Work Bot",
+              "icon": "work-bot"
+            }
+          ],
+          "images": {
+            "cover": {
+              "path": "消息/src/assets/cover.png",
+              "alt": "Work Bot 主图，展示修复顶部留白后的原 Work 消息界面；内容为示例数据",
+              "sha256": "32f676bca318cee462d002a5856281089bdb92b0f7f348be7f80977114954f38"
+            },
+            "screenshots": [
+              {
+                "path": "消息/src/assets/messages-light.png",
+                "alt": "浅色主题的 Work Bot 会话列表、消息气泡与输入区，使用示例数据",
+                "caption": "消息与助手 · 浅色",
+                "sha256": "7f40e2974f9ac8342bb33e6b8965abfcdd748762ecf643027de7f3633b924451"
+              },
+              {
+                "path": "消息/src/assets/messages-dark.png",
+                "alt": "深色主题的 Work Bot 会话列表、消息气泡与输入区，使用示例数据",
+                "caption": "消息与助手 · 深色",
+                "sha256": "eb34911f4581cbc0b7a26a5939d8f7c1308295c5df19b640fc98d4f8b9d1b5e6"
+              },
+              {
+                "path": "消息/src/assets/settings-light.png",
+                "alt": "浅色主题中在原 Work 右侧栏设置派单确认和主动提醒，使用示例数据",
+                "caption": "助手偏好 · 浅色",
+                "sha256": "832c79cdeaf057ed077caaf3fe471ade77543c239a602f4ca8c4141f88587529"
+              },
+              {
+                "path": "消息/src/assets/settings-dark.png",
+                "alt": "深色主题中在原 Work 右侧栏设置派单确认和主动提醒，使用示例数据",
+                "caption": "助手偏好 · 深色",
+                "sha256": "16a40d7d99b7eb801e10b7533009de9da1ebfccd486cddb00be2ef4f5f447c4f"
+              },
+              {
+                "path": "消息/src/assets/task-approval.png",
+                "alt": "工作区任务记录与允许本次、拒绝审批入口，使用示例数据",
+                "caption": "任务记录与审批",
+                "sha256": "a8f812ed4f8720f3248638abb23bc69cd50acc9f7610e9485ff3c558a7ef84cf"
+              },
+              {
+                "path": "消息/src/assets/delivery.png",
+                "alt": "任务交付的文件差异与验证命令，使用示例数据",
+                "caption": "交付差异与验证",
+                "sha256": "847668fe2d24505f6fbe68eadc7e3839c3f5834125b557980a85ed1205432560"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
       "id": "ttt-white.chat-dingtalk",
       "description": "按群聊和联系人监听钉钉消息，在本机整理待办和用户资料。从近一个月访问过的 XLSX 中收集问题，核对后可在 Work 中继续处理。",
       "categories": [
@@ -18,11 +104,11 @@
       "releases": [
         {
           "name": "钉钉助手",
-          "version": "0.1.0",
-          "commit": "ae5af1ae04230e2af252b2511b90167223200f70",
-          "contentHash": "8c352fe20583285e4332b988990f22b8f77240e38fd9256aeb92fb8281b3b6b5",
-          "updatedAt": "2026-12-27T22:43:36+08:00",
-          "changelog": "从钉钉群聊、单聊和近期表格收集待办，支持在 Work 中继续处理。",
+          "version": "0.1.1",
+          "commit": "c14039b95b26a3a24f556d52108fb87d212c4de1",
+          "contentHash": "93152eaa3d0da6e2e916f5801fac060d66e62bde511afdca896b52ded907e1f4",
+          "updatedAt": "2026-12-30T00:50:46+08:00",
+          "changelog": "统一桌面控件密度，改进待办、消息、表格与设置中的轻量操作浮层，保留草稿、中文输入及现有账号和数据。",
           "minimumWork": "1.4.0",
           "execution": "trusted-worker",
           "capabilities": [
@@ -119,12 +205,12 @@
       "releases": [
         {
           "name": "TAPD",
-          "version": "0.1.1",
-          "commit": "b5a468ac4d3bc900d90e6f0f93ebe60d4cd8d79a",
-          "contentHash": "3e547798e780bd7fa3646cc84881100a72b5fefa19c41789a57209d4ea60cd3a",
-          "updatedAt": "2026-12-28T18:34:56+08:00",
-          "changelog": "需求和 Bug 列表接近底部时自动加载下一页。读取失败后可原位重试。",
-          "minimumWork": "1.4.0",
+          "version": "0.1.2",
+          "commit": "c14039b95b26a3a24f556d52108fb87d212c4de1",
+          "contentHash": "78b14d12b6099de6f4590c5a983bd187dfbbffcfd302beff03ac538a6b8ac10c",
+          "updatedAt": "2026-12-30T00:50:46+08:00",
+          "changelog": "改进紧凑控件与字段编辑，需求描述仅供预览，新增与我相关的工单查询供 Work Bot 调用。需要 Work 插件接口 1.11.0。",
+          "minimumWork": "1.11.0",
           "execution": "trusted-worker",
           "capabilities": [
             "storage:own",
@@ -165,9 +251,9 @@
               },
               {
                 "path": "tapd/src/assets/edit.png",
-                "alt": "编辑需求时只读预览原图、标题和表格",
-                "caption": "示例数据 · 预览需求描述并编辑其他字段",
-                "sha256": "c4cc5439fe1fff5349ad23b560f94f18decd6877bfe673bec5e47289bd41e669"
+                "alt": "编辑需求标题、处理人等字段",
+                "caption": "示例数据 · 编辑需求字段并预览修改",
+                "sha256": "7d9194a4d39614001873ccf1167341e83c06911b8f53f01d50c8544dab274fc8"
               },
               {
                 "path": "tapd/src/assets/comments.png",
@@ -207,11 +293,11 @@
       "releases": [
         {
           "name": "工作日历",
-          "version": "0.1.2",
-          "commit": "6ffbb6c26e880f15122d1e7bd915626b2c6f1d4e",
-          "contentHash": "0f88762e1087623165cdc32f66d7a904d2f823fcb21e023ed822bafe55f17434",
-          "updatedAt": "2026-12-29T00:18:44+08:00",
-          "changelog": "工作日历整页和今日工作面板新增日历时钟图标。已内置该图标的 Work 也会在菜单、侧栏和插件市场显示它。",
+          "version": "0.1.3",
+          "commit": "7607bf770c4f37740eeae93cc914992253d61e3f",
+          "contentHash": "fa5a54a76f12b378ce2f3b5d2a30422e697bd9e1813152a06e5b31d83bdaf5f1",
+          "updatedAt": "2026-12-29T18:16:38+08:00",
+          "changelog": "改进日历与时钟图标、桌面控件密度和工作日志编辑，共用 Work 模型选择器。市场和侧栏图标由 Work 内置提供。",
           "minimumWork": "1.4.0",
           "execution": "sandboxed-ui",
           "capabilities": [
@@ -231,14 +317,14 @@
               "path": "工作日历/src/assets/cover.png",
               "alt": "工作日历整页的月历、手写补充、AI 总结与工作时间线",
               "caption": "示例数据 · 按日期查看工作记录",
-              "sha256": "3f7f771b1d4e496f65951f75b1c2339e3a6968fd647474c1350329f34252caea"
+              "sha256": "332b07101f684a6a9ab64c350b779f109a587f6dfa9336a31f2960a4ddb0679c"
             },
             "screenshots": [
               {
                 "path": "工作日历/src/assets/panel.png",
                 "alt": "今日工作侧栏的速记、总结与工作记录",
                 "caption": "示例数据 · 在侧栏补充当天进展",
-                "sha256": "82925018bceba8913b027956973cb6faf449e98e1b17e1f25750131add9850c2"
+                "sha256": "4a7af47b0e4ff0c25909139d8a01886b46f9ce93560ecbe7dac82271a56c518b"
               }
             ]
           }
@@ -247,7 +333,7 @@
     },
     {
       "id": "ttt-white.build-center",
-      "description": "通过 masterlink-ops 选择产品或项目流水线，核对参数后发起构建，跟踪进度和日志。支持离线对照。",
+      "description": "通过 masterlink-ops 选择产品或项目流水线，核对参数后发起构建，跟踪进度和日志。支持定时构建、巡检、任务成功后构建及离线对照。",
       "categories": [
         "panels",
         "integrations"
@@ -261,16 +347,17 @@
       "releases": [
         {
           "name": "构建中心",
-          "version": "0.2.2",
-          "commit": "b5a468ac4d3bc900d90e6f0f93ebe60d4cd8d79a",
-          "contentHash": "3d2214540487529112be65b5d2464048c0ed7f90eb3a07d8a795409d9356d938",
-          "updatedAt": "2026-12-28T18:34:56+08:00",
-          "changelog": "支持产品和项目流水线、参数确认、构建跟踪、失败日志及离线记录对照。",
-          "minimumWork": "1.4.0",
+          "version": "0.3.0",
+          "commit": "7607bf770c4f37740eeae93cc914992253d61e3f",
+          "contentHash": "69c9bd4c818e0c5115b2a3dc8bd139af0fabdd0cc94e921cc6213111e58963f8",
+          "updatedAt": "2026-12-29T18:16:38+08:00",
+          "changelog": "新增独立定时构建、只读巡检和任务成功后构建，按授权快照执行，保留流水线预览、部署确认及回执核对。需要 Work 插件接口 1.8.0。",
+          "minimumWork": "1.8.0",
           "execution": "trusted-worker",
           "capabilities": [
             "storage:own",
-            "agent:launch"
+            "agent:launch",
+            "build:automation"
           ],
           "contributes": [
             {
@@ -332,22 +419,30 @@
       "releases": [
         {
           "name": "知识库",
-          "version": "0.5.1",
-          "commit": "1d90f001f9f9577c2eea8137c7793bb6de45db5f",
-          "contentHash": "cb204753a567f9ed629639b1b73a713a505141195e7750b0871b47e263a7c7ee",
-          "updatedAt": "2026-12-29T13:36:58+08:00",
-          "changelog": "新增流程清单和文件名预览，修复设置页定位。配套 Work 支持多项目源码检索，已关联模型直接流式回答。更新后请重新信任并启动 Worker。",
-          "minimumWork": "1.5.0",
+          "version": "0.7.1",
+          "commit": "cdbeffb7f8debbb67f0a8285be34404e61cb6ca5",
+          "contentHash": "03bd8b69075991a9f2c141d483c57067003a963696e84b28996b88e59b4d67ae",
+          "updatedAt": "2026-12-30T00:39:45+08:00",
+          "changelog": "使用 Work 原生聊天入口，资料与设置独立打开；统一授权并从 Work 获取项目目录，资料须位于已加入的项目内，支持文档巡检。需要 Work 插件接口 1.12.0，更新后请重新信任 Worker。",
+          "minimumWork": "1.12.0",
           "execution": "trusted-worker",
           "capabilities": [
+            "workspace:read",
             "storage:own",
-            "agent:launch"
+            "agent:launch",
+            "automation:run"
           ],
           "contributes": [
             {
               "kind": "panels",
               "name": "知识库",
               "detail": "左侧菜单 · 知识库",
+              "icon": "knowledge-base"
+            },
+            {
+              "kind": "panels",
+              "name": "知识库资料与设置",
+              "detail": "侧栏面板",
               "icon": "knowledge-base"
             },
             {
@@ -377,11 +472,11 @@
       "releases": [
         {
           "name": "接口测试",
-          "version": "0.1.0",
-          "commit": "41ef459cde52c27c3c156251b9af8e7b1556e6e5",
-          "contentHash": "5ec5947136dc5fc0caea7ac0e6b625675207f1f949f6797c603ec00ff4241b9f",
-          "updatedAt": "2026-12-29T00:01:00+08:00",
-          "changelog": "导入 OpenAPI，编辑 HTTP 请求和断言，复制 JSON。执行和回归报告需使用接入版及宿主接口测试服务。",
+          "version": "0.1.1",
+          "commit": "c14039b95b26a3a24f556d52108fb87d212c4de1",
+          "contentHash": "0da844db01bd7c6ea5d4dc47303a67b3c0eb18ba587d580cccdd99858007382a",
+          "updatedAt": "2026-12-30T00:50:46+08:00",
+          "changelog": "改进接口编辑、回归记录及报告的紧凑布局和轻量浮层，保留窄屏操作与草稿。市场提供编辑版，实际执行仍需配套宿主服务。",
           "minimumWork": "1.6.0",
           "execution": "sandboxed-ui",
           "capabilities": [
@@ -441,12 +536,12 @@
       "releases": [
         {
           "name": "网页自动化测试",
-          "version": "0.1.1",
-          "commit": "caae77407339dc2bc8b728f61071bdb6645ac1a8",
-          "contentHash": "3e1778cdfc5f95748d074c1f7bb21db7ebe293222c697110e1f3b7523cf4652b",
-          "updatedAt": "2026-12-29T10:27:57+08:00",
-          "changelog": "支持从用例库切换工作区项目，按项目授权并加载用例。存在未保存的用例或正在录制时会提示先处理。",
-          "minimumWork": "1.6.0",
+          "version": "0.1.2",
+          "commit": "cdbeffb7f8debbb67f0a8285be34404e61cb6ca5",
+          "contentHash": "652c28c29df5b53f6e64d7041f350f6f0fd8c80af4f795a67d90495f5f20c55c",
+          "updatedAt": "2026-12-30T00:39:45+08:00",
+          "changelog": "采用覆盖全部 Work 项目的统一授权，改进用例编辑、紧凑控件和回放浮层。市场提供编辑版，需要 Work 插件接口 1.12.0；录制和执行另需配套宿主服务。",
+          "minimumWork": "1.12.0",
           "execution": "sandboxed-ui",
           "capabilities": [
             "workspace:read",
@@ -500,7 +595,7 @@
     },
     {
       "id": "ttt-white.test-trial",
-      "description": "用自然语言描述网页操作和通过条件，回看执行步骤与截图，编辑、复跑并导出 Playwright 脚本或另存 Midscene YAML。",
+      "description": "用自然语言描述网页操作和通过条件，回看连续录屏、执行步骤与截图，编辑、复跑并导出 Playwright 脚本或另存 Midscene YAML。",
       "categories": [
         "panels"
       ],
@@ -513,12 +608,12 @@
       "releases": [
         {
           "name": "AI 测试助手",
-          "version": "0.1.1",
-          "commit": "caae77407339dc2bc8b728f61071bdb6645ac1a8",
-          "contentHash": "785ff3e053d025ac455e775421767944b00eaf498d8003dee416b537cdb90650",
-          "updatedAt": "2026-12-29T10:27:57+08:00",
-          "changelog": "在助手顶部为当前项目开启网页试跑。Work 负责安装组件、配置模型与逐次确认，支持回放和脚本复跑。当前运行包适用于 Apple 芯片 Mac。",
-          "minimumWork": "1.7.0",
+          "version": "0.1.3",
+          "commit": "cdbeffb7f8debbb67f0a8285be34404e61cb6ca5",
+          "contentHash": "1f83c750d7eb0e5645f790d5cc7a7f4614dab71e938ea918343b1dabc53d5ae6",
+          "updatedAt": "2026-12-30T00:39:45+08:00",
+          "changelog": "网页试跑采用覆盖全部 Work 项目的统一授权，改进窄屏编辑与回放控件，切换项目不重复授权，执行仍逐次审阅。需要 Work 插件接口 1.12.0。",
+          "minimumWork": "1.12.0",
           "execution": "sandboxed-ui",
           "capabilities": [
             "workspace:read",
@@ -585,12 +680,12 @@
       "releases": [
         {
           "name": "本机应用测试",
-          "version": "0.1.1",
-          "commit": "caae77407339dc2bc8b728f61071bdb6645ac1a8",
-          "contentHash": "8e7952db4656bcab4675cc8f4c004e078e7a4e62a6bfca101c14c52004472a92",
-          "updatedAt": "2026-12-29T10:27:57+08:00",
-          "changelog": "改进窄屏下的步骤编排和方案查找。调整窗口宽度时保留控件筛选和草稿，运行时自动滚动到当前步骤并保持停止按钮可见。",
-          "minimumWork": "1.7.0",
+          "version": "0.1.2",
+          "commit": "cdbeffb7f8debbb67f0a8285be34404e61cb6ca5",
+          "contentHash": "9660602aed13afd985f190406f06b36e111861cc01aa926e00478f5b35682c67",
+          "updatedAt": "2026-12-30T00:39:45+08:00",
+          "changelog": "本机测试采用覆盖全部 Work 项目的统一授权，改进紧凑控件与目标选择。需要 Work 插件接口 1.12.0、本机测试服务及 macOS 辅助功能权限，执行仍逐次审阅。",
+          "minimumWork": "1.12.0",
           "execution": "sandboxed-ui",
           "capabilities": [
             "testing:desktop",
