@@ -4,9 +4,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/class-names';
-import { Area, Blank, IconButton, Pick, Popup, Primary, TextField, Tick, choices, type Props } from './kit.tsx';
+import { Area, Blank, IconButton, Pick, Popup, Primary, TextField, Tick, groupChoices, type Props } from './kit.tsx';
 import { checkGroup, references } from './library.ts';
-import { browsers, frequencies, json, type Assets, type Shared } from './model.ts';
+import { browsers, frequencies, groupLabel, json, type Assets, type Shared } from './model.ts';
 import { canonicalData, inspectPlan, parseData, validateEnvironment } from './planning.ts';
 import { current, type Resource } from './workspace.ts';
 
@@ -58,7 +58,9 @@ export function AssetsPage({ d, s }: Props) {
   const a = s.assets,
     type = s.resource,
     info = catalog[type];
-  const list = a[info.key].filter((x) => x.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+  const list = a[info.key]
+    .map((item) => ({ id: item.id, name: type === 'group' ? groupLabel(item) : item.name }))
+    .filter((item) => item.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   return (
     <section className="scrollbar-sleek h-full overflow-y-auto" aria-label="测试资产">
       <div className="mx-auto grid max-w-5xl min-w-0 gap-5 px-4 py-5 sm:px-8 sm:py-7">
@@ -170,7 +172,7 @@ export function AssetEditor({
   const a = s.assets,
     info = catalog[type],
     item = a[info.key].find((x) => x.id === id);
-  const [name, setName] = useState(item?.name ?? '');
+  const [name, setName] = useState(item && type === 'group' ? groupLabel(item) : item?.name ?? '');
   const [parentID, setParent] = useState(a.projects.find((x) => x.id === id)?.parentID ?? '');
   const [mappings, setMaps] = useState(a.environments.find((x) => x.id === id)?.mappings ?? [{ from: '', to: '' }]);
   const shared = a.sharedSteps.find((x) => x.id === id);
@@ -193,7 +195,7 @@ export function AssetEditor({
       if (!name.trim()) throw Error('请输入' + info.title + '名称');
       if (id && !item) throw Error('原项目已删除');
       if (type === 'group') {
-        const project = { id, name, parentID };
+        const project = { id, name: item && name === groupLabel(item) ? item.name : name, parentID };
         checkGroup(project, a.projects);
         d.submit('assets.group', { project }, revision);
       } else if (type === 'environment') {
@@ -227,7 +229,7 @@ export function AssetEditor({
           label="父级分组"
           value={parentID}
           change={setParent}
-          options={choices(
+          options={groupChoices(
             a.projects.filter((p) => p.id !== id),
             '顶层',
           )}

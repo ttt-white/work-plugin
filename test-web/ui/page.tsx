@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Activity, Boxes, FlaskConical, History, RefreshCw, Settings2 } from 'lucide-react';
+import { Activity, Boxes, FlaskConical, History, RefreshCw, Settings2, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/class-names';
@@ -9,7 +9,7 @@ import { Client, desktop } from './client.ts';
 import { Dialogs } from './dialogs.tsx';
 import { Editor, Recording } from './editor.tsx';
 import { Inspector, Queue } from './inspector.tsx';
-import { IconButton, Problem, Tabs, type Props } from './kit.tsx';
+import { Blank, IconButton, Problem, Tabs, type Props } from './kit.tsx';
 import { HistoryPage, QualityPage } from './reports.tsx';
 import { Tree } from './tree.tsx';
 import { Workspace, dirty } from './workspace.ts';
@@ -49,9 +49,9 @@ function Topbar({ s, d }: Props) {
       </nav>
       <div className="ml-auto flex min-w-0 items-center gap-0.5 sm:gap-1.5">
         <span role="status" className="hint top-message min-w-0 truncate">
-          {s.notice || d.client.display}
+          {s.notice || (s.view === 'editor' ? '' : d.client.display)}
         </span>
-        {!s.loading && !d.client.canRun && (
+        {!s.loading && !d.client.needsProject && !d.client.canRun && (
           <Button
             variant="secondary"
             size="xs"
@@ -81,6 +81,12 @@ export function WorkPage() {
   const [d] = useState(() => new Workspace(new Client(desktop())));
   const s = useSyncExternalStore(d.subscribe, d.snapshot);
   useEffect(d.start, [d]);
+  const blocked = !!s.jobId || !!s.modal || s.busy || Object.keys(s.drafts).some((id) => dirty(s, id));
+  useEffect(() => {
+    const host = d.client.work?.host;
+    if (s.visible && host?.has('work.setProjectSwitchBlocked'))
+      void host.call('work.setProjectSwitchBlocked', { blocked }).catch(() => {});
+  }, [d, s.visible, blocked]);
   useEffect(() => {
     const keyboard = (e: KeyboardEvent) => {
       if (
@@ -93,7 +99,7 @@ export function WorkPage() {
       )
         return;
       const state = d.snapshot();
-      if (state.modal || state.view !== 'editor' || !state.visible || state.loading || state.busy) return;
+      if (state.modal || state.view !== 'editor' || !state.visible || state.loading || state.busy || d.client.needsProject) return;
       if (e.key.toLowerCase() === 's') {
         e.preventDefault();
         if (dirty(state, state.focus)) d.save();
@@ -106,6 +112,26 @@ export function WorkPage() {
     window.addEventListener('keydown', keyboard);
     return () => window.removeEventListener('keydown', keyboard);
   }, [d]);
+  if (d.client.needsProject && !s.loading) {
+    return (
+      <main className="work-web flex h-dvh flex-col">
+        <div className="scrollbar-sleek grid min-h-0 flex-1 place-items-center overflow-auto p-4">
+          <Blank
+            title="选择并授权工作区项目"
+            icon={ShieldCheck}
+            action={
+              <Button size="sm" disabled={s.busy} onClick={d.chooseProject} aria-label="切换工作区项目" aria-haspopup="dialog">
+                选择并授权项目
+              </Button>
+            }
+          >
+            每个项目都有独立的用例库。在 Work 中点「允许当前项目」后，将自动加载用例。
+          </Blank>
+        </div>
+        {s.error && <Problem message={s.error} dismiss={() => d.patch({ error: '' })} />}
+      </main>
+    );
+  }
   return (
     <main className="work-web flex h-dvh min-h-0 flex-col overflow-hidden" data-zone={s.zone}>
       <Topbar d={d} s={s} />

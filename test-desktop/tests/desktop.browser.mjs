@@ -43,7 +43,8 @@ for (const browserType of [chromium, webkit])
       await click('加入填写「测试名称」');
       assert.equal(await field.inputValue(), '在「测试名称」填写「」');
       await field.pressSequentially('样例');
-      for (const name of ['加入向下滚动「纵向滚动条」', '加入向右滚动「横向滚动条」', '加入点击「提交测试」']) await click(name);
+      for (const name of ['加入向下滚动「纵向滚动条」', '加入向右滚动「横向滚动条」', '加入点击「提交测试」'])
+        await click(name);
       await field.fill((await field.inputValue()) + '\n检查「操作通过」');
       assert.equal(await field.inputValue(), sample);
       await check();
@@ -108,6 +109,63 @@ for (const browserType of [chromium, webkit])
       await click('删除方案「验证提交结果」');
       await click('确认删除');
       await frame.getByText('还没有保存方案').waitFor();
+    });
+    test('窗口控件在左栏和窄屏编辑区间切换，保留筛选和草稿，重新读取后清空筛选', async (t) => {
+      const { page, frame, bind, click, button, field, check, calls } = await fixture(t, browser);
+      await bind();
+      await click('插入示例');
+      await click('仅可操作');
+      const search = frame.getByLabel('筛选控件');
+      await search.fill('提交测试');
+      assert.equal(await button('步骤编排').getAttribute('aria-current'), 'page');
+      const list = frame.getByRole('list', { name: '窗口控件' });
+      for (const width of [1100, 360, 320, 768]) {
+        await page.setViewportSize({ width, height: 720 });
+        await frame
+          .locator(width >= 768 ? 'aside' : 'main')
+          .getByLabel('筛选控件')
+          .waitFor();
+        assert.equal(await search.count(), 1);
+        assert.equal(await search.inputValue(), '提交测试');
+        assert.equal(await list.getByRole('listitem').count(), 1);
+        assert.equal(await button('仅可操作').getAttribute('aria-pressed'), 'true');
+        assert.equal(await field.inputValue(), sample);
+        const heading = frame.getByRole('heading', { name: '测试步骤' });
+        assert.ok(await heading.evaluate((n) => n.clientHeight <= parseFloat(getComputedStyle(n).lineHeight) + 1));
+        await check();
+      }
+      assert.equal(calls.filter((c) => c.key === 'testing.desktop.read').length, 1);
+      await click('清空搜索');
+      assert.ok(await search.evaluate((node) => node === document.activeElement));
+      assert.equal(await list.getByRole('listitem').count(), controls.length - 1);
+      await search.fill('提交测试');
+      await click('重新读取');
+      await list.waitFor();
+      assert.equal(await search.inputValue(), '');
+      assert.equal(await button('仅可操作').getAttribute('aria-pressed'), 'false');
+      assert.equal(await field.inputValue(), sample);
+    });
+    test('长方案名可搜索、载入和核对，窄屏下工具栏与记录不横向溢出', async (t) => {
+      const { frame, state, click, check } = await fixture(t, browser, { width: 320, height: 680 });
+      const name = '长名称'.repeat(26) + '结果';
+      state.plans.push({ id: 'long', name, revision: 1, updated: 1, steps: [{ name: '提交', action: 'press' }] });
+      await click('方案库');
+      await frame.getByText(name, { exact: true }).waitFor();
+      await check();
+      await frame.getByLabel('搜索方案').fill('没有该名称');
+      await frame.getByText('没有匹配的方案').waitFor();
+      await click('清空搜索');
+      await click('打开');
+      await frame.getByRole('dialog').waitFor();
+      await check();
+      await click('载入步骤');
+      await frame.getByRole('heading', { name }).waitFor();
+      await check();
+      state.run = sampleRun('unknown', 3);
+      await click('运行记录');
+      await frame.getByText(/应用没有确认操作/).waitFor();
+      await check();
+      assert.doesNotMatch(await frame.getByRole('main').innerText(), /长名称|提交/);
     });
     test('系统未授权、非 macOS 与旧接口都不枚举应用，组合输入不提交', async (t) => {
       for (const mode of [{ status: hostSamples.missingPermission }, { status: hostSamples.unsupported }, { legacy: true }]) {
@@ -316,6 +374,48 @@ for (const browserType of [chromium, webkit])
       await frame.getByText('重试保存记录').waitFor({ state: 'detached' });
       assert.equal(calls.filter((c) => c.key === 'testing.runs.start').length, 1);
       assert.equal(calls.filter((c) => c.key === 'testing.desktop.retryRecord').length, 1);
+    });
+    test('40 步执行时整页与侧栏仅滚动时间轴，保持当前步骤和停止入口可见', async (t) => {
+      const initial = {
+        ...sampleRun('running', 2),
+        total: 40,
+        current: 38,
+        rows: Array.from({ length: 40 }, (_, index) => ({
+          rowId: 'row-' + index,
+          seq: index + 1,
+          line: index + 1,
+          action: 'down',
+          duration: index < 37 ? 150 : 0,
+          category: '',
+          status: index < 37 ? 'passed' : index === 37 ? 'running' : 'pending',
+        })),
+      };
+      for (const surface of ['panel', 'page']) {
+        const { frame, button, check } = await fixture(t, browser, {
+          surface,
+          width: 320,
+          height: 550,
+          theme: 'dark',
+          initial,
+        });
+        await frame.getByText('第 38 / 40 步').waitFor();
+        const list = frame.getByRole('list', { name: '步骤时间轴' });
+        await frame.waitForFunction(() => document.querySelector('ol[aria-label="步骤时间轴"]')?.scrollTop > 0);
+        assert.ok(
+          await list.evaluate((node) => {
+            const item = node.children[37].getBoundingClientRect();
+            const area = node.getBoundingClientRect();
+            return item.top >= area.top - 1 && item.bottom <= area.bottom + 1 && item.bottom <= innerHeight;
+          }),
+        );
+        assert.ok(
+          await button('停止运行').evaluate((node) => {
+            const box = node.getBoundingClientRect();
+            return box.top >= 0 && box.bottom <= innerHeight;
+          }),
+        );
+        await check();
+      }
     });
     test('侧栏只查停，不展示控件或应用正文，切换入口后可打开整页', async (t) => {
       const { calls, frame, click, check, button, capture } = await fixture(t, browser, {

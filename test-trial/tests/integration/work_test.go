@@ -49,6 +49,9 @@ func TestTrialPluginInstall(t *testing.T) {
 		if e != nil || !slices.Contains(methods, "storage.set") || !slices.Contains(methods, "workspace.readContext") {
 			t.Fatal(kind, methods, e)
 		}
+		if slices.Contains(methods, "testing.runs.preview") != (kind == "leftSidebar") || !slices.Contains(methods, "testing.trial.status") {
+			t.Fatalf("missing trial access or wrong surface %s", kind)
+		}
 		view := "page"
 		if kind == "panels" {
 			view = "panel"
@@ -101,7 +104,7 @@ func TestTrialPluginInstall(t *testing.T) {
 			t.Fatal(err)
 		}
 		surface := map[string]string{"page": "leftSidebar", "panel": "panels"}[req.Surface]
-		if surface == "" || !slices.Contains([]string{"events.subscribe", "workspace.readContext", "storage.get", "storage.set", "storage.keys"}, req.Method) {
+		if surface == "" || !slices.Contains([]string{"testing.trial.status", "events.subscribe", "workspace.readContext", "storage.get", "storage.set", "storage.keys"}, req.Method) {
 			t.Fatal("unexpected test operation", req.Method)
 		}
 		value, callErr := s.host(t.Context(), scope, m.Key, m.Hash, surface, "test-trial-"+surface, req.Method, req.Params, nil)

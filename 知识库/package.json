@@ -1,11 +1,13 @@
 {
   "name": "work-knowledge-base",
-  "version": "0.2.0",
-  "description": "Work 智能业务知识库 · 本机检索与带引用的业务问答",
+  "version": "0.3.0",
+  "description": "Work 业务知识库 · 可选本地或宿主模型检索与带引用的问答",
   "type": "module",
   "exports": "./src/sdk.ts",
   "files": [
     "AGENTS.md",
+    "README.md",
+    "host",
     ".agents/skills/work-plugin-ui",
     "src",
     "ui",
@@ -32,6 +34,7 @@
     "test:chat": "node tools/test-chat.mjs",
     "test:models": "node tools/test-models.mjs",
     "test:host": "node tools/host.mjs",
+    "test:work-model": "node tools/test-work-model.mjs",
     "test:native": "node tools/native.mjs",
     "setup": "node tools/setup.mjs"
   },

@@ -1,5 +1,16 @@
-import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, CircleAlert, FolderOpen, History, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  CircleAlert,
+  Clock3,
+  FolderOpen,
+  History,
+  Play,
+  Plus,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
@@ -10,7 +21,32 @@ import { cn } from '@/lib/class-names';
 import { message, type Client, type Run, type Scheme } from './client.ts';
 import type { Draft } from './editor.tsx';
 import { parsePlan, restore, template } from './plan.ts';
-import { Blank, elapsed, IconButton, Modal, Notice, RunProgress, Status, Steps, Timeline, useFilter, when } from './shared.tsx';
+import {
+  Blank,
+  elapsed,
+  IconButton,
+  Modal,
+  Notice,
+  RunProgress,
+  SearchBox,
+  Status,
+  Steps,
+  Timeline,
+  useFilter,
+  when,
+} from './shared.tsx';
+
+function SectionHeader({ title, description, children }: { title: string; description: string; children: ReactNode }) {
+  return (
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <div className="min-w-0 flex-1 basis-44">
+        <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
+        <p className="text-muted-foreground mt-1 text-xs leading-5">{description}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">{children}</div>
+    </header>
+  );
+}
 
 export function SaveScheme({
   client,
@@ -133,59 +169,59 @@ export function Schemes({
     }
   }
   return (
-    <section className="space-y-4">
-      <header className="flex flex-wrap items-center gap-2">
-        <h2 className="mr-auto font-semibold">项目方案</h2>
-        <div className="relative w-full sm:max-w-56">
-          <Search aria-hidden className="text-muted-foreground absolute top-2 left-2 size-3.5" />
-          <Input
-            density="compact"
-            inset="leadingIcon"
-            aria-label="搜索方案"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索方案"
-          />
-        </div>
+    <section className="min-w-0 space-y-5">
+      <SectionHeader title="方案库" description="按项目保存测试步骤。打开方案后，请补齐本次填写内容。">
         <IconButton label="刷新方案库" onClick={() => reload((v) => v + 1)} disabled={loading}>
           <RefreshCw data-icon="inline-start" />
         </IconButton>
-        <Button size="toolbar" onClick={create}>
+        <Button size="sm" onClick={create}>
           <Plus data-icon="inline-start" />
           新建方案
         </Button>
-      </header>
+      </SectionHeader>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-muted-foreground flex items-center gap-1.5 text-xs">
+          <FolderOpen className="size-3.5" aria-hidden />
+          项目方案<Badge variant="secondary">{items.length}</Badge>
+        </h3>
+        <div className="min-w-0 flex-1 basis-36 sm:max-w-64">
+          <SearchBox label="搜索方案" value={query} change={setQuery} />
+        </div>
+      </div>
       {error && <Notice>{error}</Notice>}
       {loading ? (
         <Spinner className="mx-auto my-12" />
       ) : filtered.length ? (
-        <ul className="divide-y rounded-xl border px-3">
-          {filtered.map((s) => (
-            <li key={s.id} className="flex min-w-0 flex-wrap items-center gap-2 py-3">
-              <Button
-                variant="ghost"
-                className="h-auto min-w-0 flex-1 justify-start gap-3 py-2 text-left whitespace-normal"
-                onClick={() => load(s)}
-              >
-                <FolderOpen data-icon="inline-start" className="text-muted-foreground" />
-                <span className="flex min-w-0 flex-col gap-1">
-                  <span className="flex flex-wrap items-center gap-2">
-                    <span className="wrap-anywhere">{s.name}</span>
-                    <Badge variant="secondary">v{s.revision}</Badge>
+        <ul className="-mt-2 divide-y">
+          {filtered.map((s) => {
+            const fields = s.steps.filter((step) => step.action === 'fill').length;
+            return (
+              <li key={s.id} className="flex min-w-0 flex-wrap items-center gap-1 py-2 sm:gap-2">
+                <Button
+                  variant="ghost"
+                  className="h-auto min-w-0 flex-1 justify-start gap-3 px-2 py-2 text-left text-[13px] whitespace-normal"
+                  onClick={() => load(s)}
+                >
+                  <span className="flex min-w-0 flex-col gap-1">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="wrap-anywhere">{s.name}</span>
+                      <Badge variant="secondary">v{s.revision}</Badge>
+                    </span>
+                    <span className="text-muted-foreground text-xs leading-5 font-normal tabular-nums">
+                      {s.steps.length} 步 · {fields > 0 && fields + ' 处待填 · '}
+                      {when(s.updated)}
+                    </span>
                   </span>
-                  <span className="text-muted-foreground text-xs leading-5 font-normal">
-                    {s.steps.length} 步 · {s.steps.filter((a) => a.action === 'fill').length} 处待填 · {when(s.updated)}
-                  </span>
-                </span>
-              </Button>
-              <Button size="toolbar" variant="outline" onClick={() => load(s)}>
-                打开
-              </Button>
-              <IconButton label={'删除方案「' + s.name + '」'} onClick={() => choose(s)}>
-                <Trash2 data-icon="inline-start" />
-              </IconButton>
-            </li>
-          ))}
+                </Button>
+                <Button size="toolbar" variant="outline" onClick={() => load(s)}>
+                  打开
+                </Button>
+                <IconButton label={'删除方案「' + s.name + '」'} onClick={() => choose(s)}>
+                  <Trash2 data-icon="inline-start" />
+                </IconButton>
+              </li>
+            );
+          })}
         </ul>
       ) : (
         !error && (
@@ -324,37 +360,44 @@ export function HistoryView({ client, visible }: { client: Client; visible: bool
       />
     );
   return (
-    <section className="space-y-4">
-      <header className="flex flex-wrap items-center gap-2">
-        <h2 className="font-semibold">运行记录</h2>
-        <span className="text-muted-foreground mr-auto text-xs">{page.total} 个批次 · 只读</span>
+    <section className="min-w-0 space-y-5">
+      <SectionHeader title="运行记录" description="只读回放，已隐藏目标名称和填写值。查看记录不会读取窗口或重新执行。">
         <IconButton label="刷新运行记录" disabled={loading} onClick={() => reload((x) => x + 1)}>
           <RefreshCw data-icon="inline-start" />
         </IconButton>
-      </header>
+      </SectionHeader>
       {error && <Notice>{error}</Notice>}
       {loading ? (
         <Spinner className="mx-auto my-12" />
       ) : page.items.length ? (
-        <div className="grid min-w-0 gap-5 md:grid-cols-[17rem_minmax(0,1fr)]">
-          <div className="min-w-0">
-            <div className="scrollbar-sleek max-h-52 space-y-1 overflow-y-auto md:max-h-[70dvh]">
+        <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[15rem_minmax(0,1fr)]">
+          <section className="min-w-0 space-y-2">
+            <h3 className="text-muted-foreground flex items-center gap-1.5 text-xs">
+              <History className="size-3.5" aria-hidden />
+              批次历史<Badge variant="secondary">{page.total}</Badge>
+            </h3>
+            <div className="scrollbar-sleek max-h-40 space-y-1 overflow-y-auto lg:max-h-[calc(100dvh-17rem)] lg:min-h-16">
               {page.items.map((item) => (
                 <Button
                   key={item.runId}
                   variant="ghost"
+                  title={when(item.started) + ' · ' + item.runId.slice(0, 8)}
                   aria-pressed={item.runId === selected}
                   onClick={() => select(item.runId)}
                   className={cn(
-                    'h-auto w-full flex-wrap justify-between gap-2 px-3 py-3 text-left text-xs font-normal',
-                    item.runId === selected && 'bg-muted',
+                    'h-auto w-full min-w-0 justify-start gap-2 p-2 text-left font-normal whitespace-normal',
+                    item.runId === selected && 'bg-accent',
                   )}
                 >
-                  <span>{when(item.started)}</span>
-                  <Status status={item.status} />
-                  <span className="text-muted-foreground w-full">
-                    {item.total} 步 · {elapsed(item.duration)} · {item.runId.slice(0, 8)}
+                  <Play className="text-muted-foreground size-3.5" data-icon="inline-start" />
+                  <span className="flex min-w-0 flex-1 flex-col gap-1">
+                    <span className="text-[13px] font-medium tabular-nums">{when(item.started, true)}</span>
+                    <span className="text-muted-foreground text-[11px] tabular-nums wrap-anywhere">
+                      {item.total} 步 · {elapsed(item.duration)}
+                    </span>
                   </span>
+                  <Status status={item.status} />
+                  <ChevronRight className="text-muted-foreground size-3.5" data-icon="inline-end" />
                 </Button>
               ))}
             </div>
@@ -375,23 +418,24 @@ export function HistoryView({ client, visible }: { client: Client; visible: bool
                 </IconButton>
               </footer>
             )}
-          </div>
-          <section className="min-w-0 space-y-4 rounded-xl border p-4 md:p-5">
+          </section>
+          <section className="min-w-0 space-y-4">
             {detail && detail.runId === selected ? (
               <>
-                <header>
-                  <h3 className="font-semibold">步骤时间轴</h3>
-                  <p className="text-muted-foreground mt-1 text-xs">
+                <header className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-base font-semibold">步骤时间轴</h3>
+                    <Status status={detail.status} />
+                  </div>
+                  <p className="text-muted-foreground flex items-center gap-2 text-xs leading-5 tabular-nums">
+                    <Clock3 className="size-3.5 shrink-0" aria-hidden />
                     {when(detail.started)} · {elapsed(detail.duration)} ·{' '}
                     {detail.revision ? '方案 v' + detail.revision : '本次草稿'}
-                    {detail.modified && ' · 含未保存修改'}
+                    {detail.modified && ' · 含未保存修改'} · {detail.runId.slice(0, 8)}
                   </p>
                 </header>
                 <RunProgress run={detail} />
                 <Timeline run={detail} />
-                <p className="text-muted-foreground border-t pt-3 text-xs leading-5">
-                  已隐藏目标名称和填写值。查看记录不会读取窗口或重新执行。
-                </p>
               </>
             ) : detail === null ? (
               <Notice>记录不完整，请刷新后重试。</Notice>

@@ -93,6 +93,10 @@ export interface PanelAPI extends PluginAPI {
   /** 右侧面板、左侧菜单整页或自定义编辑器。 */
   readonly surface: PanelSurface;
   readonly host: PluginAPI['host'] & {
+    /** 可选整页接口。仅返回当前已授权项目的显示名，项目列表和切换操作由 Work 管理。 */
+    call(method: 'work.currentProject'): Promise<{ displayName: string } | null>;
+    call(method: 'work.openProjectPicker'): Promise<{ opened: true }>;
+    call(method: 'work.setProjectSwitchBlocked', params: { blocked: boolean }): Promise<void>;
     /** 仅限可见右侧面板的用户操作，打开同一面板已声明的左侧菜单整页。 */
     call(method: 'work.openPage'): Promise<{ opened: true }>;
     /** Opens the native task review. Launching and scheduling still require explicit approval. */

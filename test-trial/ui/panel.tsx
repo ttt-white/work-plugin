@@ -1,8 +1,8 @@
-import { ArrowUpRight, Clock3, FileCode2, Globe2, RefreshCw, Sparkles } from 'lucide-react';
+import { Activity, Clock3, Expand, FileCode2, Globe2, ListChecks, RefreshCw, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
-import { Separator } from '@/components/ui/separator';
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Messages, mount, Stop, timeLabel, TrialIcon, type ScreenProps } from './common.tsx';
 import { plan } from './core/trial.ts';
 import { StateBadge } from './shared/replay/player.tsx';
@@ -18,10 +18,10 @@ function Panel(props: ScreenProps) {
   const mode = ticket?.mode ?? current?.mode;
   const scriptStatus = script.verifiedBy ? '复跑通过' : script.text || script.source ? '待复跑' : '未生成';
   return (
-    <main className="trial-pane flex h-dvh flex-col gap-4 p-4">
+    <main className="trial-pane mx-auto flex h-dvh max-w-xl flex-col gap-5 p-4 [&>*]:shrink-0">
       <header className="flex items-center gap-2">
         <TrialIcon compact />
-        <h1 className="mr-auto text-sm font-semibold">当前试跑</h1>
+        <h1 className="mr-auto text-sm font-semibold">AI 测试助手</h1>
         <Button
           variant="ghost-muted"
           size="icon-toolbar"
@@ -35,9 +35,9 @@ function Panel(props: ScreenProps) {
       </header>
       <Messages {...props} />
       {!latest && !ticket && !input.steps && !input.url ? (
-        <Empty className="min-h-44 flex-none border px-3 py-6">
+        <Empty className="min-h-44 flex-none gap-3 border bg-muted/35 px-3 py-6">
           <EmptyHeader>
-            <EmptyMedia variant="icon">
+            <EmptyMedia variant="icon" className="text-muted-foreground">
               <Sparkles />
             </EmptyMedia>
             <EmptyTitle>还没有试跑任务</EmptyTitle>
@@ -46,20 +46,53 @@ function Panel(props: ScreenProps) {
         </Empty>
       ) : (
         <>
-          <div className="flex flex-col gap-2 text-[13px]">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Globe2 className="size-3.5 shrink-0" aria-hidden />
-              <span className="min-w-0 truncate">{input.url || '未填写网址'}</span>
-            </div>
-            <p className="line-clamp-5 leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">
-              {input.steps || '待补充操作'}
-            </p>
-            {!ticket && latest && !script.source && latest.status === 'passed' && (
-              <p className="trial-help">任务已更改，下方为上次记录。</p>
-            )}
-          </div>
-          <Separator />
-          <div className="flex flex-col gap-3 text-[13px]">
+          <section className="space-y-3">
+            <h2 className="flex items-center gap-2 text-[13px] font-semibold">
+              <Activity className="size-4" aria-hidden />
+              当前试跑
+            </h2>
+            <Card size="sm">
+              <CardHeader className="gap-2">
+                <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+                  <Globe2 className="size-3.5 shrink-0" aria-hidden />
+                  <span className="truncate" title={input.url}>
+                    {input.url || '未填写网址'}
+                  </span>
+                </div>
+                <CardTitle
+                  title={input.steps}
+                  className="line-clamp-5 leading-5 tracking-tight text-balance whitespace-pre-wrap wrap-anywhere group-data-[size=sm]/card:text-[13px]"
+                >
+                  {input.steps || '待补充操作'}
+                </CardTitle>
+              </CardHeader>
+              {latest && (
+                <CardContent className="space-y-1 text-xs leading-5 text-muted-foreground">
+                  {!ticket && !script.source && latest.status === 'passed' && <p>任务已更改，下方为上次记录。</p>}
+                  <p role="status" className="whitespace-pre-wrap wrap-anywhere">
+                    {latest.last ||
+                      latest.error ||
+                      current?.category ||
+                      (ticket ? '等待新步骤…' : '执行已结束，可在整页查看记录。')}
+                  </p>
+                </CardContent>
+              )}
+              {(latest || ticket) && (
+                <CardFooter className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+                    <Clock3 className="size-3.5" aria-hidden />
+                    {latest ? timeLabel(latest.started) + ' · ' + duration(latest.duration) : '等待执行…'}
+                  </span>
+                  {ticket && <Stop {...props} />}
+                </CardFooter>
+              )}
+            </Card>
+          </section>
+          <section className="space-y-3 text-[13px]">
+            <h2 className="flex items-center gap-2 font-semibold">
+              <ListChecks className="size-4" aria-hidden />
+              执行状态
+            </h2>
             <div className="flex items-center gap-2">
               <Sparkles className="size-4 text-muted-foreground" aria-hidden />
               <span className="mr-auto">AI 试跑</span>
@@ -68,7 +101,9 @@ function Panel(props: ScreenProps) {
               ) : lastAI ? (
                 <StateBadge status={lastAI.status} />
               ) : (
-                <Badge variant="secondary">待试跑</Badge>
+                <Badge variant="secondary" className="rounded-md font-normal text-muted-foreground">
+                  待试跑
+                </Badge>
               )}
             </div>
             <div className="flex items-center gap-2">
@@ -77,28 +112,12 @@ function Panel(props: ScreenProps) {
               {mode === 'script' && (ticket || script.submitted) ? (
                 <StateBadge status={latest?.status || 'starting'} />
               ) : (
-                <Badge variant="secondary">{scriptStatus}</Badge>
+                <Badge variant="secondary" className="rounded-md font-normal text-muted-foreground">
+                  {scriptStatus}
+                </Badge>
               )}
             </div>
-          </div>
-          {latest && (
-            <>
-              <Separator />
-              <div className="flex flex-col gap-2 text-[13px]">
-                <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                  <Clock3 className="size-3.5" />
-                  {timeLabel(latest.started)} · {duration(latest.duration)}
-                </div>
-                <p role="status" className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-                  {latest.last ||
-                    latest.error ||
-                    current?.category ||
-                    (ticket ? '等待新步骤…' : '执行已结束，可在整页查看记录。')}
-                </p>
-              </div>
-            </>
-          )}
-          {!!ticket && <Stop {...props} />}
+          </section>
         </>
       )}
       {canOpen && (
@@ -109,8 +128,8 @@ function Panel(props: ScreenProps) {
           disabled={!!state.busy}
           onClick={() => void session.openPage()}
         >
+          <Expand data-icon="inline-start" />
           打开整页
-          <ArrowUpRight data-icon="inline-end" />
         </Button>
       )}
     </main>

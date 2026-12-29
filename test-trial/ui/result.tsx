@@ -38,7 +38,7 @@ export function Sample({ visible }: { visible: boolean }) {
           options={options}
           change={(v) => setWhich(v as keyof typeof samples)}
           size="sm"
-          className="-ml-1.5 w-auto max-w-full border-transparent bg-transparent px-1.5 font-medium shadow-none hover:bg-accent"
+          className="-ml-1.5 w-auto max-w-full border-transparent bg-transparent px-1.5 font-medium shadow-none hover:bg-accent dark:bg-transparent"
         />
         <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
           {which !== 'todo' && <Badge variant="secondary">示例</Badge>}仅演示 · 不计入历史
@@ -95,7 +95,7 @@ export function Evidence({
   return (
     <section className="flex min-w-0 flex-col gap-3" aria-label={name + '记录'}>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <h2 className="mr-auto min-w-0 truncate text-sm font-semibold" title={title}>
+        <h2 className="mr-auto min-w-0 truncate text-base font-semibold tracking-tight" title={title}>
           {title}
         </h2>
         <StateBadge status={run.status} />
@@ -169,7 +169,13 @@ export function Results({
   back,
   toScript,
   reportStep,
-}: ScreenProps & { open: Open; viewed?: Run; back: () => void; toScript: () => void; reportStep: (step?: number) => void }) {
+}: ScreenProps & {
+  open: Open;
+  viewed?: Run;
+  back: () => void;
+  toScript: () => void;
+  reportStep: (step?: number) => void;
+}) {
   const { project } = state;
   const current = viewed ?? project.latest;
   const { script } = project.draft;
@@ -197,12 +203,12 @@ export function Results({
       )}
       {showDraft && (
         <Button
-          className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2.5 text-left text-[13px] hover:bg-muted/50"
+          className="flex items-center gap-2 rounded-lg border bg-muted/35 px-3 py-2.5 text-left text-[13px] hover:bg-accent"
           variant="plain"
           onClick={toScript}
         >
           <FileCode2 className="size-4 shrink-0" data-icon="inline-start" />
-          <span className="mr-auto min-w-0">
+          <span className="mr-auto min-w-0 wrap-anywhere">
             {state.busy === 'generate'
               ? '正在生成 Playwright 草稿…'
               : state.generationError && !script.text

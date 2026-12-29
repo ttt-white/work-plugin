@@ -1,23 +1,48 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
-import { AlertTriangle, FolderOpen, History, ListChecks, RefreshCw, ShieldCheck, Square } from 'lucide-react';
+import {
+  Activity,
+  AlertTriangle,
+  ChevronRight,
+  FolderOpen,
+  History,
+  ListChecks,
+  RefreshCw,
+  ShieldCheck,
+  Square,
+} from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
+import { Separator } from '@/components/ui/separator';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/class-names';
 import { getPanelAPI, type PanelAPI } from '../src/sdk.ts';
 import { desktopClient, isActive, message, type Preview, type Scheme, type Support } from './client.ts';
 import { Editor, useDraft, type EditorHandle } from './editor.tsx';
 import { HistoryView, SaveScheme, SchemeReview, Schemes } from './library.tsx';
-import { restore, targetIssue } from './plan.ts';
-import { DesktopIcon, elapsed, IconButton, Modal, Notice, RunProgress, Steps, Timeline, when } from './shared.tsx';
-import { TargetPane, type Target } from './target.tsx';
+import { maxSteps, restore, targetIssue } from './plan.ts';
+import { DesktopIcon, elapsed, IconButton, Modal, Notice, RunProgress, Status, Steps, Timeline, when } from './shared.tsx';
+import { AccessStatus, canUseWindow, TargetBar, useControlFilter, WindowControls, type Target } from './target.tsx';
 import { usePanelState, useRun } from './use-run.ts';
 import './theme.css';
 
-const sections = { compose: ['步骤编排', ListChecks], plans: ['方案库', FolderOpen], history: ['运行记录', History] } as const;
+const sections = {
+  compose: ['步骤编排', ListChecks],
+  plans: ['方案库', FolderOpen],
+  history: ['运行记录', History],
+} as const;
 type Tab = keyof typeof sections;
 type Dialog = { type: 'save' } | { type: 'open'; scheme?: Scheme } | { type: 'review'; preview: Preview };
+
+// Keep a single control picker in the document, beside the editor on wide
+// screens and just below the selected window on smaller Work surfaces.
+const wide = window.matchMedia('(min-width: 48rem)');
+function subscribeLayout(change: () => void) {
+  wide.addEventListener('change', change);
+  return () => wide.removeEventListener('change', change);
+}
+
 function Page({ work }: { work: PanelAPI }) {
   const client = useMemo(() => desktopClient(work), [work]);
   const { visible, generation } = usePanelState(work);
@@ -31,6 +56,8 @@ function Page({ work }: { work: PanelAPI }) {
   const [notice, notify] = useState('');
   const [ownRun, setOwnRun] = useState<string>();
   const [resultVisible, showResult] = useState(false);
+  const desktop = useSyncExternalStore(subscribeLayout, () => wide.matches);
+  const content = useRef<HTMLElement>(null);
   const generationRef = useRef(0);
   const targetRef = useRef<Target | undefined>(undefined);
   const inFlight = useRef(false);
@@ -41,8 +68,9 @@ function Page({ work }: { work: PanelAPI }) {
   const { run } = progress;
   const supported = client.supported();
   const locked = !!busy || progress.busy;
-  const canExecute = supported && support?.supported && support.platform === 'darwin' && support.authorized && support.granted;
+  const canExecute = supported && canUseWindow(support);
   const view = target?.view;
+  const filter = useControlFilter(view);
   const blocked = view
     ? plan.steps.flatMap((step) => {
         const msg = targetIssue(step, view.controls, view.truncated);
@@ -62,8 +90,12 @@ function Page({ work }: { work: PanelAPI }) {
             : !plan.count
               ? '从窗口控件添加步骤，或直接输入中文操作。'
               : plan.issues.length || blocked.length
-                ? '请核对上方步骤。'
+                ? '请先修正步骤。'
                 : '';
+
+  useLayoutEffect(() => {
+    content.current?.scrollTo(0, 0);
+  }, [tab, resultVisible]);
 
   function bind(next?: Target) {
     targetRef.current = next;
@@ -230,159 +262,200 @@ function Page({ work }: { work: PanelAPI }) {
     (support?.granted === true && client.has('testing.assets.save')) ||
     (client.has('storage.set') && client.has('workspace.readContext'));
   const controlsLocked = locked || dialog?.type === 'review';
+  const composing = visible && tab === 'compose';
+  const access = composing && (
+    <AccessStatus
+      support={support}
+      supported={supported}
+      checking={busy === 'status'}
+      locked={controlsLocked}
+      refresh={refresh}
+    />
+  );
+  const picker = composing && canExecute && !progress.busy && (desktop || view) && (
+    <WindowControls
+      filter={filter}
+      disabled={controlsLocked || plan.count >= maxSteps}
+      add={(text) => editor.current?.append(text)}
+    />
+  );
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-[1200px] flex-col px-4 pt-4 pb-7 sm:px-6 sm:pt-5 lg:px-8 lg:pt-7">
-      <header className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b pb-4 sm:mb-6">
-        <h1 className="flex items-center gap-2 text-base font-semibold tracking-tight">
+    <div className="flex h-dvh min-w-0 flex-col overflow-hidden md:flex-row">
+      <aside className="bg-muted/35 scrollbar-sleek flex shrink-0 flex-col gap-1 border-b px-3 py-2 md:h-full md:w-60 md:gap-3 md:overflow-y-auto md:border-r md:border-b-0 md:p-3">
+        <header className="flex h-8 shrink-0 items-center gap-2 px-1 md:px-2">
           <DesktopIcon />
-          本机应用测试
-        </h1>
-        <nav aria-label="本机应用测试" className="bg-muted inline-flex max-w-full items-center gap-0.5 rounded-lg p-0.5">
+          <h1 className="mr-auto text-sm font-semibold">本机应用测试</h1>
+          {!desktop && access}
+        </header>
+        <nav aria-label="本机应用测试" className="flex gap-0.5 md:flex-col">
           {(Object.keys(sections) as Tab[]).map((key) => {
             const [label, Icon] = sections[key];
             return (
               <Button
                 key={key}
-                size="toolbar"
-                variant="ghost-muted"
+                size="sm"
+                variant={tab === key ? 'ghost' : 'ghost-muted'}
+                aria-label={label}
                 aria-current={tab === key ? 'page' : undefined}
-                className={cn('gap-1.5 px-2.5', tab === key && 'bg-background text-foreground hover:bg-background shadow-xs')}
+                className={cn(
+                  'min-w-0 flex-1 gap-1.5 text-xs font-normal md:w-full md:flex-none md:justify-start md:gap-2.5 md:text-[13px]',
+                  tab === key && 'bg-accent text-accent-foreground font-medium',
+                )}
                 disabled={locked && tab !== key}
                 onClick={() => navigate(key)}
               >
-                <Icon data-icon="inline-start" className="size-3.5" />
+                <Icon data-icon="inline-start" className="size-3.5 md:size-4" />
                 {label}
+                {key === 'compose' && draft.dirty && (
+                  <span className="bg-muted-foreground size-1.5 shrink-0 rounded-full md:ml-auto" aria-label="未保存" />
+                )}
               </Button>
             );
           })}
         </nav>
-      </header>
-      {error && (
-        <div className="mb-4">
-          <Notice close={() => fail('')}>{error}</Notice>
-        </div>
-      )}
-      {notice && (
-        <div className="mb-4">
-          <Notice error={false} close={() => notify('')}>
-            {notice}
-          </Notice>
-        </div>
-      )}
-      {visible && tab === 'compose' && (
-        <div className="grid min-w-0 gap-6 md:grid-cols-[minmax(15rem,30%)_minmax(0,1fr)] lg:gap-8">
-          <div className="min-w-0 border-b pb-5 md:border-r md:border-b-0 md:pr-6 md:pb-0 lg:pr-8">
-            <TargetPane
-              {...{ support, supported, busy, target, select, read, release, refresh }}
-              error={problem}
-              locked={controlsLocked}
-              full={plan.count >= 40}
-              add={(text) => editor.current?.append(text)}
-            />
-          </div>
-          <div className="flex min-w-0 flex-col gap-5">
-            <Editor
-              key={generation}
-              ref={editor}
-              draft={draft}
-              blocked={blocked}
-              locked={controlsLocked}
-              running={progress.busy}
-              save={canSave ? () => modal({ type: 'save' }) : undefined}
-              reset={() => open()}
-              hint={hint}
-              importText={
-                client.has('testing.drafts.importSelection') ? async () => (await client.importSelection()).text : undefined
-              }
-              review={canExecute ? review : undefined}
-            />
-            {progress.error && (
-              <Notice>
-                {progress.error}{' '}
-                <Button variant="link" size="xs" onClick={progress.refresh}>
-                  刷新状态
-                </Button>
+        {desktop && picker && (
+          <>
+            <Separator />
+            {picker}
+          </>
+        )}
+      </aside>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="text-muted-foreground hidden min-h-12 shrink-0 items-center gap-2 border-b px-5 text-xs md:flex">
+          <span>本机应用测试</span>
+          <ChevronRight className="size-3" aria-hidden />
+          <span className="text-foreground mr-auto">{sections[tab][0]}</span>
+          {desktop && access}
+        </header>
+        <main ref={content} aria-label={sections[tab][0]} className="scrollbar-sleek min-h-0 min-w-0 flex-1 overflow-y-auto">
+          <div className="mx-auto min-w-0 max-w-6xl space-y-5 p-4 sm:p-6 xl:p-8">
+            {error && <Notice close={() => fail('')}>{error}</Notice>}
+            {notice && (
+              <Notice error={false} close={() => notify('')}>
+                {notice}
               </Notice>
             )}
-            {progress.pending && !progress.error && (
-              <p className="text-muted-foreground flex items-center gap-2 text-xs" role="status">
-                <Spinner />
-                正在查询运行状态…
-              </p>
-            )}
-            {run && (resultVisible || progress.busy) && (
-              <section className="order-first space-y-3 rounded-xl border p-4" aria-label="本次运行">
-                <header className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-[13px] font-semibold">本次运行</h2>
-                  <span className="text-muted-foreground mr-auto text-xs">
-                    {when(run.started)} · {elapsed(run.duration)}
-                  </span>
-                  <IconButton label="刷新进度" onClick={progress.refresh}>
-                    <RefreshCw data-icon="inline-start" />
-                  </IconButton>
-                  {isActive(run) ? (
-                    <Button
-                      size="toolbar"
-                      variant="outline"
-                      disabled={progress.stopping || run.status === 'stopping'}
-                      onClick={progress.stop}
-                    >
-                      <Square data-icon="inline-start" />
-                      停止运行
-                    </Button>
-                  ) : (
-                    <Button size="toolbar" variant="ghost-muted" onClick={() => showResult(false)}>
-                      收起
-                    </Button>
-                  )}
-                </header>
-                <RunProgress run={run} />
-                <Timeline
-                  run={run}
-                  locate={ownRun === run.runId && !isActive(run) ? (line) => editor.current?.focusLine(line) : undefined}
-                />
-                {run.unsaved && (
+            {composing && (
+              <div className="flex min-w-0 flex-col gap-5">
+                {progress.error && (
                   <Notice>
-                    本次记录尚未保存。
-                    {client.has('testing.desktop.retryRecord') && (
-                      <Button
-                        variant="link"
-                        size="xs"
-                        onClick={() =>
-                          void perform('retry', async () => {
-                            await client.retry(run.runId);
-                            progress.refresh();
-                          })
-                        }
-                      >
-                        重试保存记录
-                      </Button>
-                    )}
+                    {progress.error}{' '}
+                    <Button variant="link" size="xs" onClick={progress.refresh}>
+                      刷新状态
+                    </Button>
                   </Notice>
                 )}
-                <p className="text-muted-foreground text-xs leading-5">
-                  {isActive(run)
-                    ? '停止不会撤销已送达的操作。'
-                    : '复测会从第一步开始。请核对已送达的动作，重新选择窗口后再运行。'}
-                </p>
-              </section>
+                {progress.pending && !progress.error && (
+                  <p className="text-muted-foreground flex items-center gap-2 text-xs" role="status">
+                    <Spinner />
+                    正在查询运行状态…
+                  </p>
+                )}
+                {run && (resultVisible || progress.busy) && (
+                  <section className="space-y-4 border-b pb-5" aria-label="本次运行">
+                    <header className="flex flex-wrap items-center gap-2">
+                      <h2 className="flex items-center gap-2 text-base font-semibold">
+                        <Activity className="size-4" aria-hidden />
+                        本次运行
+                      </h2>
+                      <Status status={run.status} />
+                      <span className="text-muted-foreground mr-auto text-xs">
+                        {when(run.started)} · {elapsed(run.duration)}
+                      </span>
+                      <IconButton label="刷新进度" onClick={progress.refresh}>
+                        <RefreshCw data-icon="inline-start" />
+                      </IconButton>
+                      {isActive(run) ? (
+                        <Button
+                          size="toolbar"
+                          variant="outline"
+                          disabled={progress.stopping || run.status === 'stopping'}
+                          onClick={progress.stop}
+                        >
+                          <Square data-icon="inline-start" />
+                          停止运行
+                        </Button>
+                      ) : (
+                        <Button size="toolbar" variant="ghost-muted" onClick={() => showResult(false)}>
+                          收起
+                        </Button>
+                      )}
+                    </header>
+                    <RunProgress run={run} />
+                    <Timeline
+                      run={run}
+                      locate={ownRun === run.runId && !isActive(run) ? (line) => editor.current?.focusLine(line) : undefined}
+                    />
+                    {run.unsaved && (
+                      <Notice>
+                        本次记录尚未保存。
+                        {client.has('testing.desktop.retryRecord') && (
+                          <Button
+                            variant="link"
+                            size="xs"
+                            onClick={() =>
+                              void perform('retry', async () => {
+                                await client.retry(run.runId);
+                                progress.refresh();
+                              })
+                            }
+                          >
+                            重试保存记录
+                          </Button>
+                        )}
+                      </Notice>
+                    )}
+                    <p className="text-muted-foreground text-xs leading-5">
+                      {isActive(run)
+                        ? '停止不会撤销已送达的操作。'
+                        : '复测会从第一步开始。请核对已送达的动作，重新选择窗口后再运行。'}
+                    </p>
+                  </section>
+                )}
+                <Editor
+                  key={generation}
+                  ref={editor}
+                  draft={draft}
+                  blocked={blocked}
+                  locked={controlsLocked}
+                  running={progress.busy}
+                  save={canSave ? () => modal({ type: 'save' }) : undefined}
+                  reset={() => open()}
+                  hint={hint}
+                  importText={
+                    client.has('testing.drafts.importSelection')
+                      ? async () => (await client.importSelection()).text
+                      : undefined
+                  }
+                  review={canExecute ? review : undefined}
+                >
+                  {!progress.busy && (
+                    <TargetBar
+                      {...{ support, supported, busy, target, select, read, release }}
+                      error={problem}
+                      locked={controlsLocked}
+                    />
+                  )}
+                  {!desktop && picker}
+                </Editor>
+              </div>
             )}
+            {visible && tab === 'plans' && (
+              <Schemes
+                key={generation}
+                client={client}
+                visible={visible}
+                load={open}
+                create={() => open()}
+                remove={(s) => {
+                  if (s.id === scheme?.id) draft.setScheme(undefined);
+                }}
+              />
+            )}
+            {visible && tab === 'history' && <HistoryView key={generation} client={client} visible={visible} />}
           </div>
-        </div>
-      )}
-      {visible && tab === 'plans' && (
-        <Schemes
-          key={generation}
-          client={client}
-          visible={visible}
-          load={open}
-          create={() => open()}
-          remove={(s) => {
-            if (s.id === scheme?.id) draft.setScheme(undefined);
-          }}
-        />
-      )}
-      {visible && tab === 'history' && <HistoryView key={generation} client={client} visible={visible} />}
+        </main>
+      </div>
       {dialog?.type === 'save' && (
         <SaveScheme
           client={client}
@@ -391,7 +464,9 @@ function Page({ work }: { work: PanelAPI }) {
           saved={(s) => {
             draft.setScheme(s);
             modal(undefined);
-            notify('已保存「' + s.name + '」v' + s.revision + '，不含填写值。');
+            const name = Array.from(s.name);
+            const label = name.length > 20 ? name.slice(0, 20).join('') + '…' : s.name;
+            notify('已保存「' + label + '」v' + s.revision + '，不含填写值。');
           }}
         />
       )}
@@ -431,12 +506,13 @@ function Page({ work }: { work: PanelAPI }) {
               取消
             </Button>
             <Button size="sm" disabled={locked} onClick={() => start(dialog.preview)}>
-              {busy === 'start' ? <Spinner data-icon="inline-start" /> : <ShieldCheck data-icon="inline-start" />}交给 Work 确认
+              {busy === 'start' ? <Spinner data-icon="inline-start" /> : <ShieldCheck data-icon="inline-start" />}交给 Work
+              确认
             </Button>
           </DialogFooter>
         </Modal>
       )}
-    </main>
+    </div>
   );
 }
 
@@ -444,18 +520,23 @@ function Offline() {
   const draft = useDraft();
   const [reset, ask] = useState(false);
   return (
-    <main className="mx-auto max-w-3xl space-y-5 p-4 sm:p-8">
-      <h1 className="flex items-center gap-2 text-base font-semibold">
+    <main>
+      <header className="flex min-h-12 items-center gap-2 border-b px-4 sm:px-5">
         <DesktopIcon />
-        本机应用测试
-      </h1>
-      <Editor
-        draft={draft}
-        locked={false}
-        reset={() => ask(true)}
-        blocked={[]}
-        hint="此处仅临时编辑。请在 Work 中打开插件以保存方案、读取窗口和运行。"
-      />
+        <h1 className="mr-auto text-sm font-semibold">本机应用测试</h1>
+        <Badge variant="outline" className="text-muted-foreground font-normal">
+          临时编辑
+        </Badge>
+      </header>
+      <div className="mx-auto min-w-0 max-w-4xl p-4 sm:p-6 xl:p-8">
+        <Editor
+          draft={draft}
+          locked={false}
+          reset={() => ask(true)}
+          blocked={[]}
+          hint="关闭页面后草稿会清空。请在 Work 中打开插件以保存方案、读取窗口和运行。"
+        />
+      </div>
       {reset && (
         <SchemeReview
           dirty

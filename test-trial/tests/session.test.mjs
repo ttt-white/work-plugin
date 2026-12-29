@@ -402,3 +402,40 @@ test('旧版索引和大脚本副本可同时重开，单份脚本正文只存�
   assert.equal(reopened.state().project.draft.script.text, body);
   assert.equal(f.starts, 0);
 });
+
+test('网页试跑按项目授权，允许和撤销会重新检测，不会启动测试或丢失本地草稿', async (t) => {
+  let granted = false;
+  const f = fixture({ available: new Set([...methods, 'testing.trial.status']) });
+  f.intercept = (method) => method === 'testing.trial.status' ? { supported: true, granted } : undefined;
+  const { s, state } = await create(t, f);
+  fill(s);
+  await s.flush();
+  assert.match(state().accessIssue, /允许网页试跑/);
+  assert.equal(s.api.supportsRuns(), false);
+  assert.equal(count(f, 'testing.runtime.status') + count(f, 'testing.assets.list'), 0);
+  granted = true;
+  f.notify('host.methodsChanged', {});
+  await until(() => !!state().library.revision);
+  assert.equal(s.api.supportsRuns(), true);
+  await s.preview(false);
+  assert.ok(state().review);
+  granted = false;
+  f.notify('host.methodsChanged', {});
+  await until(() => state().accessIssue.includes('允许网页试跑'));
+  assert.equal(state().runtime, undefined);
+  assert.equal(state().library.revision, '');
+  assert.equal(state().review, undefined);
+  assert.equal(state().project.draft.form.prompt, example.prompt);
+  assert.equal(f.starts, 0);
+});
+
+test('首次安装前不请求测试库，组件就绪后自动加载模型配置版本', async (t) => {
+  const f = fixture({ runtime: { tools: false, browsers: {} } });
+  const { s, state } = await create(t, f);
+  await until(() => state().runtime?.tools === false);
+  assert.equal(count(f, 'testing.assets.list'), 0);
+  await s.ensure('tools');
+  assert.ok(state().library.revision);
+  assert.equal(state().error, '');
+  assert.equal(f.starts, 0);
+});

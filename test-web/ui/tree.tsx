@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
+  ChevronsUpDown,
   Download,
   Folder,
   FolderOpen,
@@ -23,7 +24,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/class-names';
 import { Blank, IconButton, Menu, icons, toggle, type Props } from './kit.tsx';
-import { modes, type Group, type WebCase } from './model.ts';
+import { groupLabel, modes, type Group, type WebCase } from './model.ts';
 import { current, dirty, draftKeys } from './workspace.ts';
 
 export function Tree({ d, s }: Props) {
@@ -111,12 +112,12 @@ export function Tree({ d, s }: Props) {
           >
             <Chevron className="size-3" data-icon="inline-start" />
             <Icon data-icon="inline-start" className="size-3.5" />
-            <span className="truncate">{g.name}</span>
+            <span className="truncate">{groupLabel(g)}</span>
             <span className="ml-auto text-[11px] tabular-nums">{rows.length}</span>
           </Button>
           {g.id && (
             <Menu
-              label={g.name + ' 分组操作'}
+              label={groupLabel(g) + ' 分组操作'}
               items={[
                 {
                   title: '在此新建用例',
@@ -132,7 +133,7 @@ export function Tree({ d, s }: Props) {
                   icon: Trash2,
                   danger: true,
                   action: () =>
-                    d.show({ kind: 'remove', name: g.name, target: { kind: 'group', id: g.id }, revision: assets.revision }),
+                    d.show({ kind: 'remove', name: groupLabel(g), target: { kind: 'group', id: g.id }, revision: assets.revision }),
                 },
               ]}
             />
@@ -149,8 +150,32 @@ export function Tree({ d, s }: Props) {
     );
   }
   const unsaved = draftKeys(s);
+  const project = d.client.display;
   return (
     <aside aria-label="用例树" className="case-tree surface-col bg-muted/25 border-r">
+      {(project || d.client.canChooseProject) && (
+        <div className="flex min-w-0 shrink-0 items-center gap-2 border-b px-3 py-2">
+          <span className="hint shrink-0">工作区</span>
+          {d.client.canChooseProject ? (
+            <Button
+              size="toolbar"
+              variant="outline"
+              aria-label="切换工作区项目"
+              aria-haspopup="dialog"
+              title={project ? '切换工作区项目 · ' + project : '选择并授权工作区项目'}
+              className="min-w-0 shrink grow justify-start gap-1.5"
+              disabled={s.busy || !!s.jobId}
+              onClick={d.chooseProject}
+            >
+              <FolderOpen data-icon="inline-start" className="text-muted-foreground size-3.5" />
+              <span className="truncate">{project || '选择并授权项目'}</span>
+              <ChevronsUpDown data-icon="inline-end" className="text-muted-foreground ml-auto size-3.5" />
+            </Button>
+          ) : (
+            <span className="truncate text-[13px] font-medium" title={project}>{project}</span>
+          )}
+        </div>
+      )}
       <header className="flex h-12 shrink-0 items-center gap-1 px-3">
         <h2 className="section-title">用例库</h2>
         <span className="text-muted-foreground mr-auto text-xs tabular-nums">{assets.cases.length}</span>

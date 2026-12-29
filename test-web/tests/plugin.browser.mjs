@@ -290,3 +290,59 @@ test('首次启动 · 组件未准备时，拒绝安装可重试并保留编辑�
   assert.equal(attempts, 2);
   assert.ok(!v.calls.some((c) => c.method === 'testing.runs.start' || c.method === 'testing.assets.save'));
 });
+
+test('工作区选择交由 Work，授权后加载旧用例，未保存时保护两个切换入口', async (t) => {
+  let granted = false;
+  const books = new Map();
+  const methods = {
+    'work.currentProject': () => (granted ? { displayName: '聊天项目' } : null),
+    'work.openProjectPicker': () => ({ opened: true }),
+    'work.setProjectSwitchBlocked': () => {},
+    'workspace.readContext': () => ({ workspaceId: 'chat', displayName: 'chat' }),
+    'storage.get': ({ key }) => books.get(key) ?? null,
+    'storage.set': ({ key, value }) => { books.set(key, value); },
+  };
+  const v = await fixture(chrome, { methods });
+  t.after(() => v.close());
+  const { f, button, click, calls, emit } = v;
+  const picker = button('切换工作区项目');
+  const lastBlocked = () => calls.findLast((c) => c.method === 'work.setProjectSwitchBlocked')?.payload.blocked;
+  const name = textBox(f, '用例名称');
+  await f.getByText('选择并授权工作区项目', { exact: true }).waitFor();
+  assert.equal(await name.count(), 0);
+  assert.ok(!calls.some(({ method }) => method.startsWith('storage.')));
+  await picker.click();
+  assert.deepEqual(calls.find((c) => c.method === 'work.openProjectPicker')?.payload, {});
+  granted = true;
+  await emit('host.methodsChanged');
+  await picker.getByText('聊天项目').waitFor();
+  await f.getByRole('button', { name: /默认分组 0/ }).waitFor();
+  await click('订单示例');
+  await name.fill('11');
+  await picker.click();
+  await f.getByText(/有未保存的用例/).waitFor();
+  assert.equal(lastBlocked(), true);
+  assert.equal(calls.filter((c) => c.method === 'work.openProjectPicker').length, 1);
+  await click('保存用例');
+  await f.getByRole('checkbox', { name: '勾选 11' }).waitFor();
+  await picker.click();
+  assert.equal(lastBlocked(), false);
+  assert.equal(calls.filter((c) => c.method === 'work.openProjectPicker').length, 2);
+  await click('资产');
+  await f.getByRole('button', { name: /^分组/ }).click();
+  await click('编辑分组 默认分组');
+  assert.equal(await textBox(f, '分组名称').inputValue(), '默认分组');
+  await click('保存分组');
+  await f.getByRole('dialog').waitFor({ state: 'hidden' });
+  assert.equal([...books.values()][0].assets.projects[0].name, '默认项目');
+  await click('用例');
+  granted = false;
+  await emit('host.methodsChanged');
+  await f.getByText('选择并授权工作区项目', { exact: true }).waitFor();
+  assert.equal(await name.count(), 0);
+  granted = true;
+  await emit('host.methodsChanged');
+  await picker.getByText('聊天项目').waitFor();
+  assert.equal(await name.inputValue(), '11');
+  await v.check();
+});

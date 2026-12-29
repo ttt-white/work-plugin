@@ -2,14 +2,47 @@ import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const panel='knowledge';
-const methods=['kb.status','kb.list','kb.document','kb.search','kb.ask','kb.sync','kb.evidence','kb.cancel'];
+// Keep the bridge independent of the daemon's SQLite and inference modules.
+const methods=['kb.status','kb.list','kb.document','kb.search','kb.ask','kb.prepare','kb.resolve','kb.sync','kb.evidence','kb.cancel','kb.configure'];
+const preferenceKey='kb.model.v1';
+const local={source:'local'};
+function preference(value){
+  if(value?.source==='local')return local;
+  const valid=s=>typeof s==='string' && s.trim()===s && s.length>0 && s.length<=256 && !/[\p{Cc}\p{Cf}]/u.test(s);
+  if(value?.source==='work' && valid(value.agent) && valid(value.model))return {source:'work',agent:value.agent,model:value.model};
+  return null;
+}
 const validID=id=>typeof id==='string' && /^[a-z0-9_-]{8,72}$/i.test(id);
 const limit=(data,n)=>Buffer.byteLength(JSON.stringify(data??null))<=n;
 
-export function connect(work){
-  const pending=new Map();let seq=0,child,closed=false;
+export function connect(work,initial){
+  const pending=new Map();let seq=0,child,closed=false,changing;
+  let selected=preference(initial)??local;
   function sendEvent(event,payload){
     if(!closed && limit(payload,240*1024))work.panels.post(event,payload,{panel});
+  }
+  async function configure(input){
+    const next=preference(input);
+    if(!next)return {error:'请选择有效的检索模型。'};
+    if(!work.host?.has?.('storage.set'))return {error:'无法保存模型，请检查 Work 插件存储权限。'};
+    try {await work.storage.set(preferenceKey,next);}
+    catch{return {error:'模型配置保存失败，已保留原设置。请检查插件存储后重试。'};}
+    // Native GGUF contexts live in the daemon. Stop it on a source change so
+    // the Work-only path never loads them, including on the next cold start.
+    if(selected.source!==next.source && child?.connected){
+      const proc=child;child=null;
+      for(const request of pending.values())request.abort();
+      await new Promise(resolve=>{
+        // A synchronous native inference can delay the daemon's own shutdown timer.
+        const timeout=setTimeout(()=>proc.kill('SIGKILL'),5500);
+        timeout.unref();
+        proc.once('exit',()=>{clearTimeout(timeout);resolve();});
+        proc.send({type:'stop'},()=>{});
+      });
+    }
+    selected=next;
+    sendEvent('kb.configured',next);
+    return {value:next};
   }
   function start(){
     if(child?.connected)return child;
@@ -44,13 +77,25 @@ export function connect(work){
       req?.abort();return {value:{cancelled:!!req}};
     }
     if(!limit(input,28*1024)||pending.size>=16)return {error:'请求过大或过于频繁，请稍后重试'};
+    if(name==='kb.configure'){
+      if(changing)return {error:'正在切换检索模型，请稍后重试。'};
+      changing=configure(input).finally(()=>{changing=null;});
+      return changing;
+    }
+    if(changing)await changing;
+    if(closed || signal.aborted)return {error:'已停止'};
+    if((name==='kb.prepare'||name==='kb.resolve') && (selected.source!=='work'||input?.agent!==selected.agent||input?.model!==selected.model))return {error:'检索模型已切换，请重新提交。'};
     const id=++seq,proc=start(),token=validID(input?.requestId)?input.requestId:null;
     return new Promise(resolve=>{
-      const finish=reply=>{clearTimeout(timer);signal.removeEventListener('abort',abort);pending.delete(id);resolve(reply);};
+      const finish=reply=>{
+        clearTimeout(timer);signal.removeEventListener('abort',abort);pending.delete(id);
+        if(name==='kb.status' && reply.value)reply.value.preference=selected;
+        resolve(reply);
+      };
       const abort=(timeout=false)=>{if(proc.connected)proc.send({type:'cancel',id},()=>{});finish({error:timeout===true?'请求超时，请重试。':'已停止'});};
       const timer=setTimeout(()=>abort(true),110000);timer.unref();
       pending.set(id,{finish,signal,token,proc,abort,view:origin.view});signal.addEventListener('abort',abort,{once:true});
-      proc.send({type:'request',id,name,input:input??{}},err=>{if(err)finish({error:'无法连接本地进程'});});
+      proc.send({type:'request',id,name,input:input??{},localModels:selected.source==='local'},err=>{if(err)finish({error:'无法连接本地进程'});});
     });
   }
   function close(){
@@ -60,8 +105,9 @@ export function connect(work){
   }
   return {request,close};
 }
-export function activate(work){
-  const connection=connect(work);
+export async function activate(work){
+  const initial=work.host?.has?.('storage.get')?await work.storage.get(preferenceKey).catch(()=>null):null;
+  const connection=connect(work,initial);
   for(const method of methods)work.panels.handle(method,(input,ctx)=>connection.request(method,input,ctx));
   // On revocation Work terminates this Worker. The daemon observes IPC disconnect,
   // aborts outstanding inference and indexing, and releases the model contexts.

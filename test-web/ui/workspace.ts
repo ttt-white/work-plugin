@@ -207,6 +207,15 @@ export class Workspace {
   close = () => {
     if (!this.state.busy) this.show();
   };
+  chooseProject = () => {
+    const s = this.state;
+    if (s.busy || s.modal || s.loading || !s.visible) return;
+    if (s.jobId) return this.problem('请先结束当前录制，再切换工作区项目');
+    if (this.client.display && Object.keys(s.drafts).some((id) => dirty(s, id)))
+      return this.problem('有未保存的用例，请先保存或放弃修改再切换项目');
+    this.patch({ error: '' });
+    void this.client.chooseProject().catch(this.problem);
+  };
   start = () => {
     this.closed = false;
     const work = this.client.work;
@@ -335,7 +344,8 @@ export class Workspace {
       this.adopt(assets);
     } catch (cause) {
       if (this.closed || id !== this.readSeq || !this.state.visible) return;
-      if (this.client.source === 'runner' && /权限|授权|项目已切换|插件已/.test(errorText(cause))) this.clearPrivate(!this.panel);
+      if (this.client.needsProject || (this.client.source !== 'memory' && /权限|授权|项目已切换|插件已/.test(errorText(cause))))
+        this.clearPrivate(!this.panel);
       throw cause;
     }
   }
@@ -352,6 +362,7 @@ export class Workspace {
       if (this.closed || !this.state.visible) return;
       if (
         !this.panel &&
+        !this.client.needsProject &&
         !this.state.drafts[this.state.focus] &&
         !this.state.assets.cases.some((c) => c.id === this.state.focus)
       ) {

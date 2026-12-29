@@ -5,14 +5,15 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Check,
   CheckCheck,
   CircleCheck,
   CircleDashed,
   CircleHelp,
   CirclePause,
-  CircleX,
   Clock3,
   MousePointerClick,
+  Search,
   SkipForward,
   TextCursorInput,
   X,
@@ -21,6 +22,7 @@ import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
+import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogHeader } from '@/components/ui/dialog';
 import { cn } from '@/lib/class-names';
@@ -42,9 +44,9 @@ export const actionIcons = {
   right: ArrowRight,
 };
 const stateIcons = {
-  passed: CircleCheck,
+  passed: Check,
   unknown: CircleHelp,
-  failed: CircleX,
+  failed: X,
   stopped: CirclePause,
   queued: Clock3,
   pending: CircleDashed,
@@ -61,30 +63,38 @@ export function IconButton({ label, children, ...props }: ComponentProps<typeof 
 }
 export function Notice({ children, close, error = true }: { children: ReactNode; close?: () => void; error?: boolean }) {
   return (
-    <Alert
-      className="min-w-0 grid-cols-[auto_1fr_auto] items-center"
-      variant={error ? 'destructive' : 'default'}
-      role={error ? 'alert' : 'status'}
-    >
+    <Alert className="min-w-0 rounded-lg" variant={error ? 'destructive' : 'default'} role={error ? 'alert' : 'status'}>
       {error ? <AlertCircle aria-hidden /> : <CircleCheck aria-hidden className="text-status-success" />}
-      <AlertDescription className="min-w-0 text-xs leading-5 wrap-anywhere">{children}</AlertDescription>
-      {close && (
-        <IconButton label="关闭提示" size="icon-xs" onClick={close}>
-          <X data-icon="inline-start" />
-        </IconButton>
-      )}
+      <AlertDescription className="flex min-w-0 items-center gap-2 text-xs leading-5">
+        <div className="min-w-0 flex-1 wrap-anywhere">{children}</div>
+        {close && (
+          <IconButton label="关闭提示" size="icon-xs" onClick={close}>
+            <X data-icon="inline-start" />
+          </IconButton>
+        )}
+      </AlertDescription>
     </Alert>
   );
 }
-export function Blank({ icon, title, hint, children }: { icon: ReactNode; title: string; hint: string; children?: ReactNode }) {
+export function Blank({
+  icon,
+  title,
+  hint,
+  children,
+}: {
+  icon: ReactNode;
+  title: string;
+  hint: string;
+  children?: ReactNode;
+}) {
   return (
-    <Empty className="gap-3 px-2 py-10">
+    <Empty className="flex-none gap-3 px-2 py-8">
       <EmptyHeader>
-        <EmptyMedia variant="icon" className="text-muted-foreground mb-1 size-10 rounded-xl">
+        <EmptyMedia variant="icon" className="text-muted-foreground">
           {icon}
         </EmptyMedia>
         <EmptyTitle>{title}</EmptyTitle>
-        <EmptyDescription className="max-w-xs text-xs">{hint}</EmptyDescription>
+        <EmptyDescription className="max-w-xs text-xs leading-5">{hint}</EmptyDescription>
       </EmptyHeader>
       {children}
     </Empty>
@@ -130,7 +140,7 @@ export function Modal({
         }}
       >
         <DialogHeader className="pr-5">
-          <DialogTitle className="font-semibold">{title}</DialogTitle>
+          <DialogTitle className="text-base font-semibold wrap-anywhere">{title}</DialogTitle>
           <DialogDescription className="text-muted-foreground text-xs leading-5 wrap-anywhere">{hint}</DialogDescription>
         </DialogHeader>
         {children}
@@ -141,23 +151,66 @@ export function Modal({
 export function Status({ status }: { status: State }) {
   const Icon = stateIcons[status];
   return (
-    <span
+    <Badge
+      variant={status === 'failed' ? 'destructive' : 'secondary'}
       className={cn(
-        'inline-flex shrink-0 items-center gap-1 text-xs font-medium whitespace-nowrap',
-        status === 'failed'
-          ? 'text-destructive'
-          : status === 'passed'
-            ? 'text-status-success'
-            : status === 'unknown'
-              ? 'text-status-warning-text'
-              : 'text-muted-foreground',
+        'gap-1 rounded-md px-1.5',
+        status === 'passed' && 'bg-status-success/10 text-status-success',
+        status === 'unknown' && 'bg-status-warning/10 text-status-warning-text',
+        (status === 'pending' || status === 'skipped') && 'text-muted-foreground',
       )}
     >
-      <Icon aria-hidden className="size-3.5" />
+      <Icon data-icon="inline-start" aria-hidden />
       {states[status]}
-    </span>
+    </Badge>
   );
 }
+
+export function SearchBox({
+  label,
+  placeholder,
+  value,
+  change,
+}: {
+  label: string;
+  placeholder?: string;
+  value: string;
+  change: (text: string) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <div className="relative min-w-0 shrink-0">
+      <Search
+        aria-hidden
+        className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2"
+      />
+      <Input
+        ref={input}
+        aria-label={label}
+        placeholder={placeholder ?? label}
+        variant="sidebarSearch"
+        inset="leadingIcon"
+        className="h-8 pr-8 shadow-none"
+        value={value}
+        onChange={(e) => change(e.target.value)}
+      />
+      {value && (
+        <IconButton
+          label="清空搜索"
+          size="icon-xs"
+          className="absolute top-1 right-1"
+          onClick={() => {
+            change('');
+            input.current?.focus();
+          }}
+        >
+          <X data-icon="inline-end" />
+        </IconButton>
+      )}
+    </div>
+  );
+}
+
 export function Steps({ steps }: { steps: Step[] }) {
   return (
     <ol className="scrollbar-sleek max-h-[42dvh] min-h-20 divide-y overflow-y-auto rounded-lg border text-[13px]">
@@ -180,9 +233,9 @@ export function Steps({ steps }: { steps: Step[] }) {
     </ol>
   );
 }
-export const when = (time: number) =>
+export const when = (time: number, compact = false) =>
   new Date(time).toLocaleString('zh-CN', {
-    year: 'numeric',
+    year: compact ? undefined : 'numeric',
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
@@ -191,32 +244,38 @@ export const when = (time: number) =>
   });
 export const elapsed = (n: number) => (n < 1000 ? n + ' ms' : (n / 1000).toFixed(1) + ' 秒');
 export function RunProgress({ run }: { run: Run }) {
-  const done = run.rows.filter((row) => row.status === 'passed').length;
+  const counts = run.rows.reduce<Partial<Record<State, number>>>((all, row) => {
+    all[row.status] = (all[row.status] ?? 0) + 1;
+    return all;
+  }, {});
+  const passed = counts.passed ?? 0;
+  const active = isActive(run);
+  const positions = new Map(run.rows.map((row) => [row.seq, row.status]));
   return (
-    <div className="space-y-2" role="status">
-      <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
-        <Status status={run.status} />
-        <span className="text-muted-foreground tabular-nums">
-          {isActive(run) && run.current ? '第 ' + run.current + ' / ' + run.total + ' 步' : done + ' / ' + run.total + ' 通过'}
+    <div className="space-y-2">
+      <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums" role="status">
+        <span>
+          {active && run.current ? '第 ' + run.current + ' / ' + run.total + ' 步' : passed + ' / ' + run.total + ' 通过'}
         </span>
+        {active && !!run.current && passed > 0 && <span className="text-status-success">通过 {passed}</span>}
+        {!!counts.failed && <span className="text-destructive">失败 {counts.failed}</span>}
+        {!!counts.unknown && <span className="text-status-warning-text">待核对 {counts.unknown}</span>}
+        {!!counts.skipped && <span>跳过 {counts.skipped}</span>}
+        {active && !!counts.pending && <span>等待 {counts.pending}</span>}
       </div>
-      <div className="flex gap-1" aria-hidden>
+      <div className="bg-muted flex h-1.5 overflow-hidden rounded-full" aria-hidden>
         {Array.from({ length: run.total }, (_, i) => {
-          const state = run.rows[i]?.status;
+          const state = positions.get(i + 1);
           return (
             <span
               key={i}
               className={cn(
-                'h-1 flex-1 rounded-full',
-                state === 'passed'
-                  ? 'bg-status-success'
-                  : state === 'failed'
-                    ? 'bg-destructive'
-                    : state === 'running'
-                      ? 'bg-primary'
-                      : state === 'unknown'
-                        ? 'bg-status-warning'
-                        : 'bg-muted',
+                'flex-1',
+                state === 'passed' && 'bg-status-success',
+                state === 'failed' && 'bg-destructive',
+                state === 'running' && 'bg-primary',
+                state === 'unknown' && 'bg-status-warning',
+                state === 'stopped' && 'bg-muted-foreground/50',
               )}
             />
           );
@@ -228,42 +287,80 @@ export function RunProgress({ run }: { run: Run }) {
 export function Timeline({ run, compact, locate }: { run: Run; compact?: boolean; locate?: (line: number) => void }) {
   const active = useRef<HTMLLIElement>(null);
   useEffect(() => {
-    if (run.status === 'running') active.current?.scrollIntoView({ block: 'nearest' });
+    // Keep the stop button in view while following a long run.
+    const row = active.current;
+    const list = row?.parentElement;
+    if (run.status !== 'running' || !row || !list) return;
+    const item = row.getBoundingClientRect();
+    const bounds = list.getBoundingClientRect();
+    if (item.top < bounds.top) list.scrollTop += item.top - bounds.top;
+    else if (item.bottom > bounds.bottom) list.scrollTop += item.bottom - bounds.bottom;
   }, [run.current, run.status]);
   return (
-    <ol aria-label="步骤时间轴" className="min-w-0 text-[13px]">
+    <ol
+      aria-label="步骤时间轴"
+      className={cn(
+        'scrollbar-sleek min-w-0 text-[13px]',
+        compact && 'min-h-0 overflow-y-auto',
+        !compact && isActive(run) && 'max-h-[clamp(7rem,45dvh,28rem)] overflow-y-auto',
+      )}
+    >
       {run.rows.map((row) => {
         const Icon = actionIcons[row.action];
         return (
-          <li key={row.rowId} ref={row.status === 'running' ? active : undefined} className="group flex min-w-0 gap-2.5">
+          <li
+            key={row.rowId}
+            ref={row.status === 'running' ? active : undefined}
+            className={cn(
+              'group flex min-w-0 gap-2.5 rounded-lg px-2',
+              row.status === 'running' && 'bg-accent',
+              row.status === 'failed' && 'bg-destructive/5',
+            )}
+          >
             <div className="flex w-6 shrink-0 flex-col items-center">
-              <span className="bg-muted mt-2 grid size-6 place-items-center rounded-full text-xs tabular-nums">{row.seq}</span>
+              <span
+                className={cn(
+                  'text-muted-foreground grid size-6 place-items-center text-xs tabular-nums',
+                  compact ? 'mt-1.5' : 'mt-2',
+                )}
+              >
+                {row.seq}
+              </span>
               <span className="bg-border mt-1 w-px flex-1 group-last:hidden" />
             </div>
-            <div className="min-w-0 flex-1 space-y-1 py-2.5">
-              <div className="flex min-h-5 flex-wrap items-center gap-x-2 gap-y-1">
+            <div className={cn('min-w-0 flex-1 space-y-1', compact ? 'py-2' : 'py-2.5')}>
+              <div className="flex min-h-5 flex-wrap items-center gap-x-1.5 gap-y-1 sm:gap-x-2">
                 <Icon className="text-muted-foreground size-3.5" aria-hidden />
                 <span className="mr-auto font-medium">{verbs[row.action]}</span>
                 <Status status={row.status} />
                 {!compact && (
-                  <span className="text-muted-foreground w-16 text-right text-xs tabular-nums">
+                  <span className="text-muted-foreground w-12 text-right text-[11px] whitespace-nowrap tabular-nums sm:w-16 sm:text-xs">
                     {row.duration ? elapsed(row.duration) : '—'}
                   </span>
                 )}
               </div>
-              {!compact && (row.category || (row.action === 'fill' && row.status === 'passed') || row.status === 'failed') && (
-                <div className="text-muted-foreground flex flex-wrap items-center gap-1 text-xs leading-5">
-                  <span>
-                    {reasons[row.category] ??
-                      (row.action === 'fill' && row.status === 'passed' ? '填写已送达，结果以独立检查为准' : '请核对当前窗口')}
-                  </span>
-                  {locate && (row.status === 'failed' || row.status === 'unknown') && (
-                    <Button size="xs" variant="link" onClick={() => locate(row.line)}>
-                      定位第 {row.line} 行
-                    </Button>
-                  )}
-                </div>
-              )}
+              {!compact &&
+                (row.category || (row.action === 'fill' && row.status === 'passed') || row.status === 'failed') && (
+                  <div
+                    className={cn(
+                      'text-muted-foreground flex flex-wrap items-center gap-1 text-xs leading-5',
+                      row.status === 'failed' && 'text-destructive',
+                      row.status === 'unknown' && 'text-status-warning-text',
+                    )}
+                  >
+                    <span>
+                      {reasons[row.category] ??
+                        (row.action === 'fill' && row.status === 'passed'
+                          ? '填写已送达，结果以独立检查为准'
+                          : '请核对当前窗口')}
+                    </span>
+                    {locate && (row.status === 'failed' || row.status === 'unknown') && (
+                      <Button size="xs" variant="link" onClick={() => locate(row.line)}>
+                        定位第 {row.line} 行
+                      </Button>
+                    )}
+                  </div>
+                )}
             </div>
           </li>
         );

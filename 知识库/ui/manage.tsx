@@ -7,6 +7,7 @@ import { Dialog,DialogContent,DialogDescription,DialogFooter,DialogHeader,Dialog
 import { Sheet,SheetContent,SheetDescription,SheetHeader,SheetTitle } from '@/components/ui/sheet';
 import { Spinner } from '@/components/ui/spinner';
 import { api,call,errorText,layerName,number,progressText,systems,time,type Hit,type Progress,type Status } from '@/lib/kb';
+import { ModelSettings } from './model-settings';
 
 function Versions({groups}:{groups:Status['groups']}){
   const scopes=['current','scan'] as const;
@@ -28,7 +29,7 @@ function Versions({groups}:{groups:Status['groups']}){
   </section>;
 }
 
-export function Management({open,close,status,progress,refresh}:{open:boolean;close:()=>void;status?:Status;progress?:Progress;refresh:()=>Promise<void>}){
+export function Management({open,close,status,progress,refresh,canWork}:{open:boolean;close:()=>void;status?:Status;progress?:Progress;refresh:()=>Promise<void>;canWork:boolean}){
   const [confirm,setConfirm]=useState(false),[busy,setBusy]=useState(false),[failure,setFailure]=useState('');
   const active=busy||!!status?.active;
   async function sync(rebuild=false){
@@ -38,10 +39,11 @@ export function Management({open,close,status,progress,refresh}:{open:boolean;cl
   }
   return <Sheet open={open} onOpenChange={on=>{if(!on){setConfirm(false);close();}}}>
     <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[480px]">
-      <SheetHeader className="gap-1 border-b"><SheetTitle className="flex items-center gap-2 text-base"><Database className="size-4"/>知识库管理</SheetTitle><SheetDescription className="text-xs">原文只读，索引和模型保存在这台 Mac。</SheetDescription></SheetHeader>
-      <div className="scrollbar-sleek min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
+      <SheetHeader className="gap-1 border-b"><SheetTitle className="flex items-center gap-2 text-base"><Database className="size-4"/>知识库管理</SheetTitle><SheetDescription className="text-xs">原文只读，文档索引保存在本机。</SheetDescription></SheetHeader>
+      <div className="scrollbar-sleek min-h-0 flex-1 space-y-6 overflow-y-auto p-4 [overflow-anchor:none]">
         {failure&&<Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert>}
         {!status?<Button onClick={()=>void refresh()} variant="outline">重新连接本地服务</Button>:<>
+          <ModelSettings current={status.preference} available={canWork} refresh={refresh}/>
           <section className="space-y-3">
             <div className="flex items-center gap-2"><FolderOpen className="size-4"/><h3 className="font-medium">文档与索引</h3><Badge className="ml-auto" variant="secondary">{status.watching?'自动同步':'手动同步'}</Badge></div>
             <p className="break-all rounded-md bg-muted px-3 py-2 font-mono text-xs">{status.root}</p>
@@ -55,21 +57,21 @@ export function Management({open,close,status,progress,refresh}:{open:boolean;cl
             </div>
             {status.warnings.map(w=><Alert key={w} variant="destructive"><AlertDescription>{w}</AlertDescription></Alert>)}
           </section>
-          <section className="space-y-3">
+          {status.preference.source==='local'&&<section className="space-y-3">
             <div className="flex items-center gap-2"><HardDrive className="size-4"/><h3 className="font-medium">本地模型</h3><Badge variant="outline" className="ml-auto">{status.runtime?'QMD 2.9.0':'未安装 QMD'}</Badge>{status.gpu&&<Badge variant="secondary">{status.gpu==='metal'?'Metal':status.gpu}</Badge>}</div>
             {status.models.map(m=>{
               const Icon=m.present?CheckCircle2:CircleAlert;
               return <div key={m.id} className="flex items-center gap-2"><Icon aria-hidden className="size-4 shrink-0 text-muted-foreground"/><div className="min-w-0 flex-1"><p className="text-[13px]">{m.id==='chat'?'问答':m.id==='rerank'?'精排':'向量化'}</p><p className="break-all font-mono text-[11px] text-muted-foreground">{m.file}</p></div><span className="text-xs text-muted-foreground">{m.loaded?'已加载':m.present?'已安装':'未安装'}</span></div>;
             })}
-            {(!status.runtime || status.models.some(m=>!m.present))&&<Alert><AlertTitle>可继续查看原文</AlertTitle><AlertDescription>请在安装工具目录运行 node tools/setup.mjs，完成后重启 Work 插件的 Worker。插件不会自行联网下载模型。</AlertDescription></Alert>}
-          </section>
+            {(!status.runtime || status.models.some(m=>!m.present))&&<Alert><AlertTitle>可继续查看原文</AlertTitle><AlertDescription>可在上方选择 Work 宿主模型。使用本地模型时，在源码目录运行 node tools/setup.mjs 后重启 Worker。</AlertDescription></Alert>}
+          </section>}
           <Versions groups={status.groups}/>
           <section className="space-y-2"><h3 className="font-medium">同步记录</h3>{!status.logs.length&&<p className="text-xs text-muted-foreground">尚无同步记录</p>}
             {status.logs.map(log=><div key={log.at} className="flex flex-wrap items-center gap-2 text-xs"><span className="tabular-nums text-muted-foreground">{time(log.at)}</span><span>{({open:'启动',manual:'手动',rebuild:'重建',watch:'自动'} as Record<string,string>)[log.source]}</span>{log.error?<span className="text-destructive">{log.error}</span>:<span className="ml-auto text-muted-foreground">更新 {log.changed} · 移除 {log.removed}</span>}</div>)}
           </section>
         </>}
       </div>
-      <Dialog open={confirm} onOpenChange={setConfirm}><DialogContent><DialogHeader><DialogTitle className="font-semibold">重建本地索引？</DialogTitle><DialogDescription className="text-sm leading-6 text-muted-foreground">会重新读取所有文档并生成向量。期间可以继续检索已就绪的原文，旧引用可能失效。不会修改原文件。</DialogDescription></DialogHeader><DialogFooter><Button size="sm" variant="outline" onClick={()=>setConfirm(false)}>取消</Button><Button size="sm" onClick={()=>void sync(true)}>开始重建</Button></DialogFooter></DialogContent></Dialog>
+      <Dialog open={confirm} onOpenChange={setConfirm}><DialogContent><DialogHeader><DialogTitle className="font-semibold">重建本地索引？</DialogTitle><DialogDescription className="text-sm leading-6 text-muted-foreground">会重新读取所有文档{status?.preference.source==='local'?'并按本地模型配置生成向量':'并重建全文索引'}。期间可以继续检索已就绪的原文，旧引用可能失效。不会修改原文件。</DialogDescription></DialogHeader><DialogFooter><Button size="sm" variant="outline" onClick={()=>setConfirm(false)}>取消</Button><Button size="sm" onClick={()=>void sync(true)}>开始重建</Button></DialogFooter></DialogContent></Dialog>
     </SheetContent>
   </Sheet>;
 }
@@ -80,7 +82,7 @@ export function TaskDialog({items,open,close,enabled}:{items:Hit[];open:boolean;
     setBusy(true);setFailure('');
     try {
       const {input}=await call<{input:string}>('evidence',{refs:items.map(({id,digest})=>({id,digest}))});
-      if(!api().host.has('work.openTask'))throw Error('任务入口已关闭，请在插件详情中启用知识库任务。');
+      if(!api().host?.has?.('work.openTask'))throw Error('任务入口已关闭，请在插件详情中启用知识库任务。');
       await api().host.call('work.openTask',{command:'kb-evidence',input,destination:'workbench'});
       close();
     }catch(e){setFailure(errorText(e));}finally{setBusy(false);}

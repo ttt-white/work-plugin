@@ -35,7 +35,7 @@ import { SelectField } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/class-names';
-import { active, states, type Mode, type Named } from './model.ts';
+import { active, groupLabel, states, type Mode, type Named } from './model.ts';
 import type { Workspace, Snapshot } from './workspace.ts';
 export type Props = { d: Workspace; s: Snapshot };
 export const icons: Record<Mode, LucideIcon> = { script: FileCode2, ai: Sparkles, yaml: FileText };
@@ -43,6 +43,8 @@ export const choices = (list: Named[], placeholder?: string) => [
   ...(placeholder === undefined ? [] : [{ value: '', label: placeholder }]),
   ...list.map((x) => ({ value: x.id, label: x.name })),
 ];
+export const groupChoices = (list: Named[], placeholder: string) =>
+  choices(list.map((group) => ({ id: group.id, name: groupLabel(group) })), placeholder);
 export const workers = (n: number) => Array.from({ length: n }, (_, i) => ({ value: String(i + 1), label: i + 1 + ' 个并行' }));
 export const toggle = <T,>(items: T[], value: T, on: boolean) =>
   on ? [...new Set([...items, value])] : items.filter((x) => x !== value);

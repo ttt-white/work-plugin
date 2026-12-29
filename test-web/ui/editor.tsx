@@ -34,7 +34,7 @@ import { Input } from '@/components/ui/input';
 import { SelectField } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Area, IconButton, Menu, Problem, Tabs, choices, type Props } from './kit.tsx';
-import { errorText, json, modes, scriptKey, scriptLabel } from './model.ts';
+import { errorText, groupLabel, json, modes, scriptKey, scriptLabel } from './model.ts';
 import { bodyKey, parseData } from './planning.ts';
 import { current, dirty } from './workspace.ts';
 
@@ -190,7 +190,7 @@ export function Editor({ d, s }: Props) {
       <header className="editor-bar flex shrink-0 flex-wrap items-center gap-1 px-3 py-2.5 sm:px-4">
         <div className="text-muted-foreground mr-auto flex min-w-0 items-center gap-1.5 text-xs">
           <FolderOpen aria-hidden className="size-3.5 shrink-0" />
-          <span className="max-w-32 truncate">{group?.name || '未分组'}</span>
+          <span className="max-w-32 truncate">{group ? groupLabel(group) : '未分组'}</span>
           <span className="text-muted-foreground/60">/</span>
           <span>{!c.id ? '新用例' : changed ? '未保存' : '已保存'}</span>
           {changed && <span className="bg-primary size-1.5 rounded-full" />}

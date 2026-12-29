@@ -99,6 +99,7 @@ export class Client {
   readonly work?: PanelAPI;
   source: Source = 'memory';
   display = '';
+  needsProject = false;
   readonly local = new LocalLibrary();
   visible = true;
   generation = 0;
@@ -118,8 +119,16 @@ export class Client {
   get canOpen() {
     return !!this.work?.host.has('work.openPage');
   }
+  get canChooseProject() {
+    return this.work?.surface === 'page' && this.work.host.has('work.openProjectPicker');
+  }
+  async chooseProject() {
+    if (!this.visible || !this.canChooseProject) throw Error('请在 Work 工作区中切换项目');
+    await this.work!.host.call('work.openProjectPicker');
+  }
   get unavailable() {
     if (!this.work) return '在 Work 中打开此插件后可连接测试服务。此处仅临时编辑，请及时导出。';
+    if (this.source === 'local') return '当前为编辑版。工作区授权用于保存用例，录制和执行还需要运行版插件及配套的 Work 网页测试服务。';
     if (this.work.api.minor < 7) return '录制和执行需要支持测试服务的 Work 版本。请先导出本地用例，升级后可重新导入。';
     return '请在 Work 中检查测试组件和当前项目的网页测试权限。';
   }
@@ -138,6 +147,16 @@ export class Client {
   }
   async open(panel = false) {
     if (!this.visible) throw Error('请在可见页面中刷新');
+    // Only the host can select a different project. Never use its display
+    // name as a storage key or as a replacement for the workspace identity.
+    if (!panel && this.work?.host.has('work.currentProject')) {
+      const generation = this.generation;
+      const project = await this.work.host.call('work.currentProject');
+      if (generation !== this.generation || !this.visible) throw Error('工作区权限已变化，请刷新后核对');
+      this.display = project?.displayName ?? '';
+      this.needsProject = !project;
+      if (!project) throw Error('请先选择并授权当前工作区项目。');
+    }
     if (!this.ready) {
       if (this.has('assets.list') || (panel && this.has('reports.list'))) this.source = 'runner';
       else if (
@@ -145,7 +164,8 @@ export class Client {
         this.work.host.has('storage.get') &&
         this.work.host.has('storage.set')
       ) {
-        this.display = await this.local.connect(this.work);
+        const name = await this.local.connect(this.work);
+        this.display ||= name;
         this.source = 'local';
       }
       // Wait for initial permission if a Work editor starts with no grants.

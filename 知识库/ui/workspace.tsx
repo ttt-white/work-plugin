@@ -1,5 +1,5 @@
 import { useCallback,useEffect,useRef,useState } from 'react';
-import { ArrowUp,ArrowUpRight,Database,Expand,FilePlus2,FolderTree,HardDrive,Library,LockKeyhole,MessageCircle,MessageSquarePlus,PanelLeft,Search,Square,X } from 'lucide-react';
+import { ArrowUp,ArrowUpRight,Cpu,Database,Expand,FilePlus2,FolderTree,HardDrive,Library,LockKeyhole,MessageCircle,MessageSquarePlus,PanelLeft,Search,SearchCheck,Square,X } from 'lucide-react';
 import { Alert,AlertDescription,AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Field,FieldLabel } from '@/components/ui/field';
@@ -8,7 +8,8 @@ import { Sheet,SheetContent,SheetDescription,SheetHeader,SheetTitle } from '@/co
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/class-names';
-import { api,call,empty,errorText,keyOf,layers,number,progressText,snapshotWarning,systems,type EventMessage,type Focus,type Hit,type Progress,type Result,type Scope,type Status,type Turn } from '@/lib/kb';
+import { api,call,empty,errorText,keyOf,layers,local,modelKey,modelName,number,progressText,snapshotWarning,systems,type EventMessage,type Focus,type Hit,type Progress,type Result,type Scope,type Status,type Turn } from '@/lib/kb';
+import { retrieveWithWork,supportsWorkModel } from '@/lib/work-model';
 import brandMark from '../src/knowledge-base.svg?inline';
 import { Catalog,Reader } from './library';
 import { Management,TaskDialog } from './manage';
@@ -20,10 +21,10 @@ const suggested:Record<string,string[]>={
   DMP:['工单已启动，为什么自动调度没有派工？','队列排第一的托盘一定先搬吗？'],
   FMS:['修改工艺后，原订单为什么还显示旧程序？','独立 Web 和宿主插件的订单操作有什么区别？'],
 };
-const modes=[{name:'ask',title:'智能问答',Icon:MessageCircle},{name:'search',title:'全文搜索',Icon:Search}] as const;
+const modes=[{name:'ask',title:'智能问答',Icon:MessageCircle},{name:'retrieve',title:'智能检索',Icon:SearchCheck},{name:'search',title:'全文搜索',Icon:Search}] as const;
 function useConnection(){
   const [status,setStatus]=useState<Status>(),[progress,setProgress]=useState<Progress>(),[failure,setFailure]=useState('');
-  const [canTask,setTask]=useState(false),[canPage,setPage]=useState(false),[visible,setVisible]=useState(true);
+  const [canTask,setTask]=useState(false),[canPage,setPage]=useState(false),[canWork,setWork]=useState(false),[visible,setVisible]=useState(true);
   const sequence=useRef(0);
   const refresh=useCallback(async()=>{
     const n=++sequence.current;
@@ -33,7 +34,7 @@ function useConnection(){
   useEffect(()=>{
     try {
       const work=api();
-      const permissions=()=>{setTask(work.host.has('work.openTask'));setPage(work.host.has('work.openPage'));};
+      const permissions=()=>{setTask(!!work.host?.has?.('work.openTask'));setPage(!!work.host?.has?.('work.openPage'));setWork(supportsWorkModel());};
       permissions();
       const listeners=[work.on('host.methodsChanged',permissions),work.on('visibility.changed',e=>{setVisible(e.visible);if(e.visible)permissions();})];
       return ()=>listeners.forEach(l=>l.dispose());
@@ -48,7 +49,8 @@ function useConnection(){
         if(p.phase==='idle'){void refresh();return;}
         setProgress(p);setStatus(s=>s?{...s,active:true}:s);
       });
-      return ()=>{progress.dispose();sequence.current++;};
+      const configured=api().plugin.on('kb.configured',()=>void refresh());
+      return ()=>{progress.dispose();configured.dispose();sequence.current++;};
     }catch(e){setFailure(errorText(e));}
   },[refresh,visible]);
   useEffect(()=>{
@@ -56,17 +58,20 @@ function useConnection(){
     const timer=setInterval(()=>void refresh(),status?.active?1800:35000);
     return ()=>clearInterval(timer);
   },[refresh,status?.active,visible,failure]);
-  return {status,progress,failure,refresh,canPage,canTask,visible};
+  return {status,progress,failure,refresh,canPage,canTask,canWork,visible};
 }
 
 export function Workspace({panel=false}:{panel?:boolean}){
-  const {status,progress,failure,refresh,canPage,canTask,visible}=useConnection();
+  const {status,progress,failure,refresh,canPage,canTask,canWork,visible}=useConnection();
+  const preference=status?.preference??local;
+  const usingWork=preference.source==='work';
+  const selectedKey=modelKey(preference);
   const [scope,setScope]=useState<Scope>({system:'',layer:'current'}),[mode,setMode]=useState<Turn['mode']>('ask');
   const [turns,setTurns]=useState<Turn[]>([]),[query,setQuery]=useState(''),[selection,setSelection]=useState<Hit[]>([]);
   const [catalog,setCatalog]=useState(true),[mobile,setMobile]=useState(false),[manage,setManage]=useState(false),[task,setTask]=useState(false);
   const [problem,setProblem]=useState(''),[reading,setReading]=useState<{focus:Focus;terms:string[]}>();
   const queryRef=useRef<HTMLTextAreaElement>(null),scroll=useRef<HTMLDivElement>(null),last=useRef<HTMLDivElement>(null);
-  const active=useRef<{requestId:string;ctrl:AbortController}|null>(null);
+  const active=useRef<{requestId:string;ctrl:AbortController;modelKey?:string;usingWork:boolean}|null>(null);
   const [busy,setBusy]=useState(false);
   const dirty=useRef(false);
   const patch=useCallback((id:string,data:Partial<Turn>)=>setTurns(prev=>prev.map(t=>t.requestId===id?{...t,...data}:t)),[]);
@@ -75,11 +80,14 @@ export function Workspace({panel=false}:{panel?:boolean}){
     active.current=null;now.ctrl.abort();setBusy(false);patch(now.requestId,{phase:'stopped'});
     void call('cancel',{requestId:now.requestId}).catch(()=>{});
   },[patch]);
-  useEffect(()=>{if(!visible)stop();},[visible,stop]);
+  useEffect(()=>{
+    const current=active.current;
+    if(!visible || (current?.modelKey && current.modelKey!==selectedKey) || (current?.usingWork && !canWork))stop();
+  },[visible,stop,selectedKey,canWork]);
   useEffect(()=>{
     try {
       const work=api();
-      if(work.host.has('storage.get'))void work.storage.get('kb.scope.'+(panel?'panel':'page')).then(data=>{
+      if(work.host?.has?.('storage.get'))void work.storage.get('kb.scope.'+(panel?'panel':'page')).then(data=>{
         if(!data || typeof data!=='object' || Array.isArray(data)||dirty.current)return;
         const {system}=data;
         // Only persist the system. Each new session starts with the current documents.
@@ -100,20 +108,23 @@ export function Workspace({panel=false}:{panel?:boolean}){
   },[patch,panel]);
   function change(next:Scope){
     dirty.current=true;setScope(next);
-    try {if(api().host.has('storage.set'))void api().storage.set('kb.scope.'+(panel?'panel':'page'),{system:next.system}).catch(()=>{});}catch{/* filters remain usable without a storage grant */}
+    try {if(api().host?.has?.('storage.set'))void api().storage.set('kb.scope.'+(panel?'panel':'page'),{system:next.system}).catch(()=>{});}catch{/* filters remain usable without a storage grant */}
   }
   async function submit(text=query,kind=mode,range=scope){
     const question=text.trim();if(!question || active.current)return;
     const requestId=Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16).padStart(8,'0')).join('');
-    const ctrl=new AbortController();active.current={requestId,ctrl};setBusy(true);setProblem('');dirty.current=true;
-    const history=turns.filter(t=>t.mode==='ask' && t.phase==='done' && t.scope.system===range.system && t.scope.layer===range.layer).slice(-3).map(t=>t.question);
-    setTurns(prev=>[...prev.slice(-19),{...empty,question,mode:kind,phase:'working',scope:range,requestId}]);
+    const ctrl=new AbortController();active.current={requestId,ctrl,modelKey:kind!=='search'?selectedKey:undefined,usingWork:kind!=='search'&&usingWork};setBusy(true);setProblem('');dirty.current=true;
+    const history=kind!=='ask'?[]:turns.filter(t=>t.mode==='ask' && t.phase==='done' && t.scope.system===range.system && t.scope.layer===range.layer && modelKey(t.preference)===selectedKey && (!usingWork||t.engine==='work')).slice(-3).map(t=>t.question);
+    setTurns(prev=>[...prev.slice(-19),{...empty,question,mode:kind,phase:'working',scope:range,requestId,preference}]);
     if(query.trim()===question)setQuery('');
     requestAnimationFrame(()=>{last.current?.scrollIntoView({block:'start'});});
     try {
-      const result=await call<Result>(kind,{query:question,requestId,...range,history,keyword:kind==='search'},ctrl.signal);
+      const input={query:question,requestId,...range,history,searchOnly:kind==='retrieve'};
+      const result=kind!=='search' && preference.source==='work'
+        ?await retrieveWithWork(input,preference,ctrl.signal,result=>patch(requestId,{...result,phase:'review'}))
+        :await call<Result>(kind==='ask'?'ask':'search',{...input,keyword:kind==='search'},ctrl.signal);
       if(!ctrl.signal.aborted)patch(requestId,{...result,phase:'done'});
-    } catch(e){if(!ctrl.signal.aborted)patch(requestId,{problem:errorText(e),phase:'error'});}
+    } catch(e){if(!ctrl.signal.aborted)patch(requestId,{...empty,problem:errorText(e),phase:'error'});}
     finally {if(requestId===active.current?.requestId){active.current=null;setBusy(false);}}
   }
   function pick(h:Hit){
@@ -133,10 +144,11 @@ export function Workspace({panel=false}:{panel?:boolean}){
   const messages=mode==='ask'?(suggested[scope.system||'all']||[]):['工单','ModifyPalletLocation','自动调度'];
   const sidebar=<Catalog scope={scope} generation={status?.generation} open={read} selected={reading?.focus.path}/>;
   const submitBlocked=!query.trim() || !!failure || !status?.total || !status.available;
+  const engineLabel=mode==='search'?'全文检索':usingWork?(canWork?'Work 宿主模型':'Work 不可用 · 仅全文检索'):status?.ready?'混合检索已就绪':'全文检索';
   const composer=<div className="space-y-2.5">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="inline-flex items-center gap-0.5 rounded-lg bg-muted p-0.5" aria-label="检索方式">
-        {modes.map(({name,title,Icon})=><Button key={name} size="toolbar" className={cn('px-2.5',mode===name&&'bg-background shadow-xs hover:bg-background')} variant={name===mode?'ghost':'ghost-muted'} aria-pressed={name===mode} onClick={()=>{setMode(name);queryRef.current?.focus();}}><Icon data-icon="inline-start"/>{title}</Button>)}
+      <div className="inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-muted p-0.5" aria-label="检索方式">
+        {modes.map(({name,title,Icon})=><Button key={name} size="toolbar" className={cn('gap-1 has-[>svg]:px-1.5 sm:gap-1.5 sm:has-[>svg]:px-2',mode===name&&'bg-background shadow-xs hover:bg-background')} variant={name===mode?'ghost':'ghost-muted'} aria-pressed={name===mode} onClick={()=>{setMode(name);queryRef.current?.focus();}}><Icon data-icon="inline-start"/>{title}</Button>)}
       </div>
       <div className="flex min-w-0 flex-wrap gap-1.5">
         <SelectField label="业务系统" value={scope.system} change={system=>change({...scope,system})} options={{'':'全部系统',CPS:'CPS',DMP:'DMP',FMS:'FMS'}} className="h-8 w-auto gap-2 text-xs"/>
@@ -148,13 +160,15 @@ export function Workspace({panel=false}:{panel?:boolean}){
       <Field className="gap-1">
         <FieldLabel className="sr-only" htmlFor="kb-query">{mode==='ask'?'输入业务问题':'输入检索词'}</FieldLabel>
         <Textarea ref={queryRef} variant="plain" id="kb-query" rows={initialized?1:panel?3:2} className={cn('scrollbar-sleek max-h-40 w-full resize-none bg-transparent px-0.5 text-[14px] leading-6 placeholder:text-muted-foreground/80',initialized?'min-h-7':'min-h-14 sm:text-[15px]')}
-          placeholder={mode==='search'?'搜索业务词、接口路径、类名或表名…':initialized?'继续追问，或输入新问题…':'描述业务场景或异常现象…'}
+          placeholder={mode==='search'?'搜索业务词、接口路径、类名或表名…':mode==='retrieve'?'描述要找的资料，只返回相关原文…':initialized?'继续追问，或输入新问题…':'描述业务场景或异常现象…'}
           maxLength={600} value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.altKey){e.preventDefault();if(!submitBlocked&&!busy)void submit();}}}/>
       </Field>
       <div className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-        <LockKeyhole className="size-3.5"/><span>仅本机</span>
+        {mode==='search'?<><LockKeyhole className="size-3.5"/><span>仅本机</span></>:<Button variant="ghost-muted" size="xs" aria-label="配置检索模型" title={modelName(preference)} className="min-w-0 max-w-[75%] shrink px-1 text-[11px] sm:max-w-[50%]" onClick={()=>setManage(true)}>
+          {usingWork?<Cpu data-icon="inline-start"/>:<LockKeyhole data-icon="inline-start"/>}<span className="truncate">{usingWork?modelName(preference):'仅本机 · 本地模型'}</span>
+        </Button>}
         {query.length>480?<span>{query.length}/600</span>:<span className="hidden sm:inline">· Enter 提交，Shift + Enter 换行</span>}
-        {busy?<Button aria-label="停止生成" className="ml-auto" size="icon-round-compact" variant="outline" onClick={stop}><Square data-icon="inline-start" className="size-3 fill-current"/></Button>:<Button className="ml-auto" size="icon-round-compact" disabled={submitBlocked} aria-label={mode==='ask'?'提交问题':'开始搜索'} onClick={()=>void submit()}>{mode==='ask'?<ArrowUp data-icon="inline-start"/>:<Search data-icon="inline-start"/>}</Button>}
+        {busy?<Button aria-label="停止生成" className="ml-auto" size="icon-round-compact" variant="outline" onClick={stop}><Square data-icon="inline-start" className="size-3 fill-current"/></Button>:<Button className="ml-auto" size="icon-round-compact" disabled={submitBlocked} aria-label={mode==='ask'?'提交问题':mode==='retrieve'?'开始检索':'开始搜索'} onClick={()=>void submit()}>{mode==='ask'?<ArrowUp data-icon="inline-start"/>:<Search data-icon="inline-start"/>}</Button>}
       </div>
     </div>
   </div>;
@@ -165,7 +179,7 @@ export function Workspace({panel=false}:{panel?:boolean}){
       <h1 className="flex min-w-0 items-center gap-1.5 truncate text-sm font-semibold"><img data-kb-icon="header" className="size-5 shrink-0" src={brandMark} alt=""/>{panel?'知识库':'业务知识库'}</h1>
       <div className="ml-auto flex items-center gap-1">
         {initialized&&<Button variant="ghost-muted" size="icon-toolbar" aria-label="新对话" title="新对话" onClick={reset}><MessageSquarePlus data-icon="inline-start"/></Button>}
-        {status&&<span className={cn('mr-1 hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex',panel&&'sm:hidden')}>{status.active?<Spinner className="size-3"/>:<HardDrive className="size-3.5"/>}{status.active?progressText(progress):status.ready?'混合检索已就绪':'全文检索'}</span>}
+        {status&&<span className={cn('mr-1 hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex',panel&&'sm:hidden')}>{status.active?<Spinner className="size-3"/>:<HardDrive className="size-3.5"/>}{status.active?progressText(progress):engineLabel}</span>}
         <Button variant="ghost-muted" size="toolbar" aria-label="知识库管理" title="知识库管理" className="px-1.5" onClick={()=>setManage(true)}>{panel&&status?.active?<Spinner data-icon="inline-start"/>:<Database data-icon="inline-start"/>}<span className={panel?'sr-only':'hidden sm:inline'}>管理</span></Button>
         {panel&&canPage&&<Button size="icon-toolbar" variant="ghost-muted" aria-label="打开知识库整页" onClick={()=>void expand()}><Expand data-icon="inline-start"/></Button>}
       </div>
@@ -180,15 +194,15 @@ export function Workspace({panel=false}:{panel?:boolean}){
             {initialized?turns.map((t,i)=><div key={t.requestId} ref={i===turns.length-1?last:null} className="scroll-mt-1 border-b last:border-b-0"><Reply turn={t} latest={i===turns.length-1} selected={selection} pick={pick} read={read} retry={()=>void submit(t.question,t.mode,t.scope)}/></div>):<div className={cn('py-5',panel?'':'my-auto sm:py-12')}>
               {!panel&&<div className="mb-7 flex flex-col items-center gap-2 text-center">
                 <img data-kb-icon="welcome" className="mb-1 size-14" src={brandMark} alt=""/>
-                <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">{mode==='ask'?'你想了解哪条业务规则？':'从业务文档中查找原文'}</h2>
-                <p className="flex flex-wrap items-center justify-center gap-1.5 text-xs leading-5 text-muted-foreground sm:text-[13px]">{status?<>当前范围 {number(inScope)} 份 · 全库 {number(status.total)} 份 · {status.models[2]?.loaded?'本地问答已就绪':status.active?'本地服务准备中':'可查阅原文'}</>:failure?'请检查本地服务':'正在连接本地服务…'}</p>
+                <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">{mode==='ask'?'你想了解哪条业务规则？':mode==='retrieve'?'按业务场景查找相关原文':'从业务文档中查找原文'}</h2>
+                <p className="flex flex-wrap items-center justify-center gap-1.5 text-xs leading-5 text-muted-foreground sm:text-[13px]">{status?<>当前范围 {number(inScope)} 份 · 全库 {number(status.total)} 份 · {mode==='search'?'仅本机':usingWork?(canWork?'提交后由 Work 确认':'Work 接口不可用'):mode==='retrieve'?engineLabel:status.models[2]?.loaded?'本地问答已就绪':status.active?'本地服务准备中':'可查阅原文'}</>:failure?'请检查本地服务':'正在连接本地服务…'}</p>
               </div>}
               {composer}
               <section className="mt-6 space-y-1">
                 <div className="mb-2 flex items-center gap-1.5 px-1.5 text-xs font-medium text-muted-foreground"><Library className="size-3.5"/>{mode==='ask'?'试试这样问':'常用检索词'}</div>
                 {messages.map(m=><Button key={m} variant="ghost" className="h-auto w-full min-w-0 justify-between gap-2 whitespace-normal px-2 py-2 text-left text-[13px] leading-5 font-normal" onClick={()=>{setQuery(m);queryRef.current?.focus();}}><span>{m}</span><ArrowUpRight data-icon="inline-end" className="size-3.5 text-muted-foreground"/></Button>)}
               </section>
-              {panel&&<p className="mt-4 border-t px-1 pt-3 text-[11px] leading-5 text-muted-foreground">{status?.active?progressText(progress):status?number(status.total)+' 份文档 · '+(status.ready?'混合检索':'全文检索'):'本地服务连接中'}</p>}
+              {panel&&<p className="mt-4 border-t px-1 pt-3 text-[11px] leading-5 text-muted-foreground">{status?.active?progressText(progress):status?number(status.total)+' 份文档 · '+engineLabel:'本地服务连接中'}</p>}
             </div>}
           </div>
         </div>
@@ -204,7 +218,7 @@ export function Workspace({panel=false}:{panel?:boolean}){
       <SheetHeader className="sr-only"><SheetTitle>浏览目录</SheetTitle><SheetDescription>按系统和模块查看文档</SheetDescription></SheetHeader><div className="min-h-0 flex-1 pt-6">{sidebar}</div>
     </SheetContent></Sheet>
     <Reader focus={reading?.focus||null} terms={reading?.terms||[]} close={()=>setReading(undefined)}/>
-    <Management open={manage} close={()=>setManage(false)} status={status} progress={progress} refresh={refresh}/>
+    <Management open={manage} close={()=>setManage(false)} status={status} progress={progress} refresh={refresh} canWork={canWork}/>
     <TaskDialog open={task} close={()=>setTask(false)} items={selection} enabled={canTask}/>
   </main>;
 }

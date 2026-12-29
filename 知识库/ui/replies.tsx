@@ -7,7 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Empty,EmptyDescription,EmptyHeader,EmptyMedia,EmptyTitle } from '@/components/ui/empty';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/class-names';
-import { focusHit,keyOf,layerName,layers,type Hit,type Focus,type Turn } from '@/lib/kb';
+import { focusHit,keyOf,layerName,layers,modelName,type Hit,type Focus,type Turn } from '@/lib/kb';
 import { Marked } from './library';
 
 type Reading=(focus:Focus,terms:string[])=>void;
@@ -41,8 +41,9 @@ function Evidence({hit:h,index,terms,read,checked,pick,disabled}:{hit:Hit;index:
 export function Reply({turn,latest,selected,pick,read,retry}:{turn:Turn;latest:boolean;selected:Hit[];pick:(h:Hit)=>void;read:Reading;retry:()=>void}){
   const [show,setShow]=useState(false),[more,setMore]=useState(false);
   const expanded=latest||show;
-  const pending=['working','first','ranked','answer'].includes(turn.phase);
-  const first=turn.phase==='first';
+  const pending=['working','first','review','ranked','answer'].includes(turn.phase);
+  const first=turn.phase==='first'||turn.phase==='review';
+  const work=turn.mode!=='search'&&turn.preference.source==='work';
   const visible=more?turn.hits:turn.hits.slice(0,5);
   const excerpt=turn.quote,source=excerpt&&turn.hits[excerpt.ref-1];
   const SearchIcon=turn.mode==='ask'?MessageCircle:Search;
@@ -51,12 +52,13 @@ export function Reply({turn,latest,selected,pick,read,retry}:{turn:Turn;latest:b
     {expanded&&<div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span>{turn.scope.system||'全部系统'} · {layers[turn.scope.layer]}</span>
-        {turn.timing&&<span className="tabular-nums">检索 {Math.round(turn.timing.total)} ms{turn.timing.answer?' · 回答 '+(turn.timing.answer/1000).toFixed(1)+' s':''}</span>}
-        {pending&&<span className="flex items-center gap-1.5" role="status"><Spinner className="size-3"/>{turn.phase==='working'?'正在检索':first?'正在精排':'本地回答中'}</span>}
+        {turn.timing&&<span className="tabular-nums">{work?'本机检索':'检索'} {Math.round(turn.timing.total)} ms{turn.timing.answer?' · 回答 '+(turn.timing.answer/1000).toFixed(1)+' s':''}</span>}
+        {turn.engine==='work'&&<span className="max-w-full truncate" title={modelName(turn.preference)}>{modelName(turn.preference)}</span>}
+        {pending&&<span className="flex items-center gap-1.5" role="status"><Spinner className="size-3"/>{turn.phase==='working'?'正在检索':work?'等待 Work 确认和检索':first?'正在精排':'本地回答中'}</span>}
         {turn.phase==='stopped'&&<span>已停止</span>}
       </div>
       {turn.problem&&<Alert variant="destructive"><AlertDescription>{turn.problem}</AlertDescription></Alert>}
-      {(turn.phase==='error'||turn.phase==='stopped')&&latest&&<Button variant="outline" size="toolbar" onClick={retry}><RotateCcw data-icon="inline-start"/>重试</Button>}
+      {(turn.phase==='error'||turn.phase==='stopped'||(work && turn.phase==='done' && turn.engine!=='work'))&&latest&&<Button variant="outline" size="toolbar" onClick={retry}><RotateCcw data-icon="inline-start"/>重试</Button>}
       {turn.warnings.map(w=><p key={w} role="status" className="text-xs leading-5 text-muted-foreground">{w}</p>)}
       {excerpt&&source&&<div className="space-y-1.5 rounded-r-lg border-l-2 border-primary/60 bg-muted/40 px-3 py-2 text-[13px] leading-6 [overflow-wrap:anywhere]">
         <Button size="inline" variant="link" className="h-auto max-w-full justify-start text-xs" onClick={()=>read(focusHit(source),turn.terms)} aria-label={'核对原文摘录 '+source.title}>

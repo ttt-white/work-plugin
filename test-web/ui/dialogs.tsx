@@ -17,7 +17,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { AssetEditor } from './assets.tsx';
-import { Blank, Pick, Popup, Primary, Problem, TextField, Tick, choices, toggle, type Props } from './kit.tsx';
+import { Blank, Pick, Popup, Primary, Problem, TextField, Tick, groupChoices, toggle, type Props } from './kit.tsx';
 import {
   browsers,
   dateText,
@@ -202,7 +202,7 @@ function Metadata({ s, d }: Props) {
     >
       <Pick
         label="所属分组"
-        options={choices(s.assets.projects, '未分组')}
+        options={groupChoices(s.assets.projects, '未分组')}
         value={copy.projectID}
         change={(projectID) => set({ ...copy, projectID })}
       />
@@ -238,7 +238,7 @@ function Move({ d, s, revision }: Props & { revision: string }) {
         </Primary>
       }
     >
-      <Pick label="目标分组" value={id} options={choices(s.assets.projects, '未分组')} change={pick} />
+      <Pick label="目标分组" value={id} options={groupChoices(s.assets.projects, '未分组')} change={pick} />
       {selected.some((id) => dirty(s, id)) && <p className="hint">请先保存选中用例的修改。</p>}
     </Popup>
   );

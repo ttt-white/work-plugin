@@ -1,16 +1,18 @@
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { realpathSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 const root = resolve(import.meta.dirname, '../..');
-const host = resolve(process.env.WORK_ROOT || join(root, '../../应用/chat'));
+const host = realpathSync(resolve(process.env.WORK_ROOT || join(root, '../../应用/chat')));
 const dir = mkdtempSync(join(tmpdir(), 'trial-work-'));
 try {
   const file = join(dir, 'overlay.json');
   writeFileSync(
     file,
     JSON.stringify({
-      Replace: { [join(host, 'internal/backend/test_trial_package_test.go')]: join(import.meta.dirname, 'work_test.go') },
+      Replace: {
+        [join(host, 'internal/backend/test_trial_package_test.go')]: join(import.meta.dirname, 'work_test.go'),
+      },
     }),
   );
   execFileSync(

@@ -411,3 +411,81 @@ test('菜单临时容量不足时保留页面编辑，释放旧缓存，避免�
   assert.equal(current(d.snapshot()).script.length, 140000);
   assert.match(d.snapshot().notice, /临时容量/);
 });
+
+test('工作区授权前不读取用例或创建草稿，授权后使用别名，撤权后不显示原项目', async (t) => {
+  let project = null;
+  const { client, d, emit, count, calls, assets } = fake(t, {
+    methods: {
+      'work.currentProject': () => project,
+      'work.openProjectPicker': () => ({ opened: true }),
+    },
+  });
+  client.work.surface = 'page';
+  await turn();
+  assert.equal(client.needsProject, true);
+  assert.equal(count('assets.list'), 0);
+  assert.equal(count('reports.list'), 0);
+  assert.deepEqual(d.snapshot().drafts, {});
+  d.chooseProject();
+  await turn();
+  assert.deepEqual(calls.at(-1), { method: 'work.openProjectPicker', payload: undefined });
+  project = { displayName: '聊天工作区' };
+  emit('host.methodsChanged');
+  await turn();
+  assert.equal(client.display, '聊天工作区');
+  assert.equal(client.needsProject, false);
+  assert.equal(current(d.snapshot()).id, assets.cases[0].id);
+  d.edit({ name: '修改尚未保存' });
+  d.chooseProject();
+  assert.match(d.snapshot().error, /未保存/);
+  assert.equal(count('work.openProjectPicker'), 1);
+  project = null;
+  emit('host.methodsChanged');
+  await turn();
+  assert.equal(client.needsProject, true);
+  assert.equal(client.display, '');
+  assert.equal(d.snapshot().assets.cases.length, 0);
+  assert.equal(d.snapshot().reports.total, 0);
+  project = { displayName: '更名后的聊天工作区' };
+  emit('host.methodsChanged');
+  await turn();
+  assert.equal(client.display, project.displayName);
+  assert.equal(current(d.snapshot()).name, '修改尚未保存');
+  d.patch({ jobId: 'recording' });
+  d.chooseProject();
+  assert.match(d.snapshot().error, /录制/);
+  assert.equal(count('work.openProjectPicker'), 1);
+});
+
+test('同名工作区按原有身份读取旧库，老版宿主仍可直接读取当前项目', async () => {
+  const library = new Map();
+  const open = (workspaceId, modern) => {
+    const methods = {
+      'workspace.readContext': () => ({ workspaceId, displayName: '原目录名' }),
+      'storage.get': () => {},
+      'storage.set': () => {},
+      ...(modern && { 'work.currentProject': () => ({ displayName: '同名项目' }), 'work.openProjectPicker': () => ({ opened: true }) }),
+    };
+    return new Client({
+      surface: 'page',
+      host: { has: (name) => name in methods, call: async (name) => methods[name]() },
+      storage: { get: async (key) => structuredClone(library.get(key)), set: async (key, value) => library.set(key, value) },
+    });
+  };
+  const legacy = open('chat', false);
+  const initial = await legacy.open();
+  assert.equal(legacy.canChooseProject, false);
+  assert.equal(legacy.display, '原目录名');
+  await legacy.write('assets.save', { case: { ...orderExample('default'), name: '11' } }, initial.revision);
+  const chat = open('chat', true);
+  const testProject = open('test', true);
+  const saved = await chat.open();
+  assert.equal(saved.cases[0].name, '11');
+  assert.equal(saved.projects[0].name, '默认项目');
+  assert.equal(saved.projects[0].id, 'default');
+  assert.equal(chat.local.key, legacy.local.key);
+  assert.equal((await testProject.open()).cases.length, 0);
+  assert.equal(chat.display, testProject.display);
+  assert.notEqual(chat.local.key, testProject.local.key);
+  assert.equal(library.size, 1);
+});

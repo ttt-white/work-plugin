@@ -24,6 +24,13 @@ export type Disposable = { dispose(): void };
 export type Listener<T> = (event: T) => void | Promise<void>;
 export type RequestOptions = { signal?: AbortSignal };
 
+/** Optional Work knowledge retrieval extension. The host retains account details
+ * and obtains a one-use review before submitting the scoped passages. */
+export type KnowledgeModel = { agent: string; model: string; label: string; default: boolean };
+export type KnowledgeCandidate = { id: number; title: string; lines: string[] };
+export type KnowledgeRequest = { agent: string; model: string; question: string; candidates: KnowledgeCandidate[] };
+export type KnowledgeResponse = { cancelled: true } | { text: string };
+
 /** work-plugin.json 顶层的 automationActions 条目。由用户选择任务成功后执行的动作。 */
 export type AutomationAction = FeatureOptions & { id: string; title: string; handler: 'storage.receive' | 'worklog.summarize' };
 export type AutomationReceipt = { runId: string; title: string; status: 'completed'; completedAt: number; result: string };
@@ -93,6 +100,8 @@ export interface PanelAPI extends PluginAPI {
   /** 右侧面板、左侧菜单整页或自定义编辑器。 */
   readonly surface: PanelSurface;
   readonly host: PluginAPI['host'] & {
+    call(method: 'knowledge.models', params?: { refresh: boolean }): Promise<KnowledgeModel[]>;
+    call(method: 'knowledge.retrieve', params: KnowledgeRequest, options?: RequestOptions): Promise<KnowledgeResponse>;
     /** 仅限可见右侧面板的用户操作，打开同一面板已声明的左侧菜单整页。 */
     call(method: 'work.openPage'): Promise<{ opened: true }>;
     /** Opens the native task review. Launching and scheduling still require explicit approval. */

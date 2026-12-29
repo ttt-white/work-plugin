@@ -4,9 +4,42 @@ import { desktopPage, desktopPanel, hostSamples, sampleRun } from '../ui/shared/
 import { sample } from '../ui/plan.ts';
 const read = (name, editor) =>
   readFileSync(new URL('../dist/' + (editor ? 'editor/' : '') + 'test-desktop/' + name, import.meta.url), 'utf8');
+// Work theme tokens used by the iframe, including the card and input surfaces.
 const colors = {
-  light: ['#fff', '#0a0a0a', '#171717', '#fafafa', '#f5f5f5', '#696969', '#e5e5e5', '#16a34a', '#b45309', '#dc2626', '#a1a1a1'],
-  dark: ['#0a0a0a', '#fafafa', '#e5e5e5', '#171717', '#262626', '#a3a3a3', '#333', '#4ade80', '#fbbf24', '#f87171', '#737373'],
+  light: {
+    background: '#fff',
+    foreground: '#0a0a0a',
+    card: '#fff',
+    primary: '#171717',
+    'primary-foreground': '#fafafa',
+    muted: '#f5f5f5',
+    'muted-foreground': '#696969',
+    accent: '#f5f5f5',
+    border: '#e5e5e5',
+    input: '#e5e5e5',
+    ring: '#a3a3a3',
+    'status-success': '#15803d',
+    'status-warning': '#f59e0b',
+    'status-warning-text': '#b45309',
+    destructive: '#dc2626',
+  },
+  dark: {
+    background: '#0a0a0a',
+    foreground: '#f5f5f5',
+    card: '#171717',
+    primary: '#e5e5e5',
+    'primary-foreground': '#171717',
+    muted: '#262626',
+    'muted-foreground': '#a3a3a3',
+    accent: '#404040',
+    border: '#ffffff12',
+    input: '#ffffff26',
+    ring: '#737373',
+    'status-success': '#4ade80',
+    'status-warning': '#fbbf24',
+    'status-warning-text': '#facc15',
+    destructive: '#f87171',
+  },
 };
 function install(methods, surface, theme, tokens, visible, legacy) {
   const listeners = new Map();
@@ -40,19 +73,7 @@ function install(methods, surface, theme, tokens, visible, legacy) {
   };
   document.documentElement.className = theme;
   document.documentElement.style.colorScheme = theme;
-  [
-    'background',
-    'foreground',
-    'primary',
-    'primary-foreground',
-    'muted',
-    'muted-foreground',
-    'border',
-    'status-success',
-    'status-warning-text',
-    'destructive',
-    'ring',
-  ].forEach((key, i) => document.documentElement.style.setProperty('--work-' + key, tokens[i]));
+  for (const [key, value] of Object.entries(tokens)) document.documentElement.style.setProperty('--work-' + key, value);
 }
 export const controls = [
   { name: '测试名称', kind: 'fill', role: '输入框' },
@@ -194,8 +215,16 @@ export async function fixture(
     await click('读取窗口');
     await frame.getByText('工作台专用测试窗口', { exact: true }).waitFor();
   };
-  const check = async () =>
-    assert.equal(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, 'horizontal overflow');
+  // The page and navigation scroll independently. Checking only the outer
+  // document misses content cut off by an overflowing workspace or dialog.
+  const check = async () => {
+    const overflow = await frame.evaluate(() =>
+      [...document.querySelectorAll('html, main, nav, aside, header, section, [role="dialog"], ul, ol')]
+        .filter((node) => node.clientWidth && node.scrollWidth > node.clientWidth + 1)
+        .map((node) => [node.tagName, node.getAttribute('aria-label'), node.clientWidth, node.scrollWidth]),
+    );
+    assert.deepEqual(overflow, [], 'horizontal overflow');
+  };
   const capture = async (name) => {
     if (!process.env.DESKTOP_PREVIEWS) return;
     mkdirSync(process.env.DESKTOP_PREVIEWS, { recursive: true });

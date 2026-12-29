@@ -27,17 +27,34 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/class-names';
 import type { Frame, ImageRequest, Replay, ReplayClient } from '../contracts/replay.ts';
-import { active, checkedImage, duration, failed, failureIndex, sourceLabel, statusText, timing, usage } from './timeline.ts';
+import {
+  active,
+  checkedImage,
+  duration,
+  failed,
+  failureIndex,
+  sourceLabel,
+  statusText,
+  timing,
+  usage,
+} from './timeline.ts';
 
 export function StatusIcon({ status }: { status: string }) {
   if (active(status)) return <Spinner className="size-4 text-muted-foreground" />;
   if (failed(status)) return <CircleX className="size-4 text-destructive" aria-hidden />;
-  if (['passed', 'finished'].includes(status)) return <CircleCheck className="size-4 text-status-success" aria-hidden />;
+  if (['passed', 'finished'].includes(status))
+    return <CircleCheck className="size-4 text-status-success" aria-hidden />;
   return <CircleMinus className="size-4 text-muted-foreground" aria-hidden />;
 }
 export function StateBadge({ status }: { status: string }) {
   return (
-    <Badge variant={failed(status) ? 'destructive' : 'secondary'} className="gap-1 rounded-md">
+    <Badge
+      variant={failed(status) ? 'destructive' : 'secondary'}
+      className={cn(
+        'gap-1 rounded-md px-1.5',
+        ['passed', 'finished'].includes(status) && 'bg-status-success/10 text-status-success',
+      )}
+    >
       <StatusIcon status={status} />
       {statusText(status)}
     </Badge>
@@ -78,7 +95,10 @@ function useImages(data: Replay, index: number, client: ReplayClient | undefined
       }
       void request.then((value) => {
         if (stale) return;
-        setCache((old) => ({ ...Object.fromEntries(Object.entries(old).filter(([s]) => keys.includes(s))), [k]: value }));
+        setCache((old) => ({
+          ...Object.fromEntries(Object.entries(old).filter(([s]) => keys.includes(s))),
+          [k]: value,
+        }));
       });
     }
     return () => {
@@ -147,7 +167,9 @@ function Player({
   };
   const locateFailure = () => {
     seek(firstBad);
-    requestAnimationFrame(() => list.current?.children[firstBad]?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+    requestAnimationFrame(() =>
+      list.current?.children[firstBad]?.scrollIntoView({ block: 'nearest', inline: 'nearest' }),
+    );
   };
   useEffect(() => {
     if (!visible) {
@@ -220,7 +242,7 @@ function Player({
   );
   const playName = playing ? '暂停' : index === last ? '从头播放' : '播放';
   return (
-    <section aria-label="步骤回放" className="@container/player flex min-w-0 flex-col gap-3">
+    <section aria-label="步骤回放" className="@container/player flex min-w-0 flex-col gap-2.5">
       {data.warning && (
         <Alert>
           <AlertDescription>{data.warning}</AlertDescription>
@@ -240,7 +262,7 @@ function Player({
         </Alert>
       )}
       {hasMedia && (
-        <div className="overflow-hidden rounded-xl border bg-card shadow-xs">
+        <div className="overflow-hidden rounded-lg border bg-card">
           <div className="flex h-9 min-w-0 items-center gap-2 border-b bg-muted/45 px-3 text-xs text-muted-foreground">
             <Globe className="size-3.5 shrink-0" aria-hidden />
             <span className="min-w-0 truncate">{label || '浏览器截图'}</span>
@@ -293,7 +315,9 @@ function Player({
           <EmptyMedia variant="icon">{live ? <Spinner /> : <CircleDot />}</EmptyMedia>
           <EmptyHeader>
             <EmptyTitle>{live ? '等待执行步骤' : '暂无步骤'}</EmptyTitle>
-            <EmptyDescription>{live ? '运行产生的记录会显示在这里。' : '这次运行没有可用的步骤记录。'}</EmptyDescription>
+            <EmptyDescription>
+              {live ? '运行产生的记录会显示在这里。' : '这次运行没有可用的步骤记录。'}
+            </EmptyDescription>
           </EmptyHeader>
         </Empty>
       )}
@@ -358,14 +382,14 @@ function Player({
               size="xs"
               density="compact"
               label="播放倍速"
-              className="w-[60px] shrink-0 border-transparent px-1 shadow-none"
+              className="w-[60px] shrink-0 border-transparent px-1 shadow-none dark:bg-transparent"
               value={rate}
               change={setRate}
               options={['0.5', '1', '1.5', '2', '4'].map((v) => ({ value: v, label: v + '×' }))}
             />
           </div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs text-muted-foreground">
-            <h3 className="text-[13px] font-medium text-foreground">执行步骤</h3>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-xs text-muted-foreground">
+            <h3 className="text-[13px] font-semibold text-foreground">执行步骤</h3>
             {totalMs != null && (
               <span className="inline-flex items-center gap-1 tabular-nums">
                 <Timer className="size-3.5" aria-hidden />
@@ -373,7 +397,8 @@ function Player({
               </span>
             )}
             {!sample &&
-              (showUsage ?? (tokens != null || items.some((item) => item.source === 'midscene' || item.tokens != null))) && (
+              (showUsage ??
+                (tokens != null || items.some((item) => item.source === 'midscene' || item.tokens != null))) && (
                 <span>{usage(items, tokens)}</span>
               )}
             {replans != null && <span>重规划 {replans} 次</span>}
@@ -402,7 +427,7 @@ function Player({
           )}
           <ol
             ref={list}
-            className="scrollbar-sleek relative min-h-0 space-y-0.5 overflow-y-auto px-1 py-0.5 max-h-[min(52dvh,32rem)]"
+            className="scrollbar-sleek relative min-h-0 space-y-0.5 overflow-y-auto py-0.5 max-h-[min(52dvh,32rem)]"
             aria-label="执行步骤"
           >
             {items.map((item, i) => (
@@ -439,8 +464,8 @@ function Step({
         aria-current={selected ? 'step' : undefined}
         onClick={onPick}
         className={cn(
-          'grid w-full grid-cols-[1rem_1rem_minmax(0,1fr)_auto] items-start gap-2 rounded-lg px-2.5 py-2.5 text-left text-[13px] leading-5 transition-colors hover:bg-accent/60 focus-visible:ring-inset @min-[440px]/player:gap-3',
-          selected && 'bg-muted',
+          'grid w-full grid-cols-[1rem_1rem_minmax(0,1fr)_auto] items-start gap-2 rounded-md px-2.5 py-2 text-left text-[13px] leading-5 transition-colors hover:bg-accent/60 focus-visible:ring-inset @min-[440px]/player:gap-3',
+          selected && 'bg-accent text-accent-foreground',
           failed(item.status) && 'text-destructive',
         )}
       >
@@ -460,7 +485,9 @@ function Step({
           {selected && (
             <span className="mt-0.5 flex flex-wrap gap-x-2 text-[11px] text-muted-foreground">
               {showSource && <span className="@min-[450px]/player:hidden">{sourceLabel(item.source)}</span>}
-              {item.at && item.at > 1e12 && <time>{new Date(item.at).toLocaleTimeString('zh-CN', { hour12: false })}</time>}
+              {item.at && item.at > 1e12 && (
+                <time>{new Date(item.at).toLocaleTimeString('zh-CN', { hour12: false })}</time>
+              )}
               {!!item.tokens && <span>{item.tokens.toLocaleString()} Token</span>}
             </span>
           )}

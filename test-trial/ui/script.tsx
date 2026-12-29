@@ -9,6 +9,7 @@ import { Field, FieldLabel } from '@/components/ui/field';
 import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Empty, EmptyTitle, EmptyHeader, EmptyDescription, EmptyMedia } from '@/components/ui/empty';
+import { cn } from '@/lib/class-names';
 import { AlertText, Stop, type Open, type ScreenProps } from './common.tsx';
 import { nextComponent } from './core/client.ts';
 import {
@@ -51,11 +52,19 @@ export function ScriptEditor({ session, state, open }: ScreenProps & { open: Ope
     <section className="flex min-h-0 flex-col gap-4" aria-label="脚本编辑器">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Tabs value={format} onValueChange={(v) => session.edit({ ...draft, format: v as Format })}>
-          <TabsList aria-label="脚本格式">
-            <TabsTrigger value="script" disabled={busy}>
+          <TabsList aria-label="脚本格式" className="gap-1 bg-transparent p-0">
+            <TabsTrigger
+              value="script"
+              disabled={busy}
+              className="h-7 data-[state=active]:bg-secondary data-[state=active]:shadow-none"
+            >
               Playwright
             </TabsTrigger>
-            <TabsTrigger value="yaml" disabled={busy}>
+            <TabsTrigger
+              value="yaml"
+              disabled={busy}
+              className="h-7 data-[state=active]:bg-secondary data-[state=active]:shadow-none"
+            >
               Midscene YAML
             </TabsTrigger>
           </TabsList>
@@ -65,7 +74,10 @@ export function ScriptEditor({ session, state, open }: ScreenProps & { open: Ope
             未复跑
           </Badge>
         ) : source ? (
-          <Badge variant="outline" className="rounded-md">
+          <Badge
+            variant="secondary"
+            className={cn('rounded-md', script.verifiedBy && 'bg-status-success/10 text-status-success')}
+          >
             {script.verifiedBy ? (
               <>
                 <Check data-icon="inline-start" />V{script.version} 复跑通过
@@ -137,9 +149,9 @@ export function ScriptEditor({ session, state, open }: ScreenProps & { open: Ope
               onChange={(e) => session.edit({ ...draft, name: e.target.value, savedYaml: undefined })}
             />
           </Field>
-          <Field className="min-w-0 gap-2">
+          <Field className="min-w-0 gap-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <FieldLabel className="text-[13px] font-medium" htmlFor="scriptBody">
+              <FieldLabel className="text-xs font-medium" htmlFor="scriptBody">
                 {yaml ? 'YAML 预览' : '脚本正文'}
               </FieldLabel>
               <Button variant="ghost-muted" size="xs" disabled={!fileReady} onClick={() => void copy()}>
@@ -157,7 +169,7 @@ export function ScriptEditor({ session, state, open }: ScreenProps & { open: Ope
               maxLength={90000}
               autoComplete="off"
               spellCheck={false}
-              className="min-h-48 resize-y rounded-lg bg-muted/25 text-xs leading-6 md:text-[13px]"
+              className="h-[clamp(12rem,35dvh,26rem)] min-h-36 resize-y rounded-lg bg-muted/35 text-xs leading-5 shadow-none md:text-xs"
               placeholder="// 在此编写 Playwright 操作和断言。入口网址会自动打开。"
               onChange={(e) => {
                 if (!yaml) change(e.target.value);
@@ -168,7 +180,9 @@ export function ScriptEditor({ session, state, open }: ScreenProps & { open: Ope
                 {issueScript}
               </p>
             )}
-            {!yaml && <p className="trial-help">复跑时会自动打开入口网址。导出的 .spec.ts 文件包含测试入口和首次导航。</p>}
+            {!yaml && (
+              <p className="trial-help">复跑时会自动打开入口网址。导出的 .spec.ts 文件包含测试入口和首次导航。</p>
+            )}
           </Field>
           {!yaml && (
             <Field className="trial-field">
@@ -179,6 +193,7 @@ export function ScriptEditor({ session, state, open }: ScreenProps & { open: Ope
               <div className="flex items-center gap-2">
                 <Input
                   id="checkText"
+                  className="h-8"
                   maxLength={500}
                   value={text}
                   placeholder="页面上应出现的文字"

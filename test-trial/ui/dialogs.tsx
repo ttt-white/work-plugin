@@ -48,7 +48,18 @@ export function Environment({ state, session, close }: Props) {
   const installing = !!state.project.jobId;
   const disabled = !!busy || !!state.project.ticket || installing;
   const models = library.models.map((m) => ({ value: m.id, label: m.label }));
-  const status = state.workspace && supported;
+  const status = !!state.workspace;
+  if (!supported)
+    return (
+      <Modal title="运行环境" description="当前可以编辑、另存用例和预览。" close={close}>
+        <AlertText>{state.accessIssue || upgrade}</AlertText>
+        <DialogFooter>
+          <Button size="sm" onClick={close}>
+            返回编辑
+          </Button>
+        </DialogFooter>
+      </Modal>
+    );
   const components: [string, string, boolean][] = [
     ['Node.js', runtime?.nodeVersion || String(runtime?.node || ''), hasTools],
     ['基础组件', '', hasTools],
@@ -58,7 +69,6 @@ export function Environment({ state, session, close }: Props) {
   ];
   return (
     <Modal title="运行环境" description="Work 管理组件和测试模型。准备环境不会启动试跑。" close={close}>
-      {!supported && <AlertText>{upgrade}</AlertText>}
       {state.error && <AlertText danger>{state.error}</AlertText>}
       <div className="flex min-w-0 flex-col gap-2.5">
         <div className="flex items-center justify-between">
@@ -68,7 +78,7 @@ export function Environment({ state, session, close }: Props) {
             size="toolbar"
             disabled={!!busy}
             onClick={() => {
-              if (supported && state.workspace) void session.checkEnvironment();
+              if (state.workspace) void session.checkEnvironment();
               else void session.refresh();
             }}
           >
@@ -142,11 +152,16 @@ export function Environment({ state, session, close }: Props) {
             />
           ) : (
             <span className="mr-auto text-[13px] text-muted-foreground">
-              {supported ? modelName(library) : '暂不可用'}
+              {hasTools ? modelName(library) : '请先准备运行组件'}
             </span>
           )}
           {status && session.api.has('testing.models.select') && (
-            <Button size="sm" variant="outline" disabled={disabled} onClick={() => void session.configure()}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={disabled || !hasTools || !library.revision}
+              onClick={() => void session.configure()}
+            >
               {busy === 'model' ? <Spinner data-icon="inline-start" /> : <Settings2 data-icon="inline-start" />}配置模型
             </Button>
           )}
@@ -186,7 +201,7 @@ export function ReviewDialog({ session, state, close }: Props) {
           ['操作', input.steps],
           ['通过条件', input.expected],
           ['浏览器', 'Chromium · ' + browserText(input.browser) + ' · 原址运行'],
-          ['测试模型', script ? '不调用模型' : preview?.plan.model || '未连接'],
+          ['测试模型', script || !preview ? '不调用模型' : preview.plan.model || '未配置'],
           ...(script
             ? []
             : ([['重规划', limitText(preview?.plan.replanningLimit ?? input.replanningLimit)]] as [string, string][])),
@@ -212,7 +227,9 @@ export function ReviewDialog({ session, state, close }: Props) {
         </>
       ) : (
         <AlertText>
-          {preview ? '将真实操作网站并向模型发送截图与任务内容，可能产生费用。停止不会撤销已提交的操作。' : upgrade}
+          {preview
+            ? '将真实操作网站并向模型发送截图与任务内容，可能产生费用。停止不会撤销已提交的操作。'
+            : state.accessIssue || upgrade}
         </AlertText>
       )}
       {!script && draft.script.text && preview && (

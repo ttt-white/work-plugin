@@ -8,6 +8,11 @@ export interface Named {
 export interface Group extends Named {
   parentID: string;
 }
+// The original runner and existing local books call the built-in case group
+// “默认项目”. Keep the stored name and ID intact, including in exported JSON.
+export function groupLabel(group: Named) {
+  return group.id === 'default' && group.name === '默认项目' ? '默认分组' : group.name;
+}
 export interface WebCase extends Named {
   projectID: string;
   mode: Mode;

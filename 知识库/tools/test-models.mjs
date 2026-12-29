@@ -9,7 +9,50 @@ import { home,models,modelPresent,modelPath,hasRuntime,settings } from '../src/c
 import { KnowledgeService } from '../src/core/service.mjs';
 import { runIndex } from '../src/core/index-job.mjs';
 import { vectorReady } from '../src/core/qmd.mjs';
+import { connect } from '../src/worker.mjs';
 import { fixture } from '../tests/fixtures.mjs';
+
+// Use the same collection and installed GGUFs for both sources. Exercise the
+// real daemon boundary so a stale native context cannot survive a source change.
+async function switchModels(){
+  const phases=[];
+  const work={host:{has:()=>true},storage:{set:async()=>{}},panels:{post:(event,data)=>{
+    if(event==='kb.progress')phases.push(data.phase);
+  }}};
+  const selection={source:'work',agent:'pi',model:'test/offline'};
+  const worker=connect(work,selection);
+  const request=async(name,input={})=>{
+    const {value,error}=await worker.request(name,input,{panel:{id:'knowledge',view:'page'},signal:new AbortController().signal});
+    assert(!error,error);return value;
+  };
+  const ready=async source=>{
+    for(let i=0;i<400;i++){
+      const state=await request('kb.status');
+      if(!state.active){
+        assert.equal(state.preference.source,source);assert.deepEqual(state.warnings,[]);
+        assert(state.runtime && state.models.slice(0,2).every(m=>m.present));
+        assert.equal(state.ready,source==='local');
+        if(source==='work'){
+          assert(state.models.every(m=>!m.loaded));
+          assert(!phases.some(p=>['prepare','embedding','warm'].includes(p)));
+        }
+        phases.length=0;return;
+      }
+      await delay(150);
+    }
+    assert.fail('切换检索模型超时');
+  };
+  try{
+    const query='工单开工需要什么条件';
+    await ready('work');
+    assert((await request('kb.prepare',{...selection,query})).candidates.length);
+    await request('kb.configure',{source:'local'});await ready('local');
+    assert.equal((await request('kb.search',{query})).engine,'relations');
+    await request('kb.configure',selection);await ready('work');
+    assert.equal((await request('kb.prepare',{...selection,query})).result.engine,'lexical');
+    console.log('有本地模型时 Work 冷启动、切回本地混合检索与释放模型已通过');
+  }finally{worker.close();}
+}
 
 async function exercise(){
   const config=settings(),service=new KnowledgeService(config);
@@ -40,13 +83,13 @@ async function exercise(){
     assert.deepEqual((await ask('工单开工需要什么条件')).hits,result.hits);
     assert.deepEqual(sizes,[service.model.embeddings.size,service.model.ranked.size]);
     writeFileSync(extra,'# 交接复核\n\n## 业务正文\n换班前必须核对队列，绑定交接人。\n');
-    await refresh(s=>s.total===6);
+    const afterAdd=await refresh(s=>s.total===6);
     assert.equal(service.model.embeddings.size,0);assert.equal(service.model.ranked.size,0);
     result=await ask('换班前如何复核交接人',{system:'DMP'});assert(result.hits.some(h=>h.path.endsWith('交接.md')));
     assert(result.hits.every(h=>h.system==='DMP' && h.layer==='current'));
     writeFileSync(initial,'# 工位放行\n\n## 业务正文\n放行前需要检查部件交接单。SampleRelayCheck');
     await assert.rejects(service.request('kb.evidence',{refs:[stale]}));
-    await refresh(s=>s.total===6 && s.logs[0].changed>0 && s.logs.length>=3);
+    await refresh(s=>s.total===6 && s.logs[0].changed>0 && s.generation!==afterAdd.generation);
     assert.equal((await ask('SampleRelayCheck')).hits[0].title,'工位放行');
     unlinkSync(extra);await refresh(s=>s.total===5);assert((await ask('交接',{system:'DMP'})).hits.every(h=>!h.path.endsWith('交接.md')));
     unlinkSync(join(config.root,'FMS/全量扫描/说明.md'));await refresh(s=>s.total===4);
@@ -75,4 +118,4 @@ async function main(){
     const [code]=await once(proc,'exit');assert.equal(code,0);assert.equal(existsSync(audit),false);
   } finally {f.cleanup();}
 }
-if(process.argv.includes('--child'))await exercise();else await main();
+if(process.argv.includes('--child')){await switchModels();await exercise();}else await main();

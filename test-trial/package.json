@@ -1,6 +1,6 @@
 {
   "name": "test-trial",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Work AI 测试助手，核对网页试跑、查看证据并复跑 Playwright 脚本。",
   "type": "module",
@@ -29,7 +29,7 @@
     "test": "node --test tests/*.test.mjs",
     "preview": "node tests/preview/server.mjs",
     "test:ui": "node --test tests/browser.mjs",
-    "test:runner": "node tests/integration/runner.mjs",
+    "test:runner": "node tests/integration/window.mjs",
     "preview:offline": "node tests/preview/server.mjs --offline",
     "test:work": "node tests/integration/work.mjs",
     "test:icon": "node --test tests/integration/icon.mjs",

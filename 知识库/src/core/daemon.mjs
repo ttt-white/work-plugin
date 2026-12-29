@@ -26,7 +26,7 @@ if(process.send){
     const ctrl=new AbortController();
     const task=Promise.resolve().then(()=>{
       if(!service){
-        service=new KnowledgeService(undefined,(event,value)=>send({type:'post',event,value}));
+        service=new KnowledgeService(undefined,(event,value)=>send({type:'post',event,value}),m.localModels!==false);
         service.start();
       }
       return service.request(m.name,m.input,ctrl.signal,value=>{if(!ctrl.signal.aborted)send({type:'stream',id,value});});

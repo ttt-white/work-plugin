@@ -5,6 +5,7 @@ import { hasRuntime, models, modelPath, modelPresent, settings, systems, layers 
 import { LocalSearch, openStore, vectorReady, vectorRevision } from './qmd.mjs';
 import { runIndex } from './index-job.mjs';
 import { Retriever } from './search.mjs';
+import { hostSearch } from './host-search.mjs';
 import { answerProof,focusProof,evidence, insufficient, LocalChat, searchQuestion, staticNote, taskEvidence } from './answers.mjs';
 
 function string(s,limit=600) {
@@ -28,7 +29,6 @@ function historyOf(input){
 }
 const failure=(err,fallback)=>typeof err?.message==='string' && /^[一-鿿]/.test(err.message)?err.message.slice(0,220):fallback;
 const stamp=id=>{try{return statSync(modelPath(id)).mtimeMs;}catch{return 0;}};
-export const methods=['kb.status','kb.list','kb.document','kb.search','kb.ask','kb.sync','kb.evidence'];
 
 export class KnowledgeService {
   #active=new Set();
@@ -46,8 +46,9 @@ export class KnowledgeService {
   gpu='';
   progress=null;
   warnings={};
-  constructor(config=settings(),post=()=>{}){
+  constructor(config=settings(),post=()=>{},localModels=true){
     this.config=config;this.post=post;
+    this.localModels=localModels;
     this.db=openDB(config.dir);
     this.chat=new LocalChat();
     this.logs=JSON.parse(readMeta(this.db,'log')||'[]');
@@ -130,7 +131,7 @@ export class KnowledgeService {
     const record={at:new Date().toISOString(),source:rebuild?'rebuild':source};
     try {
       if(this.config.watch)this.listen();
-      const result=await runIndex(this.config,{rebuild,signal:this.#shutdown.signal,progress:p=>{
+      const result=await runIndex(this.config,{rebuild,semantic:this.localModels,signal:this.#shutdown.signal,progress:p=>{
         if(p.phase==='text-ready')this.#active.forEach(r=>{if(r.generation!==p.generation || rebuild)r.controller.abort(Error('原文索引已更新，请重新检索'));});
         this.update(p.phase==='text-ready'?{phase:'text-ready',total:p.total,changed:p.changed,removed:p.removed}:p);
       }});
@@ -143,10 +144,12 @@ export class KnowledgeService {
       if(this.#retry<2 && this.available)this.schedule([3000,12000][this.#retry++]);
     }
     if(this.#closed)return;
-    this.update({phase:'warm'},true);
-    try {await this.serialize(()=>this.refresh());}
-    catch{record.error=this.warnings.model='向量引擎未能启动。可继续使用全文检索，请核验本地模型后同步重试。';}
-    if(!this.#closed && hasRuntime() && modelPresent('chat') && !this.chat.busy){
+    if(this.localModels){
+      this.update({phase:'warm'},true);
+      try {await this.serialize(()=>this.refresh());}
+      catch{record.error=this.warnings.model='向量引擎未能启动。可继续使用全文检索，请核验本地模型后同步重试。';}
+    }
+    if(this.localModels && !this.#closed && hasRuntime() && modelPresent('chat') && !this.chat.busy){
       try {await this.chat.warm();delete this.warnings.chat;}
       catch{this.warnings.chat='问答模型启动失败，请重新校验本地模型。';}
     }
@@ -170,11 +173,11 @@ export class KnowledgeService {
         line:positive(input.line,10**7,1),until:positive(input.until,10**7,0)});
       case 'kb.sync':return this.sync({rebuild:input.rebuild===true});
       case 'kb.evidence':return taskEvidence(this.db,this.config.root,input.refs);
-      case 'kb.ask':case 'kb.search':break;
+      case 'kb.ask':case 'kb.search':case 'kb.prepare':case 'kb.resolve':break;
       default:throw Error('不支持的知识库请求');
     }
     if(!this.available)throw Error('文档根目录不可用，请检查文件权限后同步');
-    const query=string(input.query),history=name==='kb.ask'?historyOf(input):[];
+    const query=string(input.query),history=name==='kb.search'||input.searchOnly===true?[]:historyOf(input);
     if(!query)throw Error('请先输入问题或检索词');
     const request={query:searchQuestion(query,history),...scope(input),limit:positive(input.limit,10,8)};
     const controller=new AbortController();
@@ -182,6 +185,14 @@ export class KnowledgeService {
     this.#active.add(current);
     const cancel=AbortSignal.any([signal,controller.signal,this.#shutdown.signal]);
     try {
+      if(name==='kb.prepare' || name==='kb.resolve'){
+        if(this.localModels)throw Error('检索模型已切换，请重新提问。');
+        if(name==='kb.resolve' && !input.reply)throw Error('缺少 Work 检索结果');
+        return await hostSearch(this.db,this.config,{...request,searchOnly:input.searchOnly===true},{signal:cancel,
+          first:name==='kb.prepare'?(hits,ms)=>emit({kind:'first',hits,ms}):undefined,
+          reply:name==='kb.resolve'?input.reply:undefined});
+      }
+      if(name==='kb.ask' && !this.localModels)throw Error('检索模型已切换，请重新提问。');
       const result=await this.serialize(async()=>{
         cancel.throwIfAborted();
         const model=this.model && vectorReady(this.db,this.config) && this.version===vectorRevision(this.db,this.config.embed)+'/'+stamp('rerank')?this.model:null;

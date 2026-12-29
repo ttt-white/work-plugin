@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ArrowLeft, ChevronRight, Clock3, FileCode2, FolderOpen, History, RefreshCw, Search } from 'lucide-react';
+import { memo, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ChevronRight, Clock3, FileCode2, FolderOpen, History, RefreshCw, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -14,16 +14,112 @@ import { message, type Run, type RunSummary } from './core/client.ts';
 import type { SavedCase } from './core/project.ts';
 import { Evidence } from './result.tsx';
 
+function SearchBox({ label, value, change }: { label: string; value: string; change: (value: string) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <div className="relative min-w-0 flex-1">
+      <Search
+        aria-hidden
+        className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+      />
+      <Input
+        ref={input}
+        variant="sidebarSearch"
+        inset="leadingIcon"
+        className="h-8 pr-8 shadow-none"
+        aria-label={label}
+        placeholder={label}
+        value={value}
+        onChange={(e) => change(e.target.value)}
+      />
+      {value && (
+        <Button
+          size="icon-xs"
+          variant="ghost-muted"
+          className="absolute top-1 right-1"
+          aria-label="清空搜索"
+          onClick={() => {
+            change('');
+            input.current?.focus();
+          }}
+        >
+          <X data-icon="inline-start" />
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function filterCases(cases: SavedCase[], term: string) {
+  return cases.filter(({ asset }) => (asset.name + ' ' + asset.url).toLowerCase().includes(term));
+}
+
+export const CaseList = memo(function CaseList({
+  cases,
+  open,
+}: {
+  cases: SavedCase[];
+  open: (item: SavedCase | 'cases') => void;
+}) {
+  const [query, setQuery] = useState('');
+  const term = query.trim().toLowerCase();
+  const matches = filterCases(cases, term);
+  return (
+    <section aria-label="用例列表" className="flex min-h-0 flex-1 flex-col gap-2">
+      <Button
+        variant="ghost-muted"
+        size="toolbar"
+        className="justify-start px-1.5"
+        aria-label="我的用例"
+        onClick={() => open('cases')}
+      >
+        <FolderOpen data-icon="inline-start" />
+        我的用例
+        <span className="tabular-nums">{cases.length}</span>
+        <ChevronRight className="ml-auto size-3.5" data-icon="inline-end" />
+      </Button>
+      <div className="shrink-0">
+        <SearchBox label="搜索用例或网址" value={query} change={setQuery} />
+      </div>
+      <div className="trial-pane space-y-0.5">
+        {matches.map((item) => (
+          <Button
+            key={item.asset.id}
+            variant="ghost"
+            size="sm"
+            className="w-full justify-start gap-2 px-2 text-[13px] font-normal focus-visible:ring-inset"
+            title={
+              item.asset.name + ' · ' + (item.asset.mode === 'yaml' ? 'YAML' : 'Playwright') + ' · ' + item.asset.url
+            }
+            onClick={() => open(item)}
+          >
+            <span className="w-8 shrink-0 text-left font-mono text-[11px] font-semibold text-muted-foreground">
+              {item.asset.mode === 'yaml' ? 'YAML' : 'PW'}
+            </span>
+            <span className="truncate">{item.asset.name}</span>
+          </Button>
+        ))}
+        {!matches.length && (
+          <p className="trial-help px-2 py-2 text-balance">
+            {term ? '没有匹配的用例' : '在「脚本草稿」中另存的用例会显示在这里。'}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+});
+
 type Props = ScreenProps & {
   close: () => void;
   show: (run: Run) => void;
   edit: (row: SavedCase) => void;
   view: 'cases' | 'history' | 'compare';
+  initialCase?: SavedCase;
   current?: Run;
 };
-export function LibrarySheet({ state, session, show, edit, close, view, current }: Props) {
+export function LibrarySheet({ state, session, show, edit, close, view, initialCase, current }: Props) {
   const [query, setQuery] = useState('');
-  const [which, setWhich] = useState<SavedCase>();
+  const [which, setWhich] = useState(initialCase);
   const [items, setItems] = useState<RunSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState('');
@@ -41,7 +137,7 @@ export function LibrarySheet({ state, session, show, edit, close, view, current 
   const records = Array.from(merged.values())
     .filter((r) => match(r.name) && (!compare || (r.runId !== current?.runId && !active(r.status))))
     .sort((a, b) => b.started - a.started);
-  const assets = state.cases.filter(({ asset }) => match(asset.name + ' ' + asset.url));
+  const assets = filterCases(state.cases, term);
   const disabled = pending || !!state.busy;
   async function load(cursor = 0) {
     if (!state.visible || pending) return;
@@ -143,16 +239,7 @@ export function LibrarySheet({ state, session, show, edit, close, view, current 
         ) : (
           <>
             <div className="flex items-center gap-1.5 px-4">
-              <div className="relative min-w-0 flex-1">
-                <Search aria-hidden className="absolute top-2 left-2.5 size-4 text-muted-foreground" />
-                <Input
-                  className="h-8 pl-8 text-xs md:text-xs"
-                  aria-label="搜索"
-                  placeholder={cases ? '搜索用例或网址' : '筛选运行记录'}
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-              </div>
+              <SearchBox label={cases ? '搜索用例或网址' : '筛选运行记录'} value={query} change={setQuery} />
               {!cases && api.has('testing.reports.list') && (
                 <Button
                   variant="ghost-muted"
@@ -234,7 +321,11 @@ export function LibrarySheet({ state, session, show, edit, close, view, current 
                             : '还没有运行记录'}
                     </EmptyTitle>
                     <EmptyDescription className="text-xs">
-                      {term ? '请更换关键词。' : cases ? '在脚本草稿中选择「另存用例」。' : '确认运行后，记录会出现在这里。'}
+                      {term
+                        ? '请更换关键词。'
+                        : cases
+                          ? '在脚本草稿中选择「另存用例」。'
+                          : '确认运行后，记录会出现在这里。'}
                     </EmptyDescription>
                   </EmptyHeader>
                 </Empty>

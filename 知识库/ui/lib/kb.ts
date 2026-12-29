@@ -3,6 +3,10 @@ export const systems=['CPS','DMP','FMS'] as const;
 export const layers={current:'当前知识',primary:'仅主文档',scan:'全量扫描'};
 export const layerName=(layer:string)=>layer==='scan'?'扫描明细':'当前正文';
 export type Scope={system:string;layer:keyof typeof layers};
+export type Preference={source:'local'}|{source:'work';agent:string;model:string};
+export const local:Preference={source:'local'};
+export const modelKey=(p:Preference)=>p.source==='local'?'local':JSON.stringify([p.agent,p.model]);
+export const modelName=(p:Preference)=>p.source==='work'?'Work · '+p.agent+' / '+p.model:'本地模型';
 export type Doc={path:string;title:string;system:string;module:string;layer:string;revision:string;lines:number};
 export type Hit=Doc & {id:number;digest:string;heading:string;start:number;end:number;excerpt:string;sources:string[];reason:string;tag:string};
 export type Focus={path:string;line?:number;until?:number;digest?:string};
@@ -10,14 +14,15 @@ export type Preview=Doc & {first:number;last:number;focus:number;content:string[
 export type Progress={phase:string;done?:number;total?:number;path?:string};
 export type SyncLog={at:string;source:string;changed?:number;removed?:number;total?:number;error?:string};
 export type Status={
+  preference:Preference;
   total:number;groups:{system:string;layer:string;n:number;revision:string}[];chunks:number;profiles:number;generation:string;synced:string;
   ready:boolean;watching:boolean;embedding:string;available:boolean;active:boolean;root:string;gpu:string;runtime:boolean;progress?:Progress;
   models:{id:string;file:string;present:boolean;loaded:boolean}[];logs:SyncLog[];warnings:string[];
 };
 export type Quote={ref:number;text:string};
 export type Result={hits:Hit[];answer?:string;quote?:Quote;note?:string;warnings:string[];terms:string[];supported?:boolean;engine?:string;timing?:{total:number;first:number;answer?:number}};
-export type Phase='working'|'first'|'ranked'|'answer'|'done'|'stopped'|'error';
-export type Turn=Result & {requestId:string;question:string;mode:'ask'|'search';phase:Phase;problem?:string;scope:Scope};
+export type Phase='working'|'first'|'review'|'ranked'|'answer'|'done'|'stopped'|'error';
+export type Turn=Result & {requestId:string;question:string;mode:'ask'|'retrieve'|'search';phase:Phase;problem?:string;scope:Scope;preference:Preference};
 export type EventMessage={requestId:string}&({kind:'first';hits:Hit[];ms:number}|{kind:'ranked';result:Result}|{kind:'answer';text:string}|{kind:'quote';quote:Quote});
 export const empty:Result={hits:[],terms:[],warnings:[]};
 export const number=(value:number)=>value.toLocaleString('zh-CN');

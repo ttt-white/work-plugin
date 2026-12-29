@@ -41,6 +41,7 @@ import {
 
 export type Review = { preview: Preview; request: Launch; version: number };
 export type SessionState = {
+  accessIssue: string;
   visible: boolean;
   loading: boolean;
   workspace: string;
@@ -64,6 +65,7 @@ export type SessionState = {
 };
 function initial(): SessionState {
   return {
+    accessIssue: '',
     visible: true,
     loading: true,
     workspace: '',
@@ -105,7 +107,11 @@ export class TrialSession {
   private lookupAttempts = 0;
   constructor(work: PanelAPI) {
     this.state.visible = work.visible ?? true;
-    this.api = trialClient(work, () => this.active && this.state.visible);
+    this.api = trialClient(
+      work,
+      () => this.active && this.state.visible,
+      () => this.state.accessIssue,
+    );
     this.panel = work.surface === 'panel';
   }
   snapshot = () => this.state;
@@ -267,6 +273,7 @@ export class TrialSession {
     this.clearTimers();
     this.syncing = false;
     this.patch({
+      ...(this.api.has('testing.trial.status') ? { accessIssue: '正在核对项目权限…' } : {}),
       review: undefined,
       busy: '',
       error: '',
@@ -279,6 +286,19 @@ export class TrialSession {
       ...(!this.api.has('testing.runtime.status') ? { runtime: undefined, job: undefined } : {}),
     });
     try {
+      const accessIssue = await this.api.accessIssue().catch(message);
+      if (!this.live(epoch)) return;
+      this.patch({
+        accessIssue,
+        ...(accessIssue
+          ? {
+              library: defaultLibrary(),
+              runtime: undefined,
+              job: undefined,
+              cases: this.local.filter((row) => row.local),
+            }
+          : {}),
+      });
       const context = await this.api.workspace();
       if (!this.live(epoch)) return;
       if (!context?.workspaceId) throw Error('请在 Work 中打开本机项目。');
@@ -293,6 +313,7 @@ export class TrialSession {
         if (pending) this.savedStamp = pending.stamp;
         this.patch({
           ...initial(),
+          accessIssue,
           workspace,
           projectName: context.displayName,
           revision: this.state.revision,
@@ -321,15 +342,28 @@ export class TrialSession {
         this.scheduleSave();
       }
       this.patch({ loading: false });
+      if (accessIssue) {
+        if (!this.panel) await this.reloadPrivate(epoch);
+        return;
+      }
       if (this.state.project.ticket) void this.resume(epoch);
       else if (!this.panel && this.shouldGenerate()) void this.generate();
       if (this.panel) return;
       if (this.state.project.jobId) void this.jobStatus(this.state.project.jobId, epoch);
-      const all = await Promise.allSettled([this.reloadLibrary(epoch), this.refreshRuntime(epoch)]);
-      const error = all.find((r) => r.status === 'rejected');
-      if (this.live(epoch) && error?.status === 'rejected') this.patch({ error: message(error.reason) });
+      await this.loadEnvironment(epoch).catch((error) => {
+        if (this.live(epoch)) this.report(error);
+      });
     } catch (error) {
       if (!this.live(epoch)) return;
+      if (message(error).includes('workspace:read') && this.api.has('testing.trial.status')) {
+        this.patch({
+          loading: false,
+          accessIssue: '请在助手整页顶部点击「允许读取当前项目」，再开启网页试跑。',
+          draftError: '',
+          conflict: false,
+        });
+        return;
+      }
       this.patch({ loading: false, draftError: message(error), conflict: true });
     }
   }
@@ -345,9 +379,14 @@ export class TrialSession {
   }
   private async reloadLibrary(epoch: number) {
     await this.reloadPrivate(epoch);
-    if (!this.live(epoch) || !this.api.has('testing.assets.list')) return;
+    if (!this.live(epoch) || !this.api.has('testing.assets.list') || this.state.runtime?.tools === false) return;
     const library = await this.api.library();
     if (this.live(epoch)) this.patch({ library, cases: combineCases(library.cases, this.local) });
+  }
+  private async loadEnvironment(epoch: number) {
+    // A fresh Work installation has no runner to serve the asset library yet.
+    await this.refreshRuntime(epoch);
+    if (this.live(epoch)) await this.reloadLibrary(epoch);
   }
   private async refreshRuntime(epoch: number) {
     if (!this.api.has('testing.runtime.status')) return;
@@ -437,7 +476,7 @@ export class TrialSession {
       const { project } = this.state;
       if (project.ticket) return;
       const request = makeRequest(project.draft, verify);
-      if (!this.api.supportsRuns()) throw Error(upgrade);
+      if (!this.api.supportsRuns()) throw Error(this.state.accessIssue || upgrade);
       await this.flush();
       if (!this.live(epoch)) return;
       const preview = await this.api.preview(request);
@@ -640,7 +679,7 @@ export class TrialSession {
   checkEnvironment = () =>
     this.action('checkEnvironment', async (epoch) => {
       this.closeReview();
-      await Promise.all([this.reloadLibrary(epoch), this.refreshRuntime(epoch)]);
+      await this.loadEnvironment(epoch);
     });
   ensure = (component: string) =>
     this.action('ensure', async (epoch) => {
@@ -653,7 +692,7 @@ export class TrialSession {
         await this.jobStatus(result.id, epoch);
       } else {
         if ('tools' in result) this.patch({ runtime: result });
-        await this.refreshRuntime(epoch);
+        await this.loadEnvironment(epoch);
         if (this.live(epoch)) this.note('已更新组件状态，请核对后再试跑。');
       }
     });
@@ -667,7 +706,7 @@ export class TrialSession {
       else {
         this.update({ ...this.state.project, jobId: undefined }, true);
         if (job.error) this.report(job.error);
-        await this.refreshRuntime(epoch);
+        await this.loadEnvironment(epoch);
       }
     } catch (error) {
       if (this.live(epoch)) this.report(error);
@@ -687,7 +726,7 @@ export class TrialSession {
       validateDraft(draft);
       const asset = asAsset(draft);
       if (!workspace || this.state.conflict) throw Error('请先确认项目和草稿状态。');
-      const useHost = this.api.has('testing.assets.save');
+      const useHost = this.api.has('testing.assets.save') && this.state.runtime?.tools !== false;
       const saved = useHost ? await this.api.save(library.revision, asset) : { ...asset, id: id() };
       if (!this.live(epoch)) return;
       if (!saved?.id) throw Error('未收到新用例编号，请先刷新用例列表。');

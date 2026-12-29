@@ -3,7 +3,7 @@
   "id": "test-web",
   "publisher": "local",
   "name": "网页自动化测试",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "在当前项目编写网页用例，管理数据集和回归套件，导入或导出测试资产。录制、执行和回放需使用运行版及配套的 Work 网页测试服务。",
   "execution": "sandboxed-ui",
   "cover": {

@@ -60,6 +60,55 @@ for (const engine of [chromium, webkit]) {
       assert.equal(f.exported, null);
       assert.equal(f.starts, 0);
     });
+    test('收起导航、查找和预览用例不会替换草稿，小窗口仍可操作表单底部', async (t) => {
+      const asset = {
+        id: 'weekly',
+        name: '周报回归',
+        url: 'https://example.com/weekly',
+        mode: 'script',
+        steps: '添加周报',
+        expected: '显示周报',
+        script: sampleCode,
+      };
+      const f = fixture({
+        cases: [asset, { ...asset, id: 'todo', name: '待办回归', url: 'https://example.com/todo' }],
+      });
+      const { frame, page, shot } = await mounted(t, browser, f, { width: 1320, height: 820 });
+      await click(frame, '填入示例');
+      await visible(frame, '草稿已保存');
+      await frame.getByRole('region', { name: '步骤回放' }).getByRole('img').first().waitFor();
+      await shot(engine.name() + '-collection');
+      const original = await frame.locator('#prompt').inputValue();
+      const search = frame.getByRole('textbox', { name: '搜索用例或网址' });
+      await search.fill('WEEKLY');
+      assert.equal(await frame.getByRole('button', { name: /待办回归/ }).count(), 0);
+      const item = frame.getByRole('button', { name: /周报回归/ });
+      await item.press('Enter');
+      await button(frame, '打开副本').waitFor();
+      await page.keyboard.press('Escape');
+      await frame.getByRole('dialog').waitFor({ state: 'hidden' });
+      assert.equal(await frame.locator('#prompt').inputValue(), original);
+      await click(frame, '收起测试导航');
+      await search.waitFor({ state: 'hidden' });
+      await button(frame, '我的用例').waitFor();
+      await click(frame, '展开测试导航');
+      assert.equal(await search.inputValue(), 'WEEKLY');
+      await click(frame, '清空搜索');
+      await search.fill('待办');
+      await frame.getByRole('button', { name: /待办回归/ }).waitFor();
+      await page.setViewportSize({ width: 320, height: 568 });
+      await tab(frame, '任务');
+      await dimensions(frame);
+      const settings = frame.getByRole('button', { name: /测试模型/ });
+      await settings.scrollIntoViewIfNeeded();
+      const model = await settings.boundingBox();
+      const run = await button(frame, '核对试跑').boundingBox();
+      assert.ok(model && run && model.y + model.height <= run.y && run.y + run.height <= 568);
+      await settings.click();
+      await click(frame, '完成');
+      assert.equal(await frame.locator('#prompt').inputValue(), original);
+      assert.equal(f.starts, 0);
+    });
     test('空白工作区、示例播放、纯文字、窄屏、主题与输入法', async (t) => {
       const f = fixture();
       const { page, frame, shot } = await mounted(t, browser, f, { height: 823, width: 1200 });

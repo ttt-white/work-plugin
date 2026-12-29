@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { spawn,execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync,rmSync,writeFileSync,readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync,realpathSync,rmSync,writeFileSync,readFileSync } from 'node:fs';
 import { homedir,tmpdir } from 'node:os';
 import { join,resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -10,7 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { fixture } from '../tests/fixtures.mjs';
 
-const host=process.env.WORK_SOURCE||join(homedir(),'Desktop/应用/chat');
+const source=process.env.WORK_SOURCE||join(homedir(),'Desktop/应用/chat');
+const host=existsSync(source)?realpathSync(source):source;
 const plugin=resolve(import.meta.dirname,process.argv.includes('--src')?'../src':'../dist/knowledge-base');
 const runtime=join(host,'internal/backend/plugin/worker.mjs');
 export function parseHost(dir=plugin){
@@ -35,7 +36,7 @@ func TestLocalKnowledgeBaseLoad(t *testing.T) {
     execFileSync('go',['test','-overlay',overlay,'-mod=readonly','-run','^TestLocalKnowledgeBaseLoad$','-count=1','-v','./internal/plugins'],{cwd:host,env:{...process.env,KB_PLUGIN_TEST_DIR:dir,GOPROXY:'off'},stdio:'inherit'});
   } finally {rmSync(tmp,{recursive:true,force:true});}
 }
-export async function workWorker({dir=plugin,env=process.env,post=()=>{}}={}){
+export async function workWorker({dir=plugin,env=process.env,post=()=>{},storage=new Map()}={}){
   const child=spawn(process.execPath,[runtime],{cwd:dir,env,stdio:['pipe','pipe','pipe']});
   const manifest=JSON.parse(readFileSync(join(dir,'work-plugin.json'),'utf8'));
   let seq=0;const queue=new Map();
@@ -45,6 +46,15 @@ export async function workWorker({dir=plugin,env=process.env,post=()=>{}}={}){
   createInterface({input:child.stdout}).on('line',line=>{
     const msg=JSON.parse(line);
     if(msg.type==='post')post(msg.params);
+    if(msg.type==='host'){
+      const {method,id,params}=msg;
+      let response;
+      if(method==='storage.get')response={value:{value:storage.get(params.key)??null}};
+      else if(method==='storage.set'){
+        storage.set(params.key,params.value);response={value:{ok:true}};
+      }else response={error:'Unexpected Worker host method '+method};
+      child.stdin.write(JSON.stringify({type:'answer',id,...response})+'\n');
+    }
     if(msg.type!=='reply')return;
     const pending=queue.get(msg.id);if(!pending)return;
     queue.delete(msg.id);if(msg.error)pending.reject(Error(msg.error));else pending.resolve(msg.value);

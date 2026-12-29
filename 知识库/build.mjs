@@ -93,7 +93,7 @@ function manifest(files) {
 function developmentFiles(runtime) {
   const files = new Map();
   for (const [name, data] of runtime) files.set('src/' + name, data);
-  for (const dir of ['ui', 'tests', 'tools', 'runtime']) {
+  for (const dir of ['ui', 'tests', 'tools', 'runtime', 'host']) {
     for (const [name, data] of readSource(join(root, dir))) files.set(dir + '/' + name, data);
   }
   for (const name of [

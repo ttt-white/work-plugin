@@ -20,8 +20,8 @@ export async function prepare({real=false}={}){
   const contents=view=>frameHTML(readFileSync(join(html,view+'.html'),'utf8'),['storage.get','storage.set','plugin.request'],'kb-demo',view,['work.openTask',...(view==='panel'?['work.openPage']:[])]);
   const listeners=new Set(),calls=[],storage=new Map();
   const env={...process.env,...(real?{}:{KB_HOME:fixtureDir.home}),NODE_OPTIONS:'--import='+guard,KB_NETWORK_AUDIT:audit};
-  const worker=await workWorker({env,post:msg=>{for(const cb of listeners)cb(msg);}});
-  async function connect(browser,view,width=1280,height=850,scheme='light'){
+  const worker=await workWorker({env,storage,post:msg=>{for(const cb of listeners)cb(msg);}});
+  async function connect(browser,view,width=1280,height=850,scheme='light',methods={}){
     const context=await browser.newContext({viewport:{width,height},colorScheme:scheme,locale:'zh-CN',offline:true});
     const failures=[];
     await context.route('**/*',route=>{failures.push('network request');return route.abort();});
@@ -34,6 +34,7 @@ export async function prepare({real=false}={}){
       if(method==='plugin.request')return {output:await worker.request(p.name,p.input,view)};
       if(method==='storage.get')return {value:storage.get(p.key)??null};
       if(method==='storage.set'){storage.set(p.key,p.value);return {};}
+      if(Object.hasOwn(methods,method))return methods[method](p);
       if(['work.openTask','work.openPage'].includes(method))return {opened:true};
       throw Error('Unexpected method '+method);
     });
@@ -54,11 +55,11 @@ export async function prepare({real=false}={}){
     const onEvent=({event,payload})=>{post({kind:'evt',event:'post:'+event,payload}).catch(()=>{});};
     listeners.add(onEvent);
     const frame=page.frameLocator('iframe');
-    const capture=async name=>{if(!output)return;mkdirSync(output,{recursive:true});await page.screenshot({path:resolve(output,name+'.png')});};
+    const capture=async name=>{if(!output)return;mkdirSync(output,{recursive:true});await page.screenshot({path:resolve(output,name+'.png'),animations:'disabled'});};
     return {page,frame,hostCalls,failures,post,capture,theme:scheme=>post({kind:'evt',event:'theme',payload:theme(scheme)}),
       close:async()=>{listeners.delete(onEvent);await context.close();}};
   }
-  return {connect,worker,calls,offline:()=>!existsSync(audit),close:async()=>{await worker.close();fixtureDir.cleanup();}};
+  return {connect,worker,calls,storage,offline:()=>!existsSync(audit),close:async()=>{await worker.close();fixtureDir.cleanup();}};
 }
 export function frameScript(){
   const frame=read('src/chat/plugins/frame-shell.ts').replace(/^import .+$/gm,'');

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"github.com/egoist/mygo"
 	"os"
+	"strconv"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -14,6 +16,10 @@ import (
 
 // Use the host's opt-in native test app with a temporary plugin registry.
 func TestKnowledgeBaseNativeWindow(t *testing.T) {
+	withModel := os.Getenv("KB_TEST_NATIVE_MODEL") == "1"
+	if withModel {
+		installKnowledgeTestModel(t, nativePlugins)
+	}
 	shell, err := os.ReadFile(os.Getenv("KB_FRAME_SHELL"))
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +46,7 @@ func TestKnowledgeBaseNativeWindow(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	script := "(async()=>{const folder=" + string(folder) + ";\n" + string(shell) + `
+	script := "(async()=>{const withModel=" + strconv.FormatBool(withModel) + ",folder=" + string(folder) + ";\n" + string(shell) + `
     const call=(m,...params)=>mygo.call('PluginService.'+m,...params);
     const stage=await call('Inspect',{kind:'folder',path:folder},'','');
     await call('Install',stage.id,true);
@@ -78,6 +84,33 @@ func TestKnowledgeBaseNativeWindow(t *testing.T) {
       if(state.total!==5)throw Error('unexpected document count');
       const reply=await dispatch('plugin.request',{name:'kb.search',input:{query:'ops_work_assignment'}});
       if(reply.output.value.hits.length!==1)throw Error('exact match failed');
+      if(withModel){
+        if(!methods.includes('knowledge.retrieve')||!methods.includes('knowledge.models'))throw Error('missing model methods');
+        const models=await dispatch('knowledge.models',{});
+        if(models.length!==1||models[0].agent!=='pi'||models[0].model!=='test/synthetic')throw Error('wrong model catalog');
+        const {agent,model}=models[0];
+        const worker=async(name,input)=>{
+          const {output}=await dispatch('plugin.request',{name,input});
+          if(output.error)throw Error(output.error);
+          return output.value;
+        };
+        if(surface==='leftSidebar')await worker('kb.configure',{source:'work',agent,model});
+        if((await worker('kb.status',{})).preference.model!==model)throw Error('selection not shared');
+        const input={query:'工单开工',agent,model,searchOnly:surface==='panels'};
+        const {question,candidates,snapshot}=await worker('kb.prepare',input);
+        const review=()=>dispatch('knowledge.retrieve',{agent,model,question,candidates});
+        const rejected=await review();
+        await call('Cancel',rejected.id);
+        let refused=false;
+        try{await call('RetrieveKnowledge',rejected.id);}catch{refused=true;}
+        if(!refused)throw Error('cancelled request reached agent');
+        const approved=await review();
+        if(!approved.operation.prompt.includes('工位可用才能开工'))throw Error('missing reviewed passage');
+        const text=await call('RetrieveKnowledge',approved.id);
+        const result=await worker('kb.resolve',{...input,reply:{text,snapshot}});
+        if(result.engine!=='work'||result.hits[0].reason!=='Work 模型精排')throw Error('missing ranked evidence');
+        if(input.searchOnly?result.answer!==undefined:!result.answer.includes('工位可用才能开工 [1]'))throw Error('wrong answer mode');
+      }
       frame.remove();window.removeEventListener('message',receive);await call('DetachFrame',instance);
     }
     await call('Manage',key,hash,'untrust');
@@ -87,6 +120,13 @@ func TestKnowledgeBaseNativeWindow(t *testing.T) {
 	ok, err := window.Page().EvalContext(ctx, script)
 	if err != nil || ok != true {
 		t.Fatal(err, ok)
+	}
+	if withModel {
+		calls, err := os.ReadFile(os.Getenv("KB_FIXTURE_CALLS"))
+		if err != nil || string(calls) != strings.Repeat("call\n", 2) {
+			t.Fatal("wrong number of synthetic model calls", err)
+		}
+		t.Log("Verified real MyGo model bindings, cancel, single-use approval, ranked passages and cited answers")
 	}
 	t.Log("Native MyGo host loaded both sandboxed iframes from the verified package, queried the trusted Worker and revoked it")
 }

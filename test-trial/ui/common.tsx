@@ -99,7 +99,7 @@ export function Modal({
       }}
     >
       <DialogContent
-        className={cn('gap-4 p-5', wide && 'max-w-3xl')}
+        className={cn('gap-4 p-4 sm:p-5', wide && 'max-w-3xl')}
         showClose={!locked}
         onCloseAutoFocus={(e) => {
           if (previous instanceof HTMLElement && previous.isConnected) {
@@ -110,7 +110,7 @@ export function Modal({
       >
         <DialogHeader className="pr-5">
           <DialogTitle className="text-base font-semibold">{title}</DialogTitle>
-          <DialogDescription className="text-[13px] leading-5 text-muted-foreground">{description}</DialogDescription>
+          <DialogDescription className="text-xs leading-5 text-muted-foreground">{description}</DialogDescription>
         </DialogHeader>
         {children}
       </DialogContent>
