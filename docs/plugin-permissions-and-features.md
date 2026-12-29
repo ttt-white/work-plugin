@@ -2,7 +2,7 @@
 
 核对日期：2026-12-29（本机时区 CST）。
 
-本文列出当前 **10 个业务插件、公共 SDK 与随手记示例**的功能、声明权限、运行条件和数据边界。**统一规则已在当前源码实施：授权按插件及能力管理，覆盖 Work 已加入及以后加入的项目，不单独授权某个项目。** 改动、迁移和验证详见[统一文件权限实施记录](unified-file-permissions.md)。尚未发布或更改用户安装。
+本文列出当前 **10 个业务插件、公共 SDK 与随手记示例**的功能、声明权限、运行条件和数据边界。**统一规则已在当前源码实施：授权按插件及能力管理，覆盖 Work 已加入及以后加入的项目，不单独授权某个项目。** 改动、迁移和验证详见[统一文件权限实施记录](unified-file-permissions.md)。2026-12-30 发布时已校准第 4 节源码版本；市场版本、最低接口和固定提交见[市场目录](../work-catalog.json)，下述原始验收记录保留当时的范围，未替换用户实际安装。
 
 ## 1. 适用范围与证据口径
 
@@ -12,10 +12,10 @@
 | Work 宿主 | 同级 `../../应用/chat` 的当前本地工作树；HEAD 为 `47de72c6b1568cf30275d6f84aa9f7cc5a209b8b`，包含聊天接入及消息服务等未提交修改 |
 | 功能与权限 | 11 份 `src/work-plugin.json`、各插件 README、业务源码、宿主 Go 校验及授权界面 |
 | 本地安装包 | 14 份 `dist/**/work-plugin.json`，包含接口测试运行版、网页测试运行版和本机测试编辑版 |
-| 公共开发包 | `work-plugin/package.json` 为 1.11.0；随手记示例清单版本也为 1.11.0，两者仍是独立版本维度 |
+| 公共开发包 | 发布复核时 `work-plugin/package.json` 与随手记示例清单均为 1.12.0，两者仍是独立版本维度 |
 | 验证方式 | 初始盘点为静态检查；后续已补宿主、知识库、授权浏览器及隔离安装联调。详细结果见实施记录，不等于外部服务或平台实机验收 |
 
-“当前实现”指上述本地工作树，不代表用户已经安装的 Work、远端市场或已发布安装包。Work Bot 插件当前属于未跟踪的本地新增目录，仍纳入本次清单。旧优化文档中的“九个插件”和 SDK 版本保留为原轮次记录；本次全量权限盘点以本文为准。
+“当前实现”指上述本地工作树，不代表用户已经安装的 Work。Work Bot 初次盘点时为未跟踪的本地新增目录，现已提交并纳入市场目录。旧优化文档中的“九个插件”和 SDK 版本保留为原轮次记录；当前发布版本以市场目录为准。
 
 宿主源码链接按本机两个仓库的位置编写。单独克隆插件仓库时，需要在配套 Work 仓库查找同名源码；未提交文件不能仅凭 HEAD 还原。业务范围参考各插件 README，实际能力还须具备宿主接口、运行组件、信任和外部账号条件。
 
@@ -92,21 +92,21 @@ iframe 沙箱界面只能调用宿主开放的接口；旧声明式数据视图�
 
 | 插件与清单 ID | 源码版本 | 最低接口 | 执行方式 | 源码声明权限 |
 | --- | --- | --- | --- | --- |
-| [钉钉助手](../dingtalk/src/work-plugin.json) `chat-dingtalk` | 0.1.0 | 1.4.0 | trusted-worker | `notifications:show`、`agent:launch`、`automation:write` |
-| [TAPD](../tapd/src/work-plugin.json) `tapd` | 0.1.1 | 1.11.0 | trusted-worker | `storage:own`、`agent:launch`、`automation:write` |
+| [钉钉助手](../dingtalk/src/work-plugin.json) `chat-dingtalk` | 0.1.1 | 1.4.0 | trusted-worker | `notifications:show`、`agent:launch`、`automation:write` |
+| [TAPD](../tapd/src/work-plugin.json) `tapd` | 0.1.2 | 1.11.0 | trusted-worker | `storage:own`、`agent:launch`、`automation:write` |
 | [工作日历](../工作日历/src/work-plugin.json) `work-calendar` | 0.1.3 | 1.4.0 | sandboxed-ui | `worklog:manage`、`storage:own` |
 | [构建中心](../构建中心/src/work-plugin.json) `build-center` | 0.3.0 | 1.8.0 | trusted-worker | `storage:own`、`agent:launch`、`build:automation` |
 | [知识库](../知识库/src/work-plugin.json) `knowledge-base` | 0.7.1 | 1.12.0 | trusted-worker | `workspace:read`、`storage:own`、`agent:launch`、`automation:run` |
-| [Work Bot](../消息/src/work-plugin.json) `work-messages` | 0.1.0 | 1.11.0 | trusted-worker，application 服务 | `storage:own`、`workspace:read`、`agent:launch`、`notifications:show`、`chat:read` |
-| [接口测试](../test-api/src/work-plugin.json) `test-api` | 0.1.0 | 1.6.0 | sandboxed-ui | `chat:read`、`agent:launch` |
+| [Work Bot](../消息/src/work-plugin.json) `work-messages` | 0.1.0 | 1.13.0 | trusted-worker，application 服务 | `storage:own`、`workspace:read`、`agent:launch`、`notifications:show`、`chat:read` |
+| [接口测试](../test-api/src/work-plugin.json) `test-api` | 0.1.1 | 1.6.0 | sandboxed-ui | `chat:read`、`agent:launch` |
 | [网页自动化测试](../test-web/src/work-plugin.json) `test-web` | 0.1.2 | 1.12.0 | sandboxed-ui | `workspace:read`、`storage:own`、`chat:read`、`agent:launch` |
 | [AI 测试助手](../test-trial/src/work-plugin.json) `test-trial` | 0.1.3 | 1.12.0 | sandboxed-ui | `workspace:read`、`storage:own`、`chat:read`、`agent:launch`、`testing:trial` |
 | [本机应用测试](../test-desktop/src/work-plugin.json) `test-desktop` | 0.1.2 | 1.12.0 | sandboxed-ui | `testing:desktop`、`chat:read`、`agent:launch` |
-| [公共包／随手记](../work-plugin/src/work-plugin.json) `quick-note` | 1.11.0 | 1.5.0 | sandboxed-ui | `storage:own`、`chat:read`、`agent:launch` |
+| [公共包／随手记](../work-plugin/src/work-plugin.json) `quick-note` | 1.12.0 | 1.5.0 | sandboxed-ui | `storage:own`、`chat:read`、`agent:launch` |
 
 ### 4.1 本地安装包与变体
 
-本次读到的 11 份基础安装包与源码版本号、权限数组一致。**TAPD 源码最低接口为 1.11.0，本地包仍为 1.4.0**，不能仅凭版本号相同认定内容一致。其余基础包的最低接口与上表一致；本次未进行整个安装目录的哈希或构建指纹验收。
+本节保留首次盘点时的本地安装包记录：当时 11 份基础安装包与源码版本号、权限数组一致，TAPD 源码最低接口为 1.11.0、本地旧包仍为 1.4.0。发布时已按源码重建基础包并另行校验市场快照；下表中的历史变体和配套 Lab 应用不属于本次市场发布。
 
 | 安装包清单 | 版本 | 最低接口 | 声明权限 |
 | --- | --- | --- | --- |
@@ -168,7 +168,7 @@ iframe 沙箱界面只能调用宿主开放的接口；旧声明式数据视图�
 - **入口与功能：** 左侧 Work Bot 与可选 React 面板；助手管理、会话、收件箱、已读归档、笔记和卡片，规划与任务派发、任务进度和控制、交付回传、提醒、重复任务及定时跟进、会话摘要引用、插件查询、旧消息数据迁移。任务详情可通过宿主任务页查看。
 - **权限用途：** `storage:own` 取得应用级私有目录、订阅等接口；`workspace:read` 读取工作区信息；`agent:launch` 使用模型、执行与交付接口和插件查询；`chat:read` 读取项目会话摘要；`notifications:show` 声明本机通知能力。声明通知能力不代表所有提醒场景均已逐项实测。
 - **数据范围：** SQLite 数据库位于宿主分配的 `data/<plugin-key>/messages.db`，跨项目、跨窗口存在。当前 `execution.sessions` 会校验统一 `chat:read` 授权，再返回当前项目的部分用户／助手会话摘要，不是订阅全部实时聊天。TAPD 查询通过目标插件声明的接口读取；个人钉钉待办另由 dws 显式查询，不等于钉钉助手本地识别待办。
-- **依赖与确认：** Work 接口 1.11.0、Node.js 24+，分别信任 Worker 和 React 界面；按功能配置模型、dws 或目标插件。任务由宿主校验目标和执行归属，手动任务绑定发起窗口；定时仅使用已确认的只读快照。首次迁移先备份，失败可重试，不删除旧数据。应用服务停用或更新前排空，关闭一个视图不停止整个服务。
+- **依赖与确认：** Work 接口 1.13.0、Node.js 24+，分别信任 Worker 和 React 界面；按功能配置模型、dws 或目标插件。任务由宿主校验目标和执行归属，手动任务绑定发起窗口；定时仅使用已确认的只读快照。首次迁移先备份，失败可重试，不删除旧数据。应用服务停用或更新前排空，关闭一个视图不停止整个服务。
 
 依据：[README](../消息/README.md)、[UI 业务入口](../消息/ui/messages.react.tsx)、[客户端功能](../消息/ui/client.ts)、[独立业务与宿主调用](../消息/worker/messages/host.go)、[钉钉待办查询](../消息/worker/messages/bot_dingtalk.go)、[宿主应用服务](../../应用/chat/internal/backend/plugin_application.go)。
 
@@ -213,7 +213,7 @@ iframe 沙箱界面只能调用宿主开放的接口；旧声明式数据视图�
 - **开发能力：** v2 清单、TypeScript SDK、iframe／宿主 React／声明式入口、Work 主题和 shadcn/ui 源码、共享模型选择、声明式聊天类型、Worker 及应用服务接口、离线构建与源码导出。公共包为开发资源，构建后各插件独立交付，不要求运行时安装另一个插件。
 - **示例功能与权限：** 随手记左侧整页与右侧面板编辑同一份笔记，`storage:own` 保存内容；`/quick-note` 和消息操作整理笔记草稿，分别使用 `agent:launch` 和 `chat:read`。草稿不会自动覆盖笔记。
 - **数据与信任：** 默认 iframe 示例最低接口 1.5.0，笔记按插件标识共享，不天然按项目分区。选择宿主 React 模式需相应接口和独立版本信任；SDK 导出某方法不等于宿主已经提供，仍须能力检测。
-- **文档差异：** 当前 SDK 和示例清单均为 1.11.0，旧 README 与历史优化文档还留有 1.6.0、1.7.0、1.10.0 或示例 1.2.1 等不同轮次说明，后续发布前应统一。不要把这些历史版本混写为当前实际清单。
+- **版本口径：** 当前 SDK 和示例清单均为 1.12.0，历史优化文档中的 1.6.0、1.7.0、1.10.0、1.11.0 或示例 1.2.1 属于此前轮次记录；公共开发包／随手记示例不属于市场目录中的 10 个业务插件。
 
 依据：[公共包 README](../work-plugin/README.md)、[包版本](../work-plugin/package.json)、[SDK](../work-plugin/src/sdk.ts)、[示例组件](../work-plugin/ui/notebook.react.tsx)。
 

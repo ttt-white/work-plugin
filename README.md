@@ -2,19 +2,20 @@
 
 在 [Work](https://github.com/ttt-white/work) 桌面端打开「插件市场」，搜索下表中的插件。选择「安装」后核对来源、版本和权限。表中的最低版本指 Work 插件接口版本，与桌面应用版本分开管理。
 
-当前 10 个业务插件及公共 SDK／随手记示例的完整功能、权限与运行条件，见[插件功能与统一授权规则](docs/plugin-permissions-and-features.md)。该文档记录统一授权的实现、验证与兼容边界；下表保留市场目录说明，不代表当前源码或安装包均已发布。
+当前 10 个业务插件及公共 SDK／随手记示例的完整功能、权限与运行条件，见[插件功能与统一授权规则](docs/plugin-permissions-and-features.md)。下表列出本次市场版本，安装内容与固定提交以[市场目录](work-catalog.json)为准；公共 SDK／随手记示例单独维护。
 
-| 插件 | 市场标识 | 最低接口版本 | 用途 |
-| --- | --- | --- | --- |
-| [钉钉助手](dingtalk/README.md) | `ttt-white.chat-dingtalk` | 1.4.0 | 从群聊、单聊和近期表格中整理待办 |
-| [TAPD](tapd/README.md) | `ttt-white.tapd` | 1.4.0 | 浏览迭代、需求和 Bug，处理评论及修复草稿 |
-| [工作日历](工作日历/README.md) | `ttt-white.work-calendar` | 1.4.0 | 记录工作、补充日志、生成总结和导出 Markdown |
-| [构建中心](构建中心/README.md) | `ttt-white.build-center` | 1.8.0 | 手动或定时构建、只读巡检、任务成功后构建、查看结果和日志 |
-| [知识库](知识库/README.md) | `ttt-white.knowledge-base` | 1.9.0 | 定时文档巡检、流程清单、原文预览和任务草稿。配套 Work 支持多项目源码检索与已关联模型的实时回答 |
-| [接口测试](test-api/README.md) | `ttt-white.test-api` | 1.6.0 | 导入 OpenAPI，编辑 HTTP 请求和断言，复制 JSON |
-| [网页自动化测试](test-web/README.md) | `ttt-white.test-web` | 1.6.0 | 编写网页用例，管理数据集和回归套件 |
-| [AI 测试助手](test-trial/README.md) | `ttt-white.test-trial` | 1.7.0 | 编排网页任务，确认试跑，查看回放并导出脚本 |
-| [本机应用测试](test-desktop/README.md) | `ttt-white.test-desktop` | 1.7.0 | 在 macOS 上选择窗口，编排并确认执行应用操作 |
+| 插件 | 市场标识 | 版本 | 最低接口版本 | 用途 |
+| --- | --- | --- | --- | --- |
+| [钉钉助手](dingtalk/README.md) | `ttt-white.chat-dingtalk` | 0.1.1 | 1.4.0 | 从群聊、单聊和近期表格中整理待办 |
+| [TAPD](tapd/README.md) | `ttt-white.tapd` | 0.1.2 | 1.11.0 | 浏览迭代、需求和 Bug，处理评论及修复草稿 |
+| [工作日历](工作日历/README.md) | `ttt-white.work-calendar` | 0.1.3 | 1.4.0 | 记录工作、补充日志、生成总结和导出 Markdown |
+| [构建中心](构建中心/README.md) | `ttt-white.build-center` | 0.3.0 | 1.8.0 | 手动或定时构建、只读巡检、任务成功后构建、查看结果和日志 |
+| [知识库](知识库/README.md) | `ttt-white.knowledge-base` | 0.7.1 | 1.12.0 | Work 原生聊天、文档与项目检索、原文预览和定时巡检 |
+| [Work Bot](消息/README.md) | `ttt-white.work-messages` | 0.1.0 | 1.13.0 | 助手对话、收件箱、任务派发、审批、交付和定时跟进 |
+| [接口测试](test-api/README.md) | `ttt-white.test-api` | 0.1.1 | 1.6.0 | 导入 OpenAPI，编辑 HTTP 请求和断言，复制 JSON |
+| [网页自动化测试](test-web/README.md) | `ttt-white.test-web` | 0.1.2 | 1.12.0 | 编写网页用例，管理数据集和回归套件 |
+| [AI 测试助手](test-trial/README.md) | `ttt-white.test-trial` | 0.1.3 | 1.12.0 | 编排网页任务，确认试跑，查看回放并导出脚本 |
+| [本机应用测试](test-desktop/README.md) | `ttt-white.test-desktop` | 0.1.2 | 1.12.0 | 在 macOS 上选择窗口，编排并确认执行应用操作 |
 
 ## 切换项目与授权
 
@@ -44,7 +45,7 @@ https://github.com/ttt-white/work-plugin.git
 - Work 默认每天检查一次。可在已安装插件的「更多操作 → 检查更新」中立即查询。更新需要用户确认，移除目录后将停止从它检查更新。
 - 更新取决于同一来源的更高版本和新的内容哈希。下载时，Work 会校验固定提交、身份、版本、执行类型和整个安装目录的哈希。更新后需重新核对授权和 Worker 信任。
 - 钉钉助手、TAPD、构建中心和知识库的原生 Worker 需要 Node.js 24+，以当前用户身份运行。请先核对代码及本机配置。知识库默认资料配置为 `~/Desktop/文档` 下的 CPS、DMP、FMS；当前 0.7.1 要求资料根目录先位于 Work 已加入项目内。可在源码目录运行 `node 知识库/tools/setup.mjs --help` 查看配置选项。工作日历在沙箱中运行，需单独授予日志访问权限。
-- 市场提供接口测试和网页自动化测试的编辑版。实际执行需使用各自说明中的配套版本和宿主服务。AI 测试助手历史市场版 0.1.0 仅支持预览，0.1.1 的运行能力始于接口 1.7.0。当前本地网页测试 0.1.2、AI 测试助手 0.1.3、本机测试 0.1.2 均要求接口 1.12 并采用统一授权，尚未发布；旧 Lab 体验应用仍须使用其配套旧插件。本机应用测试另需宿主 `testing:desktop`，操作窗口还需 macOS 辅助功能权限。
+- 市场提供接口测试和网页自动化测试的编辑版。实际执行需使用各自说明中的配套版本和宿主服务。AI 测试助手历史市场版 0.1.0 仅支持预览，0.1.1 的运行能力始于接口 1.7.0。当前市场版网页测试 0.1.2、AI 测试助手 0.1.3、本机测试 0.1.2 均要求接口 1.12 并采用统一授权；旧 Lab 体验应用仍须使用其配套旧插件。本机应用测试另需宿主 `testing:desktop`，操作窗口还需 macOS 辅助功能权限。
 
 ## 本地安装与开发
 
@@ -86,4 +87,4 @@ pnpm test:ui
 
 ## Work Bot
 
-[Work Bot](消息/README.md) 提供助手对话、收件箱、任务派发与定时跟进，使用青绿色对话机器人图标，需要 Work 接口 1.11.0。构建后从「消息」目录中的 `dist/work-messages/` 安装，首次启用迁移旧数据；更名保留插件标识与数据路径。
+[Work Bot](消息/README.md) 提供助手对话、收件箱、任务派发与定时跟进，使用青绿色对话机器人图标，需要 Work 接口 1.13.0。可从市场安装，或构建后从「消息」目录中的 `dist/work-messages/` 安装。首次启用备份并迁移旧数据；更名保留插件标识与数据路径。

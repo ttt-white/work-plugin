@@ -10,4 +10,4 @@
 
 需要 Work 插件接口 1.13.0、Node.js 24 以上。首次启用备份并迁移旧数据与任务关联。停用、卸载、更新先暂停触发，等待已有任务结束；卸载保留数据。
 
-随包提供 macOS、Windows、Linux 的 amd64、arm64 服务。验证与实机限制见 VALIDATION.md。Git 提交、市场发布和推送另行执行；目录生成器已登记，但未为未提交源码生成市场摘要。
+随包提供 macOS、Windows、Linux 的 amd64、arm64 服务。验证与实机限制见 VALIDATION.md。市场标识为 `ttt-white.work-messages`，固定源码提交、包内容摘要及图片摘要见[市场目录](../work-catalog.json)。

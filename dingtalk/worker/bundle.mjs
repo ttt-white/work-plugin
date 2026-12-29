@@ -13,7 +13,7 @@ export function bundleWorker(root) {
   const cwd = join(root, 'worker');
   const assets = new Map();
   const source = readFileSync(join(cwd, 'index.ts'), 'utf8');
-  assets.set('worker.mjs', stripTypeScriptTypes(source, { mode: 'transform' }));
+  assets.set('worker.mjs', stripTypeScriptTypes(source, { mode: 'strip' }));
   const checksums = {};
   const dir = mkdtempSync(join(tmpdir(), 'work-dingtalk-'));
   try {
