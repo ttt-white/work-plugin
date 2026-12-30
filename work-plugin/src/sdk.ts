@@ -30,6 +30,45 @@ export type TaskCommand = FeatureOptions & {
   messageAction?: boolean;
 };
 
+/** Work 1.14：只读 MCP 工具，由应用级可信 Worker 处理。 */
+export type MCPToolContribution = {
+  name: string;
+  description: string;
+  inputSchema: { type: 'object'; properties?: Record<string, JSONValue>; required?: string[]; additionalProperties?: boolean };
+};
+export type MCPServerContribution = FeatureOptions & {
+  id: string;
+  title: string;
+  panel: string;
+  tools: MCPToolContribution[];
+};
+export type MCPHandler = Parameters<WorkerAPI['panels']['handle']>[1];
+/** 清单必须声明对应工具；注册本身不会开启 MCP。处理函数应验证输入、只读并响应 signal。 */
+export function registerMCPTools(work: WorkerAPI, server: string, handlers: Record<string, MCPHandler>): Disposable {
+  const valid = (id: string) => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) && id.length <= 64;
+  if (
+    !work.service ||
+    !valid(server) ||
+    !Object.keys(handlers).length ||
+    Object.entries(handlers).some(([name, handler]) => !valid(name) || name.length > 32 || typeof handler !== 'function')
+  ) {
+    throw new Error('MCP 需要应用级 Worker、有效服务 ID 和工具处理函数');
+  }
+  const registrations: Disposable[] = [];
+  try {
+    for (const [name, handler] of Object.entries(handlers))
+      registrations.push(work.panels.handle('work.mcp.' + server + '.' + name, handler));
+  } catch (error) {
+    for (const registration of registrations) registration.dispose();
+    throw error;
+  }
+  return {
+    dispose() {
+      for (const registration of registrations.splice(0)) registration.dispose();
+    },
+  };
+}
+
 /** Work 宿主接口使用的 JSON 值。声明能力后仍需由宿主检查权限。 */
 export type JSONValue = string | number | boolean | null | JSONValue[] | { [key: string]: JSONValue };
 export type Setting = string | number | boolean;
@@ -163,10 +202,15 @@ type DataChanges = { onDidChange(listener: Listener<{ key: string }>): Disposabl
  * roots 是实时范围，linked 仅为业务子集；不得把路径缓存当作持续授权。
  */
 export type WorkProjectRoot = { id: string; name: string; path: string };
+export type WorkDirectory = WorkProjectRoot & { available: boolean };
 export interface PluginAPI {
   readonly api: { readonly major: 1; readonly minor: number };
   readonly host: {
     has(method: string): boolean;
+    call(method: 'directory.list', params?: Record<string, never>): Promise<WorkDirectory[]>;
+    /** 仅 iframe 中的主动用户操作可选择或移除目录。 */
+    call(method: 'directory.select', params?: Record<string, never>): Promise<{ changed: boolean }>;
+    call(method: 'directory.remove', params: { id: string }): Promise<{ changed: boolean }>;
     call(method: 'project.roots' | 'project.linked', params?: Record<string, never>): Promise<WorkProjectRoot[]>;
     call(method: 'workspace.readContext'): Promise<{ workspaceId: string; branch: string; displayName: string } | null>;
     call(method: 'notifications.show', params: { title: string; body?: string }): Promise<{ delivered: boolean }>;

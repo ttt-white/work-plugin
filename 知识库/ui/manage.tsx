@@ -7,6 +7,7 @@ import { Dialog,DialogContent,DialogDescription,DialogFooter,DialogHeader,Dialog
 import { Sheet,SheetContent,SheetDescription,SheetHeader,SheetTitle } from '@/components/ui/sheet';
 import { Spinner } from '@/components/ui/spinner';
 import { api,call,errorText,layerName,number,progressText,systems,time,type Hit,type Progress,type Status } from '@/lib/kb';
+import { DocumentDirectories } from './document-directories';
 import { ModelSettings } from './model-settings';
 
 function Versions({groups}:{groups:Status['groups']}){
@@ -55,7 +56,7 @@ export function Management({open,close,status,progress,refresh,canWork,selectPro
           </section>
           <section className="space-y-3">
             <div className="flex items-center gap-2"><FolderOpen className="size-4"/><h3 className="font-medium">文档与索引</h3><Badge className="ml-auto" variant="secondary">{status.watching?'自动同步':'手动同步'}</Badge></div>
-            <p className="break-all rounded-md bg-muted px-3 py-2 font-mono text-xs">{status.root}</p>
+            <DocumentDirectories status={status} refresh={refresh} disabled={active}/>
             <div className="grid grid-cols-3 gap-2 text-xs text-muted-foreground">
               {([['文档',status.total],['原文片段',status.chunks],['语义摘要',status.profiles]] as const).map(([key,n])=><div className="rounded-lg border p-2.5" key={key}><p className="mb-1 text-lg font-semibold tabular-nums text-foreground">{number(n)}</p>{key}</div>)}
             </div>

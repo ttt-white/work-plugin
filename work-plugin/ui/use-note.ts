@@ -8,6 +8,7 @@ export function useNote(work = getPanelAPI()) {
   const setNote = (note: string) => update((current) => ({ ...current, note }));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [readFailed, setReadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [written, setWritten] = useState(false);
 
@@ -20,16 +21,27 @@ export function useNote(work = getPanelAPI()) {
         if (!host.has('storage.get') || !host.has('storage.set')) throw new Error('请在清单中声明 storage:own');
         const value = await storage.get('note');
         if (request !== sequence) return;
-        const text = typeof value === 'string' ? value : '';
+        if (value !== null && typeof value !== 'string') throw new Error('笔记存储格式不匹配，已保留原数据');
+        const text = value ?? '';
+        setReadFailed(false);
+        setError('');
         const draft = work.pageState?.get();
         // A sibling may save while this view is cached. Refresh a clean note,
         // and keep any local edits, including edits made during the read.
         update((current) => ({
-          note: current.saved === null && typeof draft === 'string' ? draft : current.saved === null || current.note === current.saved ? text : current.note,
+          note:
+            current.saved === null && typeof draft === 'string'
+              ? draft
+              : current.saved === null || current.note === current.saved
+                ? text
+                : current.note,
           saved: text,
         }));
       } catch (cause) {
-        if (request === sequence) setError(message(cause));
+        if (request === sequence) {
+          setReadFailed(true);
+          setError(message(cause));
+        }
       }
     }
     const changes = work.storage.onDidChange(({ key }) => {
@@ -44,10 +56,10 @@ export function useNote(work = getPanelAPI()) {
 
   const dirty = saved !== null && note !== saved;
   useEffect(() => {
-    if (saved!==null) work.pageState?.set(dirty ? note : null);
+    if (saved !== null) work.pageState?.set(dirty ? note : null);
   }, [note, saved, work, dirty]);
   async function save() {
-    if (!dirty || saving) return;
+    if (!dirty || saving || readFailed) return;
     setError('');
     setSaving(true);
     try {
@@ -69,6 +81,7 @@ export function useNote(work = getPanelAPI()) {
     written,
     dirty,
     error,
+    readFailed,
     save,
     retry: () => {
       setError('');

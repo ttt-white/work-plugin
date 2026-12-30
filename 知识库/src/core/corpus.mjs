@@ -1,9 +1,9 @@
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { join, posix } from 'node:path';
-import { systems, makeDir, hash, safeFile, isGuide } from './paths.mjs';
+import { systems, makeDir, hash, safeFile, isGuide, documentPrefix, rootPath } from './paths.mjs';
 import { parseDocument, profilesFor, tokens, canon, plain } from './markdown.mjs';
-import { assertWorkPath } from './work-scope.mjs';
+import { assertDocumentPath } from './work-scope.mjs';
 
 export const FORMAT = 'kb5';
 export const dbFile = (dir) => join(dir, 'knowledge.sqlite');
@@ -44,8 +44,8 @@ function local(root, rel) {
 function revision(text) {
   return text.match(/\b[a-f0-9]{40}\b/i)?.[0] || '';
 }
-export function sources(root) {
-  assertWorkPath(root);
+function singleSources(root) {
+  assertDocumentPath(root);
   if (!existsSync(root)) throw Error('没有找到文档目录，请检查本机配置和文件访问权限');
   const old = JSON.parse(local(root, 'CPS/cps/.manifest.json') || '{}');
   const curr = JSON.parse(local(root, 'CPS/.cps-knowledge-sync.json') || '{}');
@@ -69,17 +69,20 @@ export function sources(root) {
       revision(local(root, system + '/全量扫描/INDEX.md')) ||
       revision(local(root, system + '/全量扫描/业务动线.md')) ||
       (system === 'CPS' ? '' : main);
-    function walk(dir) {
+    function walk(dir, depth=0) {
+      if(depth>64)return;
       for (const file of readdirSync(join(root, dir), { withFileTypes: true }).sort((a, b) =>
         a.name.localeCompare(b.name, 'en'),
       )) {
         if (file.name.startsWith('.') || file.isSymbolicLink()) continue;
         const path = dir + '/' + file.name;
         if (file.isDirectory()) {
-          walk(path);
+          walk(path,depth+1);
           continue;
         }
         if (!file.isFile() || !/\.md$/i.test(file.name)) continue;
+        const info=lstatSync(join(root,path));
+        if(info.nlink!==1 || info.size>1024*1024)continue;
         const scanned = path.startsWith(system + '/全量扫描/');
         const legacy =
           archives.has(path) ||
@@ -98,8 +101,41 @@ export function sources(root) {
     }
     walk(system);
   }
-  if (!systems.some((sys) => existsSync(join(root, sys)))) throw Error('文档根目录应包含 CPS、DMP 或 FMS 文件夹');
+  // All other Markdown files are accepted, including files directly in a selected folder.
+  const indexed=new Set(entries.map(row=>row.path));
+  function generic(dir='',depth=0){
+    if(depth>64)return;
+    for(const file of readdirSync(join(root,dir),{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name,'en'))){
+      if(file.name.startsWith('.') || file.isSymbolicLink() || ['node_modules','vendor','dist','build'].includes(file.name))continue;
+      const path=dir?dir+'/'+file.name:file.name;
+      if(!dir && ['CPS','DMP','FMS'].includes(file.name) && file.isDirectory())continue;
+      if(file.isDirectory()){generic(path,depth+1);continue;}
+      if(!file.isFile() || !/\.md$/i.test(path) || indexed.has(path))continue;
+      const info=lstatSync(join(root,path));
+      if(info.nlink!==1 || info.size>1024*1024)continue;
+      const system=/(?:^|[\/ _-])(CPS|DMP|FMS)(?=$|[\/ _-])/i.exec(root+'/'+path)?.[1]?.toUpperCase() || /^\uFEFF?#\s+(CPS|DMP|FMS)(?![a-z])/i.exec(local(root,path))?.[1]?.toUpperCase() || '其他';
+      entries.push({path,system,module:posix.dirname(path)==='.'?'文档':posix.dirname(path).split('/').at(-1),layer:path.includes('/全量扫描/')?'scan':'current',revision:''});
+    }
+  }
+  generic();
   return entries;
+}
+export function sources(root){
+  if(!Array.isArray(root))return singleSources(root);
+  const rows=[],seen=new Set();
+  // Parent roots win deterministically; overlapping selections never duplicate a file.
+  for(const entry of [...root].sort((a,b)=>rootPath(a).length-rootPath(b).length || rootPath(a).localeCompare(rootPath(b)))){
+    if(entry.available===false)continue;
+    const path=rootPath(entry);
+    let docs;
+    try{docs=singleSources(path);}catch{continue;}
+    for(const doc of docs){
+      const file=join(path,doc.path);
+      if(seen.has(file))continue;
+      seen.add(file);rows.push({...doc,path:documentPrefix(entry)+doc.path});
+    }
+  }
+  return rows;
 }
 function addDoc(db) {
   const doc = db.prepare('INSERT INTO docs VALUES(?,?,?,?,?,?,?,?,?,?)');

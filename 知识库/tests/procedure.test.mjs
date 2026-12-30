@@ -22,7 +22,7 @@ function setup(t, local = false) {
   return { ...f, run };
 }
 
-test('操作指南只识别指定目录的已知系统，按资料范围检索，普通问题保持简答', async (t) => {
+test('操作指南与任意 Markdown 均可收录但跳过符号链接，按资料范围检索，普通问题保持简答', async (t) => {
   const { docs, run, write } = setup(t);
   write('私有笔记.md', guideText);
   write('其它操作指南.md', '# OTHER 入场申请');
@@ -31,7 +31,7 @@ test('操作指南只识别指定目录的已知系统，按资料范围检索�
     sources(docs)
       .filter((r) => !r.path.includes('/'))
       .map((r) => r.path),
-    [guideFile],
+    [guideFile, '其它操作指南.md', '私有笔记.md'],
   );
   const p = await run('prepare');
   assert(p.procedure);

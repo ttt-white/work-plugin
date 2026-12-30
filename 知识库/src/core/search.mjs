@@ -125,7 +125,7 @@ function factor(row, a) {
     points -= 0.53;
   if (/现场问题 阅读入口|返回总览|阅读顺序 入口/.test(row.body)) points -= 0.25;
   if (a.web || a.plugin) {
-    const plugin = /^FMS\/plugin\//.test(row.path);
+    const plugin = /(?:^|\/)FMS\/plugin\//.test(row.path);
     if (row.system === 'FMS') points += plugin === a.plugin ? 0.15 : -0.15;
   }
   return { points, hit, head };

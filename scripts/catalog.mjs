@@ -23,6 +23,7 @@ const packages = [
   'test-desktop',
 ];
 const notes = {
+  'work-messages@0.1.1': '同步公共 SDK 1.14 的目录与可选 MCP 类型，保留现有功能、最低宿主接口和授权范围。',
   'work-messages@0.1.0': 'Work Bot 助手对话、收件箱、派单和定时跟进独立交付，支持原生工作区聊天、审批、交付与可选主题，首次启用备份并迁移旧消息记录。需要 Work 插件接口 1.13.0。',
   'chat-dingtalk@0.1.0': '从钉钉群聊、单聊和近期表格收集待办，支持在 Work 中继续处理。',
   'chat-dingtalk@0.1.1': '统一桌面控件密度，改进待办、消息、表格与设置中的轻量操作浮层，保留草稿、中文输入及现有账号和数据。',
@@ -39,6 +40,7 @@ const notes = {
   'knowledge-base@0.4.1': '整页和侧栏支持连续追问、停止、重试与原文引用。配套 Work 可实时显示宿主模型返回的正文。更新后请重新信任并启动知识库 Worker。',
   'knowledge-base@0.5.0': '新增流程核对清单和文件名预览。配套 Work 支持多选项目检索源码，已关联模型直接流式回答。更新后请重新信任并启动 Worker。',
   'knowledge-base@0.5.1': '新增流程清单和文件名预览，修复设置页定位。配套 Work 支持多项目源码检索，已关联模型直接流式回答。更新后请重新信任并启动 Worker。',
+  'knowledge-base@0.8.0': '支持在插件内关联多个目录并递归读取 Markdown，无需加入 Work 项目。新增默认关闭的知识库 MCP，可在功能中启用，让应用内编程对话查询和读取原文。需要 Work 0.3.4，更新后请重新信任 Worker 并关联目录。',
   'knowledge-base@0.7.2': '修正文档目录不可用的误导性权限提示，区分未加入 Work、路径不存在、目录结构不匹配和系统权限不足，在状态、提问与同步中显示具体原因。已授权的文档目录仍须加入 Work 项目；模型菜单定位修复由 Work 0.3.2 提供。',
   'knowledge-base@0.7.1': '使用 Work 原生聊天入口，资料与设置独立打开；统一授权并从 Work 获取项目目录，资料须位于已加入的项目内，支持文档巡检。需要 Work 插件接口 1.12.0，更新后请重新信任 Worker。',
   'test-api@0.1.0': '导入 OpenAPI，编辑 HTTP 请求和断言，复制 JSON。执行和回归报告需使用接入版及宿主接口测试服务。',
@@ -152,6 +154,7 @@ function listing(folder, previous) {
   for (const task of m.commands ?? []) {
     contributes.push({ kind: 'chat', name: task.title, detail: task.slash ? '/' + task.slash : '消息操作' });
   }
+  for (const server of m.mcpServers ?? []) contributes.push({ kind: 'mcpServers', name: server.title, detail: '对话工具 · 默认' + (server.defaultEnabled === true ? '开启' : '关闭') });
   const release = {
     name: m.name,
     version: m.version,

@@ -12,7 +12,7 @@ import { useNote } from './use-note.ts';
 import './theme.css';
 
 function QuickNote() {
-  const { note, setNote, saved, saving, written, dirty, error, save, retry } = useNote();
+  const { note, setNote, saved, saving, written, dirty, error, readFailed, save, retry } = useNote();
   const [canOpenPage, setCanOpenPage] = useState(false);
   const [pageError, setPageError] = useState('');
   useEffect(() => {
@@ -104,7 +104,7 @@ function QuickNote() {
               '仅保存在本机'
             )}
           </span>
-          {error && saved === null ? (
+          {readFailed ? (
             <Button variant="outline" size="sm" onClick={retry}>
               重新读取
             </Button>

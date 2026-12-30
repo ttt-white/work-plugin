@@ -1,0 +1,6 @@
+{
+  "view": "note",
+  "title": "资料",
+  "field": "notes",
+  "placeholder": "在此保存资料，然后在插件详情的功能中启用 MCP。"
+}

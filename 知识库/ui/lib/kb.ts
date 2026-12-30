@@ -1,5 +1,5 @@
 import { getPanelAPI, type JSONValue, type PanelAPI } from '../../src/sdk.ts';
-export const systems=['CPS','DMP','FMS'] as const;
+export const systems=['CPS','DMP','FMS','其他'] as const;
 export const layers={current:'当前知识',primary:'仅主文档',scan:'全量扫描',code:'仅项目源码'};
 export const layerName=(layer:string)=>layer==='code'?'项目源码':layer==='scan'?'扫描明细':'当前正文';
 export type Scope={system:string;layer:keyof typeof layers};
@@ -14,6 +14,7 @@ export type Preview=Doc & {first:number;last:number;focus:number;content:string[
 export type Progress={phase:string;done?:number;total?:number;path?:string};
 export type SyncLog={at:string;source:string;changed?:number;removed?:number;total?:number;error?:string};
 export type Status={
+  directories:{id:string;name:string;path:string;available:boolean;problem?:string}[];suggestedRoot?:string;
   preference:Preference;projects:{name:string;system:string}[];projectRevision:string;
   total:number;groups:{system:string;layer:string;n:number;revision:string}[];chunks:number;profiles:number;generation:string;synced:string;
   ready:boolean;watching:boolean;embedding:string;available:boolean;active:boolean;root:string;gpu:string;runtime:boolean;progress?:Progress;

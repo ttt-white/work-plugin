@@ -1,10 +1,12 @@
 {
   "name": "work-plugin",
-  "version": "1.12.0",
-  "description": "Work 插件开发公共包，含独立开关的侧栏面板、菜单页面与任务示例、shadcn/ui 组件、开发 Skill 和 TypeScript 接口",
+  "version": "1.14.0",
+  "description": "Work 插件开发公共包，含独立功能开关、多文档目录、MCP 工具示例、shadcn/ui 组件与 TypeScript 接口",
   "type": "module",
   "exports": "./src/sdk.ts",
   "files": [
+    "README.md",
+    "examples",
     "AGENTS.md",
     ".agents/skills/work-plugin-ui",
     "src",
@@ -16,7 +18,9 @@
     "ui-build.json",
     "components.json",
     "tsconfig.json",
-    "pnpm-lock.yaml"
+    "pnpm-lock.yaml",
+    "work-ui.json",
+    "check-work-ui.mjs"
   ],
   "scripts": {
     "dev": "node --watch-path=./ui --watch-path=./src/sdk.ts --watch-path=./src/work-plugin.json styles.mjs",

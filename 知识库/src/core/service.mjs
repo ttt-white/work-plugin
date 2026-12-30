@@ -1,6 +1,7 @@
 import { accessSync, constants, readdirSync, watch, statSync } from 'node:fs';
 import { counts, document, listDocs, openDB, readMeta, setMeta } from './corpus.mjs';
-import { hasRuntime, models, modelPath, modelPresent, settings, systems, layers } from './paths.mjs';
+import { hasRuntime, models, modelPath, modelPresent, settings, systems, layers, documentRoots, rootPath } from './paths.mjs';
+import { assertDocumentPath } from './work-scope.mjs';
 import { LocalSearch, openStore, vectorReady, vectorRevision } from './qmd.mjs';
 import { runIndex } from './index-job.mjs';
 import { ProjectSources, retrieve } from './project-source.mjs';
@@ -61,23 +62,27 @@ export class KnowledgeService {
     this.chat=new LocalChat();
     this.logs=JSON.parse(readMeta(this.db,'log')||'[]');
   }
-  get documentProblem(){
-    const {root,documentsAllowed}=this.config;
-    try {
-      if(documentsAllowed===false){
-        if(this.config.documentsError)throw Object.assign(Error(),{code:this.config.documentsError});
-        return '文档目录尚未加入 Work 项目：'+root+'。请在 Work 中添加此目录后同步；已有文件授权仅覆盖 Work 已加入的项目。';
+  get directories(){
+    return documentRoots(this.config.root).map((row,index)=>{
+      const path=rootPath(row);
+      const entry=typeof row==='string'?{id:String(index),name:path.split('/').at(-1),path}:row;
+      let problem='';
+      try{
+        if(entry.available===false)throw Error('文档目录已移动、被替换或无法读取，请移除后重新关联：'+path);
+        assertDocumentPath(path);
+        if(!statSync(path).isDirectory())problem='文档路径不是目录：'+path+'。请重新关联目录。';
+        else {accessSync(path,constants.R_OK|constants.X_OK);readdirSync(path);}
+      }catch(error){
+        if(['ENOENT','ENOTDIR'].includes(error.code))problem='文档目录不存在：'+path+'。请重新关联目录。';
+        else if(['EACCES','EPERM'].includes(error.code))problem='无法读取文档目录：'+path+'。请检查系统文件权限后同步。';
+        else problem=error.message || '无法检查文档目录：'+path;
       }
-      if(!statSync(root).isDirectory())return '文档路径不是目录：'+root+'。请核对知识库文档目录配置。';
-      accessSync(root,constants.R_OK|constants.X_OK);
-      if(!readdirSync(root,{withFileTypes:true}).some(row=>systems.includes(row.name)&&row.isDirectory()))
-        return '文档目录结构不匹配：'+root+'。根目录需直接包含 CPS、DMP 或 FMS 子目录，请核对配置。';
-      return '';
-    } catch(error){
-      if(['ENOENT','ENOTDIR'].includes(error.code))return '文档目录不存在：'+root+'。请核对知识库文档目录配置。';
-      if(['EACCES','EPERM'].includes(error.code))return '无法读取文档目录：'+root+'。请检查系统文件权限后同步。';
-      return '无法检查文档目录：'+root+'。请确认目录可用后同步。';
-    }
+      return {...entry,available:!problem,problem};
+    });
+  }
+  get documentProblem(){
+    const rows=this.directories;
+    return rows.some(row=>row.available)?'':rows[0]?.problem || '尚未关联文档目录，请在「文档与索引」中添加目录。';
   }
   get available(){return !this.documentProblem;}
   start(){
@@ -88,11 +93,12 @@ export class KnowledgeService {
   listen(){
     if(this.#watcher || this.#closed || !this.available)return;
     try {
-      const watcher=watch(this.config.root,{recursive:true,persistent:false},(event,file)=>{
+      const watchers=this.directories.filter(row=>row.available).map(row=>watch(row.path,{recursive:true,persistent:false},(event,file)=>{
         if(file && !/(?:\.md|\.manifest\.json|\.cps-knowledge-sync\.json)$/i.test(file) && event!=='rename')return;
         this.schedule(850);
-      });
-      watcher.on('error',()=>{watcher.close();this.#watcher=null;this.warnings.watch='目录监听中断，请手动同步以恢复。';});
+      }));
+      const watcher={close:()=>watchers.forEach(row=>row.close())};
+      watchers.forEach(row=>row.on('error',()=>{watcher.close();this.#watcher=null;this.warnings.watch='目录监听中断，请手动同步以恢复。';}));
       this.#watcher=watcher;delete this.warnings.watch;
     } catch {this.warnings.watch='无法监听文档变动，请使用手动同步。';}
   }
@@ -106,8 +112,8 @@ export class KnowledgeService {
     const {embed,root}=this.config;
     const installed=hasRuntime();
     const documentProblem=this.documentProblem;
-    return {...counts(this.db),root,projects:this.projects.projects,projectRevision:this.projects.revision,available:!documentProblem,watching:!!this.#watcher,active:this.running,
-      logs:this.logs,progress:this.progress,warnings:[...(documentProblem?[documentProblem]:[]),...Object.entries(this.warnings).filter(([key])=>key!=='docs').map(([,value])=>value)],runtime:installed,gpu:this.gpu,
+    return {...counts(this.db),root:Array.isArray(root)?root.map(rootPath).join('\n'):root,directories:this.directories,suggestedRoot:this.config.suggestedRoot,projects:this.projects.projects,projectRevision:this.projects.revision,available:!documentProblem,watching:!!this.#watcher,active:this.running,
+      logs:this.logs,progress:this.progress,warnings:[...new Set([...(documentProblem?[documentProblem]:[]),...this.directories.filter(row=>row.problem).map(row=>row.problem),...Object.entries(this.warnings).filter(([key])=>key!=='docs').map(([,value])=>value)])],runtime:installed,gpu:this.gpu,
       models:[embed,'rerank','chat'].map(id=>({id,file:models[id].file,present:modelPresent(id),loaded:modelPresent(id) && (id==='chat'?this.chat.loaded:!!this.model)})),
       ready:!!this.model && vectorReady(this.db,this.config),embedding:embed};
   }
@@ -193,6 +199,7 @@ export class KnowledgeService {
     signal.throwIfAborted();
     switch(name){
       case 'kb.status':return this.snapshot();
+      case 'kb.mcpSearch':await this.settled();break;
       case 'kb.list':{
         const docs=listDocs(this.db,{...scope(input),filter:string(input.filter??'',140)});
         const offset=positive(input.page,10000,1)-1;
@@ -209,14 +216,16 @@ export class KnowledgeService {
       default:throw Error('不支持的知识库请求');
     }
 
-    const query=string(input.query),history=name==='kb.search'||input.searchOnly===true?[]:historyOf(input);
+    const mcp=name==='kb.mcpSearch';
+    const query=string(input.query),history=mcp||name==='kb.search'||input.searchOnly===true?[]:historyOf(input);
     if(!query)throw Error('请先输入问题或检索词');
-    const procedure=name!=='kb.search'&&input.searchOnly!==true&&input.structured!==false&&procedureIntent(query);
+    const procedure=!mcp&&name!=='kb.search'&&input.searchOnly!==true&&input.structured!==false&&procedureIntent(query);
     const request={query:searchQuestion(query,history),...scope(input),procedure,limit:positive(input.limit,10,8)};
     if(procedure && !input.limit)request.limit=16;
+    if(mcp && !['current','primary','scan'].includes(request.layer))throw Error('MCP 只查询文档资料');
     if(request.layer==='code'&&!this.projects.available(request))throw Error('当前范围没有关联项目，请先关联项目或切换至全部系统。');
     const documentProblem=this.documentProblem;
-    if(documentProblem&&!this.projects.available(request))throw Error(documentProblem);
+    if(documentProblem&&(mcp||!this.projects.available(request)))throw Error(documentProblem);
     const controller=new AbortController();
     const current={controller,generation:readMeta(this.db,'generation')};
     this.#active.add(current);
@@ -232,14 +241,14 @@ export class KnowledgeService {
       if(name==='kb.ask' && !this.localModels)throw Error('检索模型已切换，请重新提问。');
       let result=await this.serialize(async()=>{
         cancel.throwIfAborted();
-        const model=this.model && vectorReady(this.db,this.config) && this.version===vectorRevision(this.db,this.config.embed)+'/'+stamp('rerank')?this.model:null;
-        return retrieve(new Retriever(this.db,this.config,model),this.projects,request,{signal:cancel,documents:this.available,
-          first:(hits,ms)=>emit({kind:'first',hits,ms}),mode:input.keyword===true?'lexical':'relations'});
+        const model=!mcp && this.model && vectorReady(this.db,this.config) && this.version===vectorRevision(this.db,this.config.embed)+'/'+stamp('rerank')?this.model:null;
+        return retrieve(new Retriever(this.db,this.config,model),mcp?null:this.projects,request,{signal:cancel,documents:this.available,
+          first:(hits,ms)=>emit({kind:'first',hits,ms}),mode:mcp||input.keyword===true?'lexical':'relations'});
       });
       cancel.throwIfAborted();
-      if(result.engine==='lexical' && !result.exact && !input.keyword)result.warnings.push('语义检索暂不可用，本次展示全文检索结果。');
+      if(result.engine==='lexical' && !result.exact && !input.keyword && !mcp)result.warnings.push('语义检索暂不可用，本次展示全文检索结果。');
       if(!modelPresent('rerank') && result.engine==='relations')result.warnings.push('缺少本地精排模型，已使用混合检索。');
-      if(name==='kb.search')return result;
+      if(mcp||name==='kb.search')return result;
       if(procedure&&this.available)result=procedureHits(new Retriever(this.db,this.config),request,result);
       emit({kind:'ranked',result});
       if(!result.supported || !result.hits.length)return {...result,answer:insufficient};
