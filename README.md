@@ -6,16 +6,18 @@
 
 | 插件 | 市场标识 | 版本 | 最低接口版本 | 用途 |
 | --- | --- | --- | --- | --- |
-| [钉钉助手](dingtalk/README.md) | `ttt-white.chat-dingtalk` | 0.1.2 | 1.4.0 | 从群聊、单聊和近期表格中整理待办 |
-| [TAPD](tapd/README.md) | `ttt-white.tapd` | 0.1.3 | 1.11.0 | 浏览迭代、需求和 Bug，处理评论及修复草稿 |
+| [钉钉助手](dingtalk/README.md) | `ttt-white.chat-dingtalk` | 0.1.3 | 1.4.0 | 从群聊、单聊和近期表格中整理待办 |
+| [TAPD](tapd/README.md) | `ttt-white.tapd` | 0.1.4 | 1.11.0 | 浏览迭代、需求和 Bug，处理评论及修复草稿 |
 | [工作日历](工作日历/README.md) | `ttt-white.work-calendar` | 0.1.4 | 1.4.0 | 记录工作、补充日志、生成总结和导出 Markdown |
 | [构建中心](构建中心/README.md) | `ttt-white.build-center` | 0.3.2 | 1.8.0 | 手动或定时构建、只读巡检、任务成功后构建、查看结果和日志 |
 | [知识库](知识库/README.md) | `ttt-white.knowledge-base` | 0.8.0 | 1.14.0 | 独立多目录 Markdown、知识库 MCP、原文预览和定时巡检 |
-| [Work Bot](消息/README.md) | `ttt-white.work-messages` | 0.1.1 | 1.13.0 | 助手对话、收件箱、任务派发、审批、交付和定时跟进 |
+| [Work Bot](消息/README.md) | `ttt-white.work-messages` | 0.1.2 | 1.13.0 | 助手对话、收件箱、任务派发、审批、交付和定时跟进 |
 | [接口测试](test-api/README.md) | `ttt-white.test-api` | 0.1.2 | 1.6.0 | 导入 OpenAPI，编辑 HTTP 请求和断言，复制 JSON |
 | [网页自动化测试](test-web/README.md) | `ttt-white.test-web` | 0.1.3 | 1.12.0 | 编写网页用例，管理数据集和回归套件 |
 | [AI 测试助手](test-trial/README.md) | `ttt-white.test-trial` | 0.1.4 | 1.12.0 | 编排网页任务，确认试跑，查看回放并导出脚本 |
 | [本机应用测试](test-desktop/README.md) | `ttt-white.test-desktop` | 0.1.3 | 1.12.0 | 在 macOS 上选择窗口，编排并确认执行应用操作 |
+
+钉钉助手 0.1.3、Work Bot 0.1.2、TAPD 0.1.4 缩减了安装资源，ZIP 分别约 17.05、22.77、1.81 MB。钉钉助手与 Work Bot 继续提供六平台通用包；方法、对照数据及发布复核见[安装包体积记录](docs/plugin-package-size.md)。
 
 ## 切换项目与授权
 

@@ -18,11 +18,11 @@
       "releases": [
         {
           "name": "Work Bot",
-          "version": "0.1.1",
-          "commit": "4a2e75f4ad28784f146a9c8c9621c644b39630ad",
-          "contentHash": "c76a7b88a33022ea10c4207299005b4d5dcdbd947fa4e1b8507534d39daa3f73",
-          "updatedAt": "2026-12-30T11:11:34+08:00",
-          "changelog": "同步公共 SDK 1.14 与 Work 公共 UI，改善浮层、焦点和中文输入，保留会话、任务身份与授权。",
+          "version": "0.1.2",
+          "commit": "217e4687582c171d13c35cd92897d0c7210eba9a",
+          "contentHash": "d45ce79ad722f7f64e81ac0c3952a92bd688a0b45fb62237b4029c3e174fa156",
+          "updatedAt": "2026-12-30T12:16:38+08:00",
+          "changelog": "缩减六平台通用安装包，原生服务采用 Brotli 压缩，移除重复界面资源，主图和截图改为无损 WebP。保留会话、任务身份、权限与数据。",
           "minimumWork": "1.13.0",
           "execution": "trusted-worker",
           "capabilities": [
@@ -42,46 +42,46 @@
           ],
           "images": {
             "cover": {
-              "path": "消息/src/assets/cover.png",
+              "path": "消息/src/assets/cover.webp",
               "alt": "Work Bot 主图，展示修复顶部留白后的原 Work 消息界面；内容为示例数据",
-              "sha256": "32f676bca318cee462d002a5856281089bdb92b0f7f348be7f80977114954f38"
+              "sha256": "80a4a88e8aa79a8f5429497acacac05922bd894e646eb6c79dde3f888d022298"
             },
             "screenshots": [
               {
-                "path": "消息/src/assets/messages-light.png",
+                "path": "消息/src/assets/messages-light.webp",
                 "alt": "浅色主题的 Work Bot 会话列表、消息气泡与输入区，使用示例数据",
                 "caption": "消息与助手 · 浅色",
-                "sha256": "7f40e2974f9ac8342bb33e6b8965abfcdd748762ecf643027de7f3633b924451"
+                "sha256": "c62ec207ac55211ca45fb7551924b62c588876657f06e6744cd164e2a5d63f5f"
               },
               {
-                "path": "消息/src/assets/messages-dark.png",
+                "path": "消息/src/assets/messages-dark.webp",
                 "alt": "深色主题的 Work Bot 会话列表、消息气泡与输入区，使用示例数据",
                 "caption": "消息与助手 · 深色",
-                "sha256": "eb34911f4581cbc0b7a26a5939d8f7c1308295c5df19b640fc98d4f8b9d1b5e6"
+                "sha256": "037c5f0a0e0209ea2071ecc2d453d10c64f14f63bdaec7dc256b4acf8096886d"
               },
               {
-                "path": "消息/src/assets/settings-light.png",
+                "path": "消息/src/assets/settings-light.webp",
                 "alt": "浅色主题中在原 Work 右侧栏设置派单确认和主动提醒，使用示例数据",
                 "caption": "助手偏好 · 浅色",
-                "sha256": "832c79cdeaf057ed077caaf3fe471ade77543c239a602f4ca8c4141f88587529"
+                "sha256": "e6080a554bf35266ff1712ddb60ce2ece05b553e1e940ddbda9402bacbc586ff"
               },
               {
-                "path": "消息/src/assets/settings-dark.png",
+                "path": "消息/src/assets/settings-dark.webp",
                 "alt": "深色主题中在原 Work 右侧栏设置派单确认和主动提醒，使用示例数据",
                 "caption": "助手偏好 · 深色",
-                "sha256": "16a40d7d99b7eb801e10b7533009de9da1ebfccd486cddb00be2ef4f5f447c4f"
+                "sha256": "f058554e1e1738c37f43e79f54861d77e5143172e9f774605b78b99ed5babbb6"
               },
               {
-                "path": "消息/src/assets/task-approval.png",
+                "path": "消息/src/assets/task-approval.webp",
                 "alt": "工作区任务记录与允许本次、拒绝审批入口，使用示例数据",
                 "caption": "任务记录与审批",
-                "sha256": "a8f812ed4f8720f3248638abb23bc69cd50acc9f7610e9485ff3c558a7ef84cf"
+                "sha256": "ecf8805b0d12f3f4d2e6b022cd7a19a9d17d00e91a9073916ce013215c0649fe"
               },
               {
-                "path": "消息/src/assets/delivery.png",
+                "path": "消息/src/assets/delivery.webp",
                 "alt": "任务交付的文件差异与验证命令，使用示例数据",
                 "caption": "交付差异与验证",
-                "sha256": "847668fe2d24505f6fbe68eadc7e3839c3f5834125b557980a85ed1205432560"
+                "sha256": "e9de17080e65aa5bfab2b58da9835e39481a9ff887a49e5f7aad584846e54007"
               }
             ]
           }
@@ -104,11 +104,11 @@
       "releases": [
         {
           "name": "钉钉助手",
-          "version": "0.1.2",
-          "commit": "4a2e75f4ad28784f146a9c8c9621c644b39630ad",
-          "contentHash": "40dba5efc764c7adef9aaa5e40db43c648da05c1fc807c19de987c296b665b45",
-          "updatedAt": "2026-12-30T11:11:34+08:00",
-          "changelog": "同步 Work 公共 UI，统一浮层、键盘焦点与中文输入处理，保留现有账号和数据。",
+          "version": "0.1.3",
+          "commit": "217e4687582c171d13c35cd92897d0c7210eba9a",
+          "contentHash": "61d758c3ff12786bb94606f0ca88e566a9cb74e7977aeefd4c4bdc74da10c442",
+          "updatedAt": "2026-12-30T12:16:38+08:00",
+          "changelog": "缩减六平台通用安装包，原生服务采用 Brotli 压缩，主图和截图改为无损 WebP。保留现有功能、账号、权限和数据。",
           "minimumWork": "1.4.0",
           "execution": "trusted-worker",
           "capabilities": [
@@ -137,52 +137,52 @@
           ],
           "images": {
             "cover": {
-              "path": "dingtalk/src/assets/cover.png",
+              "path": "dingtalk/src/assets/cover.webp",
               "alt": "钉钉助手和一条自动整理了用户资料的示例待办",
-              "sha256": "ea42d748af58f69674ec87df6f00a48c30e18e938ea0ddf15605f7208f26f027"
+              "sha256": "3d3429167e82cc3fa8939dfcb6e54acbc80ff9338a2355b43770b9555819e284"
             },
             "screenshots": [
               {
-                "path": "dingtalk/src/assets/tasks.png",
+                "path": "dingtalk/src/assets/tasks.webp",
                 "alt": "按截止时间查看待办，右侧显示优先级、用户信息和原文",
                 "caption": "待办和来源消息",
-                "sha256": "515c282600de210fa815a75d6db99ac8ccc8dd00cf9d054d8eec9533195591b3"
+                "sha256": "493d63558c4b05e15ef032dfa6d0db5fd28f83a8383dcaa0acfe54cee6fd4c88"
               },
               {
-                "path": "dingtalk/src/assets/groups.png",
+                "path": "dingtalk/src/assets/groups.webp",
                 "alt": "按群名或群 ID 即时筛选，已选客户反馈群和研发协作群",
                 "caption": "一条规则监听多个群聊",
-                "sha256": "85c0e5e58434a1475533a07625f3a1c3319a51f432051b5aca3c91f0d419a52f"
+                "sha256": "e85fc997fa7571e237b462d101024ff37a816e2d1e87e75028e26beaa505d77f"
               },
               {
-                "path": "dingtalk/src/assets/sheets.png",
+                "path": "dingtalk/src/assets/sheets.webp",
                 "alt": "表格收集页按文件列出问题、工作表和行号，区分已加入待办与待确认的记录",
                 "caption": "从最近访问的 XLSX 收集问题",
-                "sha256": "a62690f6eddd31ff1ebeae6c701112d7794c150a8fa628019ab71c58f65d36b4"
+                "sha256": "6da5c719ab48979be9968e2275cbb85541237fa94299dc9683ba471c06d689f3"
               },
               {
-                "path": "dingtalk/src/assets/workflow.png",
+                "path": "dingtalk/src/assets/workflow.webp",
                 "alt": "从待办打开 Work 工作台草稿，确认内容、模型和工作区",
                 "caption": "在工作台、编排或自动化中继续处理",
-                "sha256": "9ed36f09feded598f236fb72b4cdafebb03005f9d78a590452e9f282b7bbf4a5"
+                "sha256": "0b2a620aa406315eca49db47653c2e3de0666803b69449f415ee18111834c7ab"
               },
               {
-                "path": "dingtalk/src/assets/inbox-dark.png",
+                "path": "dingtalk/src/assets/inbox-dark.webp",
                 "alt": "深色主题下按联系人和任务状态筛选收到的消息",
                 "caption": "钉钉消息与关联待办",
-                "sha256": "87adda3ee13655c31bdcdafe8739a1003119cdb64cab78f62d46e5abb770570c"
+                "sha256": "0e7fcae18396488f9e72840a4e0534fe61ba221f8cafcd7eb1a7e4b9be67fd72"
               },
               {
-                "path": "dingtalk/src/assets/contacts.png",
+                "path": "dingtalk/src/assets/contacts.webp",
                 "alt": "查看用户资料、信息提供人及其关联待办",
                 "caption": "联系人和用户资料",
-                "sha256": "92350c8ff2db35565a01fe4105b04270d6e7e79157eef4995deb22e89be77272"
+                "sha256": "b90cf6ee188c5638d1c1292e6ba9d06fd08a6e5df1f66d51231218a586fb0999"
               },
               {
-                "path": "dingtalk/src/assets/rules.png",
+                "path": "dingtalk/src/assets/rules.webp",
                 "alt": "在监听规则中设置消息来源、关键词和识别方式",
                 "caption": "监听范围和生成方式",
-                "sha256": "4a3b7f7d7e26a41af23d826822f6a54e7362288fd92c097671ca933c44a203fb"
+                "sha256": "61f0841aab4c3b62e59dc9075df6479491267e5d94cce71c996c85ecc4d67612"
               }
             ]
           }
@@ -205,11 +205,11 @@
       "releases": [
         {
           "name": "TAPD",
-          "version": "0.1.3",
-          "commit": "4a2e75f4ad28784f146a9c8c9621c644b39630ad",
-          "contentHash": "238caf072df22cf9efabeb82904252e1c9b499929aacd92e8f5cc680514a7bb6",
-          "updatedAt": "2026-12-30T11:11:34+08:00",
-          "changelog": "同步 Work 公共 UI，改善轻量浮层、中文输入与键盘操作，保留已有需求和 Bug 草稿。",
+          "version": "0.1.4",
+          "commit": "217e4687582c171d13c35cd92897d0c7210eba9a",
+          "contentHash": "ae533661448948497f5db5de978f815af346620aa285f96c0823470815080f9e",
+          "updatedAt": "2026-12-30T12:16:38+08:00",
+          "changelog": "压缩 Worker 及依赖，截图改为无损 WebP，减少安装包体积。保留现有功能、连接配置、需求和 Bug 草稿。",
           "minimumWork": "1.11.0",
           "execution": "trusted-worker",
           "capabilities": [
@@ -238,40 +238,40 @@
             },
             "screenshots": [
               {
-                "path": "tapd/src/assets/list.png",
+                "path": "tapd/src/assets/list.webp",
                 "alt": "左侧 Tapd 菜单和工单列表",
                 "caption": "示例数据 · 独立整页查看需求和 Bug",
-                "sha256": "fba84e9fa52c995d3d89c90546c855fa65556d721c84f8dd7f74172d308afdbc"
+                "sha256": "219b2d726229050cd400b6af3db83f62b21998e7612baa0cab8a5fbdc80ba809"
               },
               {
-                "path": "tapd/src/assets/menu.png",
+                "path": "tapd/src/assets/menu.webp",
                 "alt": "Tapd 整页并排显示迭代、工单列表和详情",
                 "caption": "示例数据 · 按迭代查看工单和图片",
-                "sha256": "53d1b7ae427f67908e589359539fa9101d0aaf140dc6a84d106f73b5cbe9fdc2"
+                "sha256": "4bc709c077cbd11d1ab26df589161bf0be208886238b5cdb630fb63f895e2237"
               },
               {
-                "path": "tapd/src/assets/edit.png",
+                "path": "tapd/src/assets/edit.webp",
                 "alt": "编辑需求标题、处理人等字段",
                 "caption": "示例数据 · 编辑需求字段并预览修改",
-                "sha256": "7d9194a4d39614001873ccf1167341e83c06911b8f53f01d50c8544dab274fc8"
+                "sha256": "ccd1d5e5fd9e6981036c0a8b7591203249c2e23c3736647e75d38a697fe4cb94"
               },
               {
-                "path": "tapd/src/assets/comments.png",
+                "path": "tapd/src/assets/comments.webp",
                 "alt": "评论输入框、提交按钮、评论列表和单条评论的一键修复入口",
                 "caption": "示例数据 · 提交评论并从评论创建修复任务",
-                "sha256": "a5730fe19a9d3374d646dba0141372c785a3fffec3c63932bf94b364643a0a63"
+                "sha256": "9f0774f55ae79208e2c4638faee23baab86e8c99e518346ec46c9e0bbaf92091"
               },
               {
-                "path": "tapd/src/assets/task.png",
+                "path": "tapd/src/assets/task.webp",
                 "alt": "审阅修复草稿并选择工作区和智能体",
                 "caption": "示例数据 · 一键修复与另存为自动化",
-                "sha256": "11ee3fc012b35856bc6a549b796503f52f41d6465c736d097a42f5560fde61fe"
+                "sha256": "67554d65754ce6d12a323746dc27d55a321c1b830c3484370173a46ec987848f"
               },
               {
-                "path": "tapd/src/assets/screens.png",
+                "path": "tapd/src/assets/screens.webp",
                 "alt": "窄窗口工单列表与详情",
                 "caption": "示例数据 · 窄窗口与工单详情",
-                "sha256": "1289dd0b6045f6e855d06d0d7dc4212141a6612838f1b40b44e898e3da13091c"
+                "sha256": "fb8f2c9739abbb1ddb721bed264adc4325da49faa47fb2355d701b07d147c180"
               }
             ]
           }
