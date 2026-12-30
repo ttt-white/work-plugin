@@ -460,7 +460,7 @@ work.context 返回当前工作区 path/branch；work.chooseProject 由用户选
 
 ## 插件接口 1.14：独立文档目录与对话 MCP
 
-公共包与插件接口均为 1.14.0，需要 Work 0.3.4。默认随手记仍使用 sandboxed-ui；可信 MCP 示例见 [examples/mcp](examples/mcp/README.md)，该目录可以独立安装。
+公共包与插件接口均为 1.14.0，需要 Work 0.3.5。默认随手记仍使用 sandboxed-ui；可信 MCP 示例见 [examples/mcp](examples/mcp/README.md)，该目录可以独立安装。
 
 文档目录属于插件，不进入 Work 项目列表。可信 Worker 可通过 directory.list 查询 {id,name,path,available} 数组。iframe 面板在用户点击时调用 directory.select 打开原生多选目录窗口，directory.remove({id}) 移除目录；面板监听 directory.linksChanged 刷新。directory.list 不要求 workspace:read，源码读取继续沿用项目授权。最多 32 个目录，目录身份变化后不可用。更新或撤销 Worker 信任时目录授权清除，需要重新选择；运行中的已信任 Worker 可读取本机文件，目录列表不是 Node 沙箱。
 

@@ -3,7 +3,7 @@
   "id": "test-trial",
   "publisher": "local",
   "name": "AI 测试助手",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "用自然语言描述网页操作和通过条件，回看连续录屏、执行步骤与截图，编辑、复跑并导出 Playwright 脚本或另存 Midscene YAML。",
   "execution": "sandboxed-ui",
   "cover": {

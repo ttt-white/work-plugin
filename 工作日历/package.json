@@ -1,6 +1,6 @@
 {
   "name": "work-calendar",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "按天汇总本机各项目的工作台、编排和自动化记录。支持编辑、AI 总结、回到来源与导出 Markdown。",
   "type": "module",

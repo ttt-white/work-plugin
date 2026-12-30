@@ -2,7 +2,7 @@
 
 ![接口测试](src/test-api.svg)
 
-在 Work 当前项目中编写 HTTP 请求、导入接口文档、调试一行数据、运行回归套件并核对脱敏报告。还可以从网页操作采集调用顺序，补齐测试数据后在浏览器外重跑。插件 ID 为 `test-api`，本地安装标识为 `local.test-api`，版本为 `0.1.1`。
+在 Work 当前项目中编写 HTTP 请求、导入接口文档、调试一行数据、运行回归套件并核对脱敏报告。还可以从网页操作采集调用顺序，补齐测试数据后在浏览器外重跑。插件 ID 为 `test-api`，本地安装标识为 `local.test-api`，版本为 `0.1.2`。
 
 ## 安装与试用
 
@@ -94,3 +94,7 @@ pnpm package:lab
 - `pnpm build:connected` 仅生成接入版安装目录。`pnpm build:lab` 在临时 Work 副本中接入 [host](host/)，将 [runner](runner/) 通过 Go overlay 编入服务，打包后再次核对签名和随包程序。只支持 Apple 芯片上的 macOS 本机构建，默认离线使用已缓存的工具依赖。仅需 HTTP 的构建可在 `pnpm build` 后运行 `node host/lab.mjs --http-only`，配套应用与插件输出到 `dist/http-only/`。
 - [共享接口与样例](ui/shared/contracts/assets.ts) 供资产与历史联调。工作区的 `shared/contracts/assets.ts` 转导出该文件。样例数据不会写入用户项目。
 - 测试用临时项目和本地 HTTP 服务。工作台联调运行实际 Work 前端、沙箱、Go 审阅和运行程序，通过测试管道模拟系统 WebView 的消息传输，保存对话框使用临时路径。市场发布编辑版；未对真实密钥链、原生对话框点击、付费模型或四个测试插件同时运行作验收。
+
+## 本次凭据与运行环境更新
+
+配合 Work 0.3.5 使用。Work 与共享测试服务不再访问系统钥匙串，测试凭据保存在本地用户目录，按项目及测试入口隔离；Unix 文件权限为 `0600`。旧版登录和认证需要重新保存，用例、资产与报告保留。单独升级插件不会替换旧宿主的测试服务。

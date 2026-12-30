@@ -4,7 +4,7 @@
   "publisher": "local",
   "id": "build-center",
   "name": "构建中心",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "通过 Jenkins 选择产品或项目流水线，核对参数后发起构建，跟踪进度和日志。支持插件内 MCP 配置、定时构建、巡检、任务成功后构建及离线对照。",
   "engines": {
     "work": ">=1.8.0"

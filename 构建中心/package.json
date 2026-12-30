@@ -1,6 +1,6 @@
 {
   "name": "work-build-center",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "description": "通过 Jenkins 选择产品或项目流水线，核对参数后发起构建，跟踪进度和日志。支持离线对照。",
   "type": "module",

@@ -76,3 +76,7 @@ pnpm test:preview
 `pnpm preview` 在本机 4177 端口启动界面预览。可加 `?dark=1` 或 `?panel&dark=1`。无宿主时只有临时编辑。`node build.mjs --project /path/to/empty-project` 将可编辑源码、测试和本地技能导出到已有项目的 `plugins/test-web/`，不会覆盖已修改的项目。
 
 用 `pnpm release:plugins` 可以只打包两个安装目录。完整体验包由 macOS 构建，解压后请先看「体验说明.txt」。更多细节见[宿主和运行包接入](docs/host.md)与[验收记录](docs/verification.md)。
+
+## 本次凭据与运行环境更新
+
+配合 Work 0.3.5 使用。Work 与共享测试服务不再访问系统钥匙串，测试凭据保存在本地用户目录，按项目及测试入口隔离；Unix 文件权限为 `0600`。旧版登录和认证需要重新保存，用例、资产与报告保留。单独升级插件不会替换旧宿主的测试服务。

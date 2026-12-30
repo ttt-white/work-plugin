@@ -3,7 +3,7 @@
   "id": "test-api",
   "publisher": "local",
   "name": "接口测试",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "导入 OpenAPI 或手写 HTTP 请求，调试断言，按数据行回归接口和网页调用动线，查看脱敏报告。",
   "execution": "sandboxed-ui",
   "cover": {

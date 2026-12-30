@@ -1,6 +1,6 @@
 {
   "name": "test-web",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "在 Work 里编写、录制和回归网页用例，按执行行定位证据与复测。",
   "type": "module",

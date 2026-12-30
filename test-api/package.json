@@ -1,6 +1,6 @@
 {
   "name": "test-api",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "在 Work 中调试 HTTP 接口、编排调用动线，按数据行回归并核对测试报告。",
   "type": "module",
