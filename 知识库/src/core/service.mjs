@@ -1,5 +1,4 @@
-import { existsSync, watch, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { accessSync, constants, readdirSync, watch, statSync } from 'node:fs';
 import { counts, document, listDocs, openDB, readMeta, setMeta } from './corpus.mjs';
 import { hasRuntime, models, modelPath, modelPresent, settings, systems, layers } from './paths.mjs';
 import { LocalSearch, openStore, vectorReady, vectorRevision } from './qmd.mjs';
@@ -62,11 +61,29 @@ export class KnowledgeService {
     this.chat=new LocalChat();
     this.logs=JSON.parse(readMeta(this.db,'log')||'[]');
   }
-  get available(){return this.config.documentsAllowed!==false && existsSync(this.config.root) && systems.some(s=>existsSync(join(this.config.root,s)));}
+  get documentProblem(){
+    const {root,documentsAllowed}=this.config;
+    try {
+      if(documentsAllowed===false){
+        if(this.config.documentsError)throw Object.assign(Error(),{code:this.config.documentsError});
+        return '文档目录尚未加入 Work 项目：'+root+'。请在 Work 中添加此目录后同步；已有文件授权仅覆盖 Work 已加入的项目。';
+      }
+      if(!statSync(root).isDirectory())return '文档路径不是目录：'+root+'。请核对知识库文档目录配置。';
+      accessSync(root,constants.R_OK|constants.X_OK);
+      if(!readdirSync(root,{withFileTypes:true}).some(row=>systems.includes(row.name)&&row.isDirectory()))
+        return '文档目录结构不匹配：'+root+'。根目录需直接包含 CPS、DMP 或 FMS 子目录，请核对配置。';
+      return '';
+    } catch(error){
+      if(['ENOENT','ENOTDIR'].includes(error.code))return '文档目录不存在：'+root+'。请核对知识库文档目录配置。';
+      if(['EACCES','EPERM'].includes(error.code))return '无法读取文档目录：'+root+'。请检查系统文件权限后同步。';
+      return '无法检查文档目录：'+root+'。请确认目录可用后同步。';
+    }
+  }
+  get available(){return !this.documentProblem;}
   start(){
     if(this.config.watch)this.listen();
     if(this.available)this.sync({source:'open'});
-    else this.warnings.docs=this.config.documentsAllowed===false?'资料目录未加入 Work，暂不读取文档及旧索引。请将资料目录加入 Work 项目。':'找不到文档目录。请核对本机配置和 Work 项目目录。';
+    else this.warnings.docs=this.documentProblem;
   }
   listen(){
     if(this.#watcher || this.#closed || !this.available)return;
@@ -88,8 +105,9 @@ export class KnowledgeService {
   snapshot(){
     const {embed,root}=this.config;
     const installed=hasRuntime();
-    return {...counts(this.db),root,projects:this.projects.projects,projectRevision:this.projects.revision,available:this.available,watching:!!this.#watcher,active:this.running,
-      logs:this.logs,progress:this.progress,warnings:Object.values(this.warnings),runtime:installed,gpu:this.gpu,
+    const documentProblem=this.documentProblem;
+    return {...counts(this.db),root,projects:this.projects.projects,projectRevision:this.projects.revision,available:!documentProblem,watching:!!this.#watcher,active:this.running,
+      logs:this.logs,progress:this.progress,warnings:[...(documentProblem?[documentProblem]:[]),...Object.entries(this.warnings).filter(([key])=>key!=='docs').map(([,value])=>value)],runtime:installed,gpu:this.gpu,
       models:[embed,'rerank','chat'].map(id=>({id,file:models[id].file,present:modelPresent(id),loaded:modelPresent(id) && (id==='chat'?this.chat.loaded:!!this.model)})),
       ready:!!this.model && vectorReady(this.db,this.config),embedding:embed};
   }
@@ -139,6 +157,8 @@ export class KnowledgeService {
   async synchronize(rebuild,source){
     const record={at:new Date().toISOString(),source:rebuild?'rebuild':source};
     try {
+      const documentProblem=this.documentProblem;
+      if(documentProblem)throw Error(documentProblem);
       if(this.config.watch)this.listen();
       const result=await runIndex(this.config,{rebuild,semantic:this.localModels,signal:this.#shutdown.signal,progress:p=>{
         if(p.phase==='text-ready')this.#active.forEach(r=>{if(r.generation!==p.generation || rebuild)r.controller.abort(Error('原文索引已更新，请重新检索'));});
@@ -195,7 +215,8 @@ export class KnowledgeService {
     const request={query:searchQuestion(query,history),...scope(input),procedure,limit:positive(input.limit,10,8)};
     if(procedure && !input.limit)request.limit=16;
     if(request.layer==='code'&&!this.projects.available(request))throw Error('当前范围没有关联项目，请先关联项目或切换至全部系统。');
-    if(!this.available&&!this.projects.available(request))throw Error('文档根目录不可用，请检查文件权限后同步');
+    const documentProblem=this.documentProblem;
+    if(documentProblem&&!this.projects.available(request))throw Error(documentProblem);
     const controller=new AbortController();
     const current={controller,generation:readMeta(this.db,'generation')};
     this.#active.add(current);

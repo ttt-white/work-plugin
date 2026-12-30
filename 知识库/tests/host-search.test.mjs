@@ -173,8 +173,11 @@ test('Work 原生 Worker 保存模型来源、冷启动读取、拒绝过期选�
   const blocked=await status();
   assert.equal(blocked.available,false);
   assert.equal(blocked.total,0,'removed Work directory must not expose its old index');
+  assert(blocked.warnings.some(w=>w.includes('尚未加入 Work 项目')&&w.includes(f.docs)));
   assert.equal((await call('kb.list')).value.total,0);
-  assert.match((await call('kb.search',{query:'工单开工'})).error,/权限|目录/);
+  const rejected=(await call('kb.search',{query:'工单开工'})).error;
+  assert.match(rejected,/尚未加入 Work 项目/);assert(rejected.includes(f.docs));
+  assert.doesNotMatch(rejected,/检查文件权限/);
   roots=[{id:'docs',path:f.docs}];
   assert.equal((await status()).total,5);
   assert.equal(existsSync(network),false);
