@@ -3,7 +3,7 @@
   "id": "work-messages",
   "name": "Work Bot",
   "publisher": "local",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "在 Work 中与助手对话、处理收件箱、派发任务并定时跟进。",
   "engines": {
     "work": ">=1.13.0"
@@ -55,46 +55,46 @@
     }
   ],
   "cover": {
-    "path": "assets/cover.png",
+    "path": "assets/cover.webp",
     "alt": "Work Bot 主图，展示修复顶部留白后的原 Work 消息界面；内容为示例数据",
-    "sha256": "32f676bca318cee462d002a5856281089bdb92b0f7f348be7f80977114954f38"
+    "sha256": "80a4a88e8aa79a8f5429497acacac05922bd894e646eb6c79dde3f888d022298"
   },
   "screenshots": [
     {
-      "path": "assets/messages-light.png",
+      "path": "assets/messages-light.webp",
       "alt": "浅色主题的 Work Bot 会话列表、消息气泡与输入区，使用示例数据",
       "caption": "消息与助手 · 浅色",
-      "sha256": "7f40e2974f9ac8342bb33e6b8965abfcdd748762ecf643027de7f3633b924451"
+      "sha256": "c62ec207ac55211ca45fb7551924b62c588876657f06e6744cd164e2a5d63f5f"
     },
     {
-      "path": "assets/messages-dark.png",
+      "path": "assets/messages-dark.webp",
       "alt": "深色主题的 Work Bot 会话列表、消息气泡与输入区，使用示例数据",
       "caption": "消息与助手 · 深色",
-      "sha256": "eb34911f4581cbc0b7a26a5939d8f7c1308295c5df19b640fc98d4f8b9d1b5e6"
+      "sha256": "037c5f0a0e0209ea2071ecc2d453d10c64f14f63bdaec7dc256b4acf8096886d"
     },
     {
-      "path": "assets/settings-light.png",
+      "path": "assets/settings-light.webp",
       "alt": "浅色主题中在原 Work 右侧栏设置派单确认和主动提醒，使用示例数据",
       "caption": "助手偏好 · 浅色",
-      "sha256": "832c79cdeaf057ed077caaf3fe471ade77543c239a602f4ca8c4141f88587529"
+      "sha256": "e6080a554bf35266ff1712ddb60ce2ece05b553e1e940ddbda9402bacbc586ff"
     },
     {
-      "path": "assets/settings-dark.png",
+      "path": "assets/settings-dark.webp",
       "alt": "深色主题中在原 Work 右侧栏设置派单确认和主动提醒，使用示例数据",
       "caption": "助手偏好 · 深色",
-      "sha256": "16a40d7d99b7eb801e10b7533009de9da1ebfccd486cddb00be2ef4f5f447c4f"
+      "sha256": "f058554e1e1738c37f43e79f54861d77e5143172e9f774605b78b99ed5babbb6"
     },
     {
-      "path": "assets/task-approval.png",
+      "path": "assets/task-approval.webp",
       "alt": "工作区任务记录与允许本次、拒绝审批入口，使用示例数据",
       "caption": "任务记录与审批",
-      "sha256": "a8f812ed4f8720f3248638abb23bc69cd50acc9f7610e9485ff3c558a7ef84cf"
+      "sha256": "ecf8805b0d12f3f4d2e6b022cd7a19a9d17d00e91a9073916ce013215c0649fe"
     },
     {
-      "path": "assets/delivery.png",
+      "path": "assets/delivery.webp",
       "alt": "任务交付的文件差异与验证命令，使用示例数据",
       "caption": "交付差异与验证",
-      "sha256": "847668fe2d24505f6fbe68eadc7e3839c3f5834125b557980a85ed1205432560"
+      "sha256": "e9de17080e65aa5bfab2b58da9835e39481a9ff887a49e5f7aad584846e54007"
     }
   ]
 }

@@ -1,4 +1,4 @@
-# 钉钉助手 0.1.1 · Work 插件
+# 钉钉助手 0.1.3 · Work 插件
 
 用个人钉钉账号监听指定群聊和单聊，从文字消息中整理用户资料和待办，也可以从最近一个月访问过的 XLSX 收集问题。识别在本机完成，无需 Bot 或模型密钥。插件不会自动回复消息或给其他人派任务。
 
@@ -11,7 +11,7 @@
 3. 通过左侧 **钉钉任务待办** 打开完整页面。阅读信任提示，确认来源可信后勾选并点击 **信任此版本并启动**。
 4. 工作台右侧的 **插件面板** 可以打开 **钉钉任务待办** 或 **钉钉消息监听**。待办面板底部的 **打开待办整页** 会前往完整页面。三个入口共用账号、待办、消息、资料、表格结果和规则。编辑中的内容请先保存。
 
-**从文件夹安装**　在本机项目中打开「插件 → 添加插件 → 从文件夹」，选择 `dist/chat-dingtalk/`。核对标识 `local.chat-dingtalk`、版本 **0.1.1** 和所需权限。如果只有开发源码，先在插件根目录执行 `node build.mjs`。
+**从文件夹安装**　在本机项目中打开「插件 → 添加插件 → 从文件夹」，选择 `dist/chat-dingtalk/`。核对标识 `local.chat-dingtalk`、版本 **0.1.3** 和所需权限。如果只有开发源码，先在插件根目录执行 `node build.mjs`。
 
 信任后，Worker 以当前系统用户的权限启动包内的无界面 Go 服务，可访问本机文件和进程。真实监听、目录查询、钉盘读取与个人待办同步需要另行安装并登录 dws。
 
@@ -21,7 +21,7 @@
 | `agent:launch`       | 打开工作台或编排草稿，斜杠命令提交前由宿主请求批准 |
 | `automation:write`   | 在自动化编辑器中配置任务，审阅并确认后才能保存     |
 
-[待办详情](src/assets/tasks.png) · [多群规则](src/assets/groups.png) · [表格收集](src/assets/sheets.png) · [Work 任务草稿](src/assets/workflow.png)
+[待办详情](src/assets/tasks.webp) · [多群规则](src/assets/groups.webp) · [表格收集](src/assets/sheets.webp) · [Work 任务草稿](src/assets/workflow.webp)
 
 ## 离线试用
 
@@ -102,6 +102,8 @@
 监听流程参考 [orca-dingtalk-copilot](https://github.com/wds980312/orca-dingtalk-copilot)。随包附有[第三方声明](src/THIRD_PARTY_NOTICES.txt)、[前端依赖许可](src/THIRD-PARTY.md)、[shadcn/ui 许可](src/SHADCN-LICENSE.md)和 [Geist 字体许可](src/GEIST-LICENSE.txt)。
 
 ## 开发和验证
+
+通用包保留六个平台的 Go 服务，使用 Brotli 压缩，启动时由 Node.js 解压并核对原始程序的 SHA-256。封面和截图使用无损 WebP；普通构建直接使用随仓库提供的图片，无需图像工具。重新生成 PNG 截图后，可在仓库根目录执行 `node scripts/optimize-previews.mjs dingtalk`，再重新构建。此媒体维护命令需要 cwebp 和 ImageMagick，会逐像素核对转换结果并同步清单摘要及 README 链接。
 
 三个入口使用 [Work SDK](src/sdk.ts) 和 [Work 主题](ui/theme.css)。修改界面前阅读 [work-plugin-ui](.agents/skills/work-plugin-ui/SKILL.md)，使用 `ui/components/ui/` 中的 shadcn/ui 组件。
 

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -23,7 +24,8 @@ for (const [name] of scenes) {
   const source = join(resolve(values.screenshots), name + '.png');
   const bytes = readFileSync(source);
   if (bytes.toString('hex', 0, 8) !== '89504e470d0a1a0a' || bytes.length > 5 * 1024 * 1024) throw Error('截图不是有效的包内 PNG：' + name);
-  copyFileSync(source, join(assets, name + '.png'));
+  execFileSync('cwebp', ['-quiet', '-lossless', '-exact', '-m', '6', source, '-o', join(assets, name + '.webp')]);
+  rmSync(join(assets, name + '.png'), { force: true });
 }
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, args: ['--disable-partial-raster'] });
 try {
@@ -37,12 +39,14 @@ try {
 } finally {
   await browser.close();
 }
+execFileSync('cwebp', ['-quiet', '-lossless', '-exact', '-m', '6', join(assets, 'cover.png'), '-o', join(assets, 'cover.webp')]);
+rmSync(join(assets, 'cover.png'));
 const digest = path => createHash('sha256').update(readFileSync(join(root, 'src', path))).digest('hex');
 const manifestPath = join(root, 'src/work-plugin.json');
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-manifest.cover = { path: 'assets/cover.png', alt: 'Work Bot 主图，展示修复顶部留白后的原 Work 消息界面；内容为示例数据', sha256: digest('assets/cover.png') };
+manifest.cover = { path: 'assets/cover.webp', alt: 'Work Bot 主图，展示修复顶部留白后的原 Work 消息界面；内容为示例数据', sha256: digest('assets/cover.webp') };
 manifest.screenshots = scenes.map(([name, alt, caption]) => {
-  const path = 'assets/' + name + '.png';
+  const path = 'assets/' + name + '.webp';
   return { path, alt: alt + '，使用示例数据', caption, sha256: digest(path) };
 });
 writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');

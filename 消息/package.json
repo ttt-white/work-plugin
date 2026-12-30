@@ -1,6 +1,6 @@
 {
   "name": "work-messages",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Work Bot 助手对话、收件箱、任务派发与定时跟进插件",
   "type": "module",
   "exports": "./src/sdk.ts",

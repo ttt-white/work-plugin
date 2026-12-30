@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gzipSync } from "node:zlib";
+import { brotliCompressSync, constants } from "node:zlib";
 import { targets } from "./runtime-files.mjs";
 
 // Only the Work Worker and its compressed service binaries go into src/.
@@ -42,7 +42,12 @@ export function bundleWorker(root) {
       if (binary.length > 32 << 20)
         throw new Error("服务超过 Worker 解压上限 " + target);
       checksums[target] = createHash("sha256").update(binary).digest("hex");
-      assets.set("bin/" + target + ".gz", gzipSync(binary, { level: 6 }));
+      assets.set("bin/" + target + ".br", brotliCompressSync(binary, {
+        params: {
+          [constants.BROTLI_PARAM_QUALITY]: 11,
+          [constants.BROTLI_PARAM_SIZE_HINT]: binary.length,
+        },
+      }));
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

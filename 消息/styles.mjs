@@ -1,6 +1,6 @@
 // Build a self-contained browser bundle. Work only loads local assets in the
 // verified snapshot, and never resolves dependencies from a user's workspace.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import { build } from 'vite';
@@ -119,6 +119,11 @@ function publish(path, content) {
   writeFileSync(target, content);
 }
 for (const [path, content] of assets) publish(path, content);
+for (const { path, react } of entries) {
+  if (!react) continue;
+  const alternate = path.endsWith('.mjs') ? path.slice(0, -4) + '.js' : path.slice(0, -3) + '.mjs';
+  if (!entries.some((entry) => entry.path === alternate)) rmSync(join(root, 'src', alternate), { force: true });
+}
 if (entries.length) publish('src/THIRD-PARTY.md', [...licenses].join('\n\n') + '\n');
 publish('ui-build.json', JSON.stringify({ fingerprint: fingerprint() }) + '\n');
 console.log('已构建离线 shadcn 界面', entries.map(({ path }) => path).join('、'));

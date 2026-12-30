@@ -271,6 +271,12 @@ async function build() {
     }
   }
   let files = readSource(join(root, "src"));
+  const work = manifest(files);
+  const { runtimeFiles } = await import("./worker/runtime-files.mjs");
+  const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const expected = runtimeFiles(work, version);
+  for (const path of files.keys()) if (!expected.has(path)) throw Error("安装包包含未声明文件 " + path);
+  for (const path of expected) if (!files.get(path)?.length) throw Error("缺少插件资源 " + path);
   const {
     id,
     name,
@@ -280,7 +286,7 @@ async function build() {
     execution,
     capabilities = [],
     engines,
-  } = manifest(files);
+  } = work;
   if (
     typeof id !== "string" ||
     id.length > 64 ||

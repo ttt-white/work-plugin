@@ -92,12 +92,12 @@ iframe 沙箱界面只能调用宿主开放的接口；旧声明式数据视图�
 
 | 插件与清单 ID | 源码版本 | 最低接口 | 执行方式 | 源码声明权限 |
 | --- | --- | --- | --- | --- |
-| [钉钉助手](../dingtalk/src/work-plugin.json) `chat-dingtalk` | 0.1.2 | 1.4.0 | trusted-worker | `notifications:show`、`agent:launch`、`automation:write` |
-| [TAPD](../tapd/src/work-plugin.json) `tapd` | 0.1.3 | 1.11.0 | trusted-worker | `storage:own`、`agent:launch`、`automation:write` |
+| [钉钉助手](../dingtalk/src/work-plugin.json) `chat-dingtalk` | 0.1.3 | 1.4.0 | trusted-worker | `notifications:show`、`agent:launch`、`automation:write` |
+| [TAPD](../tapd/src/work-plugin.json) `tapd` | 0.1.4 | 1.11.0 | trusted-worker | `storage:own`、`agent:launch`、`automation:write` |
 | [工作日历](../工作日历/src/work-plugin.json) `work-calendar` | 0.1.4 | 1.4.0 | sandboxed-ui | `worklog:manage`、`storage:own` |
 | [构建中心](../构建中心/src/work-plugin.json) `build-center` | 0.3.2 | 1.8.0 | trusted-worker | `storage:own`、`agent:launch`、`build:automation` |
 | [知识库](../知识库/src/work-plugin.json) `knowledge-base` | 0.8.0 | 1.14.0 | trusted-worker | `workspace:read`、`storage:own`、`agent:launch`、`automation:run` |
-| [Work Bot](../消息/src/work-plugin.json) `work-messages` | 0.1.1 | 1.13.0 | trusted-worker，application 服务 | `storage:own`、`workspace:read`、`agent:launch`、`notifications:show`、`chat:read` |
+| [Work Bot](../消息/src/work-plugin.json) `work-messages` | 0.1.2 | 1.13.0 | trusted-worker，application 服务 | `storage:own`、`workspace:read`、`agent:launch`、`notifications:show`、`chat:read` |
 | [接口测试](../test-api/src/work-plugin.json) `test-api` | 0.1.2 | 1.6.0 | sandboxed-ui | `chat:read`、`agent:launch` |
 | [网页自动化测试](../test-web/src/work-plugin.json) `test-web` | 0.1.3 | 1.12.0 | sandboxed-ui | `workspace:read`、`storage:own`、`chat:read`、`agent:launch` |
 | [AI 测试助手](../test-trial/src/work-plugin.json) `test-trial` | 0.1.4 | 1.12.0 | sandboxed-ui | `workspace:read`、`storage:own`、`chat:read`、`agent:launch`、`testing:trial` |

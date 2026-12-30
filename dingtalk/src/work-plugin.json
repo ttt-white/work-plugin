@@ -3,7 +3,7 @@
   "id": "chat-dingtalk",
   "publisher": "local",
   "name": "钉钉助手",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "按群聊和联系人监听钉钉消息，在本机整理待办和用户资料。从近一个月访问过的 XLSX 中收集问题，核对后可在 Work 中继续处理。",
   "engines": {
     "work": ">=1.4.0"
@@ -34,52 +34,52 @@
     ]
   },
   "cover": {
-    "path": "assets/cover.png",
+    "path": "assets/cover.webp",
     "alt": "钉钉助手和一条自动整理了用户资料的示例待办",
-    "sha256": "ea42d748af58f69674ec87df6f00a48c30e18e938ea0ddf15605f7208f26f027"
+    "sha256": "3d3429167e82cc3fa8939dfcb6e54acbc80ff9338a2355b43770b9555819e284"
   },
   "screenshots": [
     {
-      "path": "assets/tasks.png",
+      "path": "assets/tasks.webp",
       "alt": "按截止时间查看待办，右侧显示优先级、用户信息和原文",
       "caption": "待办和来源消息",
-      "sha256": "515c282600de210fa815a75d6db99ac8ccc8dd00cf9d054d8eec9533195591b3"
+      "sha256": "493d63558c4b05e15ef032dfa6d0db5fd28f83a8383dcaa0acfe54cee6fd4c88"
     },
     {
-      "path": "assets/groups.png",
+      "path": "assets/groups.webp",
       "alt": "按群名或群 ID 即时筛选，已选客户反馈群和研发协作群",
       "caption": "一条规则监听多个群聊",
-      "sha256": "85c0e5e58434a1475533a07625f3a1c3319a51f432051b5aca3c91f0d419a52f"
+      "sha256": "e85fc997fa7571e237b462d101024ff37a816e2d1e87e75028e26beaa505d77f"
     },
     {
-      "path": "assets/sheets.png",
+      "path": "assets/sheets.webp",
       "alt": "表格收集页按文件列出问题、工作表和行号，区分已加入待办与待确认的记录",
       "caption": "从最近访问的 XLSX 收集问题",
-      "sha256": "a62690f6eddd31ff1ebeae6c701112d7794c150a8fa628019ab71c58f65d36b4"
+      "sha256": "6da5c719ab48979be9968e2275cbb85541237fa94299dc9683ba471c06d689f3"
     },
     {
-      "path": "assets/workflow.png",
+      "path": "assets/workflow.webp",
       "alt": "从待办打开 Work 工作台草稿，确认内容、模型和工作区",
       "caption": "在工作台、编排或自动化中继续处理",
-      "sha256": "9ed36f09feded598f236fb72b4cdafebb03005f9d78a590452e9f282b7bbf4a5"
+      "sha256": "0b2a620aa406315eca49db47653c2e3de0666803b69449f415ee18111834c7ab"
     },
     {
-      "path": "assets/inbox-dark.png",
+      "path": "assets/inbox-dark.webp",
       "alt": "深色主题下按联系人和任务状态筛选收到的消息",
       "caption": "钉钉消息与关联待办",
-      "sha256": "87adda3ee13655c31bdcdafe8739a1003119cdb64cab78f62d46e5abb770570c"
+      "sha256": "0e7fcae18396488f9e72840a4e0534fe61ba221f8cafcd7eb1a7e4b9be67fd72"
     },
     {
-      "path": "assets/contacts.png",
+      "path": "assets/contacts.webp",
       "alt": "查看用户资料、信息提供人及其关联待办",
       "caption": "联系人和用户资料",
-      "sha256": "92350c8ff2db35565a01fe4105b04270d6e7e79157eef4995deb22e89be77272"
+      "sha256": "b90cf6ee188c5638d1c1292e6ba9d06fd08a6e5df1f66d51231218a586fb0999"
     },
     {
-      "path": "assets/rules.png",
+      "path": "assets/rules.webp",
       "alt": "在监听规则中设置消息来源、关键词和识别方式",
       "caption": "监听范围和生成方式",
-      "sha256": "4a3b7f7d7e26a41af23d826822f6a54e7362288fd92c097671ca933c44a203fb"
+      "sha256": "61f0841aab4c3b62e59dc9075df6479491267e5d94cce71c996c85ecc4d67612"
     }
   ],
   "commands": [

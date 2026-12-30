@@ -3,17 +3,21 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { once } from 'node:events';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
 import type { WorkerAPI } from '../src/sdk.ts';
-import { activate } from '../worker/index.ts';
+import { activate as sourceActivate } from '../worker/index.ts';
 import type { Requests } from '../shared/protocol.ts';
 
-test(
-  'Streamable HTTP · initialize, read-only calls, project validation and session replacement',
+const { activate: packagedActivate } = await import(
+  pathToFileURL(join(resolve(process.env.TAPD_TEST_PACKAGE || 'dist/tapd'), 'worker.mjs')).href
+);
+for (const [runtime, activate] of [['source', sourceActivate], ['packaged', packagedActivate]] as const) test(
+  runtime + ' · Streamable HTTP · initialize, read-only calls, project validation and session replacement',
   { timeout: 15000 },
   async (t) => {
     const home = await mkdtemp(join(tmpdir(), 'tapd-test-'));

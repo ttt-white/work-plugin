@@ -22,8 +22,13 @@ export function runtimeFiles(work, version) {
     "sdk.ts",
     work.main,
     "messages.react.js",
-    "messages.react.css",
+    "THIRD-PARTY.md",
+    "LICENSE-agent-icons.txt",
+    "work-bot.svg",
+    ...work.contributes.themes.map(({ path }) => path),
+    work.cover.path,
+    ...work.screenshots.map(({ path }) => path),
     "bin/checksums.json",
-    ...targets.map((t) => "bin/" + t + ".gz"),
+    ...targets.map((t) => "bin/" + t + ".br"),
   ]);
 }

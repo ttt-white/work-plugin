@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { gunzipSync } from 'node:zlib';
+import { brotliDecompressSync } from 'node:zlib';
                                                
 
                                                                                                 
@@ -21,7 +21,7 @@ function startService() {
   const target = system + '-' + cpu;
   const hashes = JSON.parse(readFileSync(new URL('./bin/checksums.json', import.meta.url), 'utf8'));
   if (!Object.hasOwn(hashes, target)) throw Error('当前系统不在这个插件包的支持范围内。');
-  const binary = gunzipSync(readFileSync(new URL('./bin/' + target + '.gz', import.meta.url)), {
+  const binary = brotliDecompressSync(readFileSync(new URL('./bin/' + target + '.br', import.meta.url)), {
     maxOutputLength: 16 << 20,
   });
   if (createHash('sha256').update(binary).digest('hex') !== hashes[target])

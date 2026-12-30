@@ -2,7 +2,7 @@
 
 <img src="src/work-bot.svg" alt="Work Bot 图标" width="64" height="64">
 
-Work Bot 提供助手对话、收件箱、任务派发与定时跟进。插件标识 `work-messages`，版本 `0.1.1`，需要 Work 插件接口 `1.13.0` 和 Node.js 24 以上。消息 UI、SQLite 数据库、助手、收件箱、规划、提醒、定时跟进及查询适配均在此目录维护。Go 业务服务作为插件子进程运行；Node 只负责启动、校验文件和转发标准输入输出。
+Work Bot 提供助手对话、收件箱、任务派发与定时跟进。插件标识 `work-messages`，版本 `0.1.2`，需要 Work 插件接口 `1.13.0` 和 Node.js 24 以上。消息 UI、SQLite 数据库、助手、收件箱、规划、提醒、定时跟进及查询适配均在此目录维护。Go 业务服务作为插件子进程运行；Node 只负责启动、校验文件和转发标准输入输出。
 
 ## 构建与安装
 
@@ -55,6 +55,8 @@ Go 使用 `worker/go.mod` 锁定的版本与依赖，CGO 关闭。构建生成 m
 “在话题中回复”通过公共 `work.openChat` 与 `ui.WorkspaceChat` 打开原生工作区聊天。同一插件的同一话题复用已有会话，打开时仅提供上下文，不自动发送。模型选择复用公共 WorkModelPicker。插件不静态导入宿主源码。公共声明来自宿主 `packages/plugin-sdk/src/sdk.ts`，同步后运行宿主 `pnpm plugin:check-contracts` 并重建。
 
 ## 主题、主图与截图
+
+通用安装包保留六个平台的独立 Go 服务，使用 Brotli 压缩；Worker 解压后核对程序的 SHA-256，再在本机启动。构建只保留清单声明的 React 入口，避免同时携带相同的 `.js` 与 `.mjs`。封面和截图使用无损 WebP，普通构建及运行无需额外的压缩或图像工具。
 
 安装包包含 `themes/work-light.json`、`themes/work-dark.json`，在 Work 的主题设置中手动选择“Work 原生浅色 / 深色”。安装插件不会自动切换全局主题；消息界面跟随用户当前的 Work 主题。原 Work 的布局与聊天样式随 UI 一同离线编译。
 

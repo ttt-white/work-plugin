@@ -88,9 +88,7 @@ export function reactEntries() {
     .filter((path) => path.endsWith('.tsx'))
     .flatMap((path) => {
       const name = path.slice(3, -4);
-      // Ship both offline choices in the starter, so the native generator does
-      // not need Node.js to switch the menu renderer.
-      if (name.endsWith('.react')) entries.add(name + '.mjs');
+      // This plugin ships only the React entry declared in its manifest.
       return [name + '.js', name + '.mjs'].filter((entry) => entries.has(entry));
     });
   for (const name of uiEntries()) {
@@ -111,7 +109,9 @@ export function fingerprint() {
     'tsconfig.json',
     'pnpm-lock.yaml',
     ...filesIn('ui'),
-    ...filesIn('src').filter((p) => script.test(p) || /\.(?:css|html?|svg)$/i.test(p)),
+    ...filesIn('src').filter((p) => script.test(p) || /\.(?:css|html?|svg|json|png|webp|br|md|txt)$/i.test(p)),
+    ...filesIn('worker'),
+    'package.json',
   ];
   for (const path of paths.sort()) {
     const file = join(root, path);

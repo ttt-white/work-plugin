@@ -1,6 +1,6 @@
 // Build a self-contained browser bundle. Work only loads local assets in the
 // verified snapshot, and never resolves dependencies from a user's workspace.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import { build } from 'vite';
@@ -79,6 +79,10 @@ function publish(path, content) {
   writeFileSync(target, content);
 }
 for (const [path, content] of assets) publish(path, content);
+if (manifest.execution === 'trusted-worker') {
+  const { targets } = await import('./worker/runtime-files.mjs');
+  for (const target of targets) rmSync(join(root, 'src/bin/' + target + '.gz'), { force: true });
+}
 publish('src/THIRD-PARTY.md', [...licenses].join('\n\n'));
 publish('ui-build.json', JSON.stringify({ fingerprint: fingerprint() }) + '\n');
 console.log('已构建离线资源', [...entries, manifest.main].filter(Boolean).join('、'));

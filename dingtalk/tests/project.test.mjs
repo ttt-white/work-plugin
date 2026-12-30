@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
-import { gunzipSync } from 'node:zlib';
+import { brotliDecompressSync } from 'node:zlib';
 import { runtimeFiles, targets } from '../worker/runtime-files.mjs';
 
 const root = join(import.meta.dirname, '..');
@@ -81,8 +81,8 @@ test('Work 插件入口、命令、权限与各平台服务一致', () => {
   const checksums = JSON.parse(readFileSync(join(source, 'bin/checksums.json')));
   assert.deepEqual(Object.keys(checksums), targets);
   for (const target of targets) {
-    const bin = readFileSync(join(source, 'bin', target + '.gz'));
-    assert.equal(digest(gunzipSync(bin, { maxOutputLength: 16 << 20 })), checksums[target]);
+    const bin = readFileSync(join(source, 'bin', target + '.br'));
+    assert.equal(digest(brotliDecompressSync(bin, { maxOutputLength: 16 << 20 })), checksums[target]);
   }
   for (const image of [work.cover, ...work.screenshots]) {
     assert.equal(digest(readFileSync(join(source, image.path))), image.sha256);

@@ -9,6 +9,7 @@ export async function bundleWorker(root) {
     absWorkingDir: root,
     entryPoints: ['worker/index.ts'],
     bundle: true,
+    minify: true,
     platform: 'node',
     format: 'esm',
     target: 'node24',

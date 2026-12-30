@@ -45,7 +45,7 @@ export function runtimeFiles(work, version) {
   if (!work.cover || !Array.isArray(work.screenshots) || !work.screenshots.length)
     throw new Error('请提供钉钉封面和截图');
   const images = [work.cover, ...work.screenshots].map(({ path }) => {
-    if (!/^assets\/[a-z-]+\.png$/.test(path)) throw new Error('钉钉图片路径无效 ' + path);
+    if (!/^assets\/[a-z-]+\.(?:png|webp)$/.test(path)) throw new Error('钉钉图片路径无效 ' + path);
     return path;
   });
   return new Set([
@@ -60,6 +60,6 @@ export function runtimeFiles(work, version) {
     ...images,
     ...['inbox', 'page', 'panel'].flatMap((name) => ['html', 'js', 'css'].map((ext) => name + '.' + ext)),
     'bin/checksums.json',
-    ...targets.map((target) => 'bin/' + target + '.gz'),
+    ...targets.map((target) => 'bin/' + target + '.br'),
   ]);
 }

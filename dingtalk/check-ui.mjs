@@ -79,7 +79,7 @@ export function fingerprint() {
     'tsconfig.json',
     'pnpm-lock.yaml',
     ...filesIn('ui'),
-    ...filesIn('src').filter((p) => script.test(p) || /[.](?:css|html?|json|png|jpe?g|webp|gz|md|txt)$/i.test(p)),
+    ...filesIn('src').filter((p) => script.test(p) || /[.](?:css|html?|json|png|jpe?g|webp|gz|br|md|txt)$/i.test(p)),
     ...['worker'].flatMap((dir) => (lstatSync(join(root, dir), { throwIfNoEntry: false }) ? filesIn(dir) : [])),
     ...(lstatSync(join(root, 'package.json'), { throwIfNoEntry: false }) ? ['package.json'] : []),
   ];
