@@ -11,7 +11,7 @@ function runner(initial?: Library) {
   const ops = sampleOps();
   let saved: JSONValue = initial ?? null;
   const storage: WorkerAPI['storage'] = {
-    get: async () => structuredClone(saved),
+    get: async (key) => key === 'build-center.library.v1' ? structuredClone(saved) : null,
     compareAndSet: async (_, expected, next) => {
       if (!isDeepStrictEqual(saved, expected)) return false;
       saved = structuredClone(next);

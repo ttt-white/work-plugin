@@ -98,7 +98,7 @@ export function ConfirmBuild({
         <DialogHeader>
           <DialogTitle className="pr-6 text-base font-semibold">核对构建内容</DialogTitle>
           <DialogDescription className="text-muted-foreground text-xs leading-5">
-            {ticket.source === '示例' ? '本次仅模拟调用 ' : '将通过 ' + ticket.source + ' 的 masterlink-ops 调用 '}
+            {ticket.source === '示例' ? '本次仅模拟调用 ' : '将通过 ' + ticket.source + ' 的 Jenkins MCP 调用 '}
             <code className="wrap-anywhere">
               {ticket.target.kind === 'project' ? 'trigger_build' : 'trigger_dev_build'}
             </code>

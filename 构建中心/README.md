@@ -1,6 +1,6 @@
 # 构建中心
 
-在 Work 里通过 masterlink-ops 选择产品或项目流水线，配置构建、查看最近一次结果和日志，或保存为常用配置。左侧菜单和右侧面板共用执行记录。离线对照仍支持 GitHub Actions 和 GitLab。
+在 Work 里通过 Jenkins 选择产品或项目流水线，配置构建、查看最近一次结果和日志，或保存为常用配置。左侧菜单和右侧面板共用执行记录。离线对照仍支持 GitHub Actions 和 GitLab。
 
 ![选择 CPS 主线的分支、镜像标签和组件，示例数据](src/assets/overview.png)
 
@@ -10,12 +10,13 @@
 
 1. 在 Work 的「插件市场」搜索「构建中心」，核对标识 `ttt-white.build-center` 和所需权限。可在「更多操作」中检查更新。详见[目录来源说明](../README.md)。
 2. 联机使用需要 Node.js 24+。在插件详情审查并信任当前版本，启动原生 Worker。更新版本或重载开发文件夹后需要重新信任。仅使用「离线对照」可跳过此步。
-3. Worker 读取用户级已启用的 `masterlink-ops`，按顺序查找 Codex 的 `~/.codex/config.toml` 和 Pi 的 `~/.pi/agent/mcp.json`。支持绝对路径的 `CODEX_HOME` 和 `PI_CODING_AGENT_DIR`。先匹配的连接配置有误时会显示错误，修复后点击「重新连接」。
-4. 连接使用 Streamable HTTP，远程地址要求 HTTPS，本机回环服务也可用 HTTP。认证来自用户配置的 Authorization 请求头或 Codex 的 `bearer_token_env_var`。不会读取项目内 MCP 配置，不支持命令行启动的 MCP 服务。请勿将令牌写入面板、草稿或本仓库。
+3. 点击面板右上角「Jenkins」打开连接设置，选择「插件内配置」，填写 MCP 地址与可选的完整 Authorization 值（例如 Bearer …），点击「保存并重新连接」。不需要预先配置本机 Codex 或 Pi。凭据保存在插件私有存储中，重新打开设置时不回填；同一地址留空保留原授权，可勾选清除。地址改变时不会沿用原凭据。
+4. 也可选择「读取本机配置」（已有安装默认沿用此方式）。Worker 依次查找 Codex 的 `~/.codex/config.toml` 和 Pi 的 `~/.pi/agent/mcp.json`，读取已启用的 `jenkins` MCP 连接，并兼容原有连接名称。支持绝对路径的 `CODEX_HOME` 和 `PI_CODING_AGENT_DIR`。本机认证使用 Authorization 请求头或 Codex 的 `bearer_token_env_var`。不会读取项目内 MCP 配置。
+5. 连接使用 Streamable HTTP，远程地址要求 HTTPS，本机回环服务也可用 HTTP。不支持命令行启动的 MCP 服务。更改来源、地址或授权后重新核对流水线；已有自动化会校验连接，需重新审阅授权。请勿将令牌写入草稿或本仓库。
 
-**从文件夹安装**　在 Work 的「插件 → 添加插件 → 从文件夹」选择 `dist/build-center/`。构建中心 0.3.0 需要 Work 插件接口 1.8.0 或以上。开发调试选择 [src/](src/)。
+**从文件夹安装**　在 Work 的「插件 → 添加插件 → 从文件夹」选择 `dist/build-center/`。构建中心 0.3.1 需要 Work 插件接口 1.8.0 或以上。开发调试选择 [src/](src/)。
 
-原生 Worker 以当前系统用户身份运行。插件申请的 `storage:own` 用于保存常用配置和执行摘要，`agent:launch` 用于打开可编辑的 Work 排障草稿。面板不会自动提交 Work 任务。
+原生 Worker 以当前系统用户身份运行。插件申请的 `storage:own` 用于保存 MCP 连接、常用配置和执行摘要，`agent:launch` 用于打开可编辑的 Work 排障草稿。面板不会自动提交 Work 任务。
 
 ## 发起构建
 

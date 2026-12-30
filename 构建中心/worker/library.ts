@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { connectionInput } from './settings.ts';
 import type { JSONValue, WorkerAPI } from '../src/sdk.ts';
 import {
   BuildError,
@@ -74,6 +75,8 @@ const build = draft.extend({
 const library = z.strictObject({ presets: z.array(preset).max(40), runs: z.array(build).max(50) });
 const byId = z.strictObject({ id });
 export const inputs = {
+  connection: z.strictObject({}),
+  configure: connectionInput,
   catalog: z.strictObject({
     kind: z.enum(['product', 'project']),
     keyword: text.trim().max(80),

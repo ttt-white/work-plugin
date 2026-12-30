@@ -181,11 +181,11 @@ export function sampleOps() {
 }
 export function fixture(initial?: Library) {
   const { call, calls, state } = sampleOps();
-  let saved: JSONValue = initial ?? null;
+  const saved = new Map<string, JSONValue>([['build-center.library.v1', initial ?? null]]);
   const storage: WorkerAPI['storage'] = {
-    get: async () => structuredClone(saved),
-    set: async (_, value) => {
-      saved = structuredClone(value);
+    get: async (key) => structuredClone(saved.get(key) ?? null),
+    set: async (key, value) => {
+      saved.set(key, structuredClone(value));
     },
     delete: async () => {},
     keys: async () => [],

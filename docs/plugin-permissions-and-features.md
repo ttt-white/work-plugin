@@ -95,7 +95,7 @@ iframe 沙箱界面只能调用宿主开放的接口；旧声明式数据视图�
 | [钉钉助手](../dingtalk/src/work-plugin.json) `chat-dingtalk` | 0.1.1 | 1.4.0 | trusted-worker | `notifications:show`、`agent:launch`、`automation:write` |
 | [TAPD](../tapd/src/work-plugin.json) `tapd` | 0.1.2 | 1.11.0 | trusted-worker | `storage:own`、`agent:launch`、`automation:write` |
 | [工作日历](../工作日历/src/work-plugin.json) `work-calendar` | 0.1.3 | 1.4.0 | sandboxed-ui | `worklog:manage`、`storage:own` |
-| [构建中心](../构建中心/src/work-plugin.json) `build-center` | 0.3.0 | 1.8.0 | trusted-worker | `storage:own`、`agent:launch`、`build:automation` |
+| [构建中心](../构建中心/src/work-plugin.json) `build-center` | 0.3.1 | 1.8.0 | trusted-worker | `storage:own`、`agent:launch`、`build:automation` |
 | [知识库](../知识库/src/work-plugin.json) `knowledge-base` | 0.7.2 | 1.12.0 | trusted-worker | `workspace:read`、`storage:own`、`agent:launch`、`automation:run` |
 | [Work Bot](../消息/src/work-plugin.json) `work-messages` | 0.1.0 | 1.13.0 | trusted-worker，application 服务 | `storage:own`、`workspace:read`、`agent:launch`、`notifications:show`、`chat:read` |
 | [接口测试](../test-api/src/work-plugin.json) `test-api` | 0.1.1 | 1.6.0 | sandboxed-ui | `chat:read`、`agent:launch` |
@@ -149,7 +149,7 @@ iframe 沙箱界面只能调用宿主开放的接口；旧声明式数据视图�
 
 - **入口与功能：** 左侧整页、右侧构建面板、`/build-center`；产品或项目流水线、参数与组件、常用配置、预览提交、队列和结果跟踪、失败日志、部署后工作负载镜像，定时构建、只读巡检、任务成功后构建，以及 GitHub Actions／GitLab 离线记录对照。
 - **权限用途：** `storage:own` 保存配置与执行摘要；`agent:launch` 打开排障草稿；`build:automation` 允许宿主运行已授权的后台流水线动作。
-- **数据范围：** Worker 读取用户级 `masterlink-ops` MCP 连接，业务项目和 Jenkins 作业不等于 Work 项目权限。产品目录有作业范围限制；项目默认显式不部署，开启部署会影响相应测试环境。离线对照数据仅在当前页面使用。
+- **数据范围：** Worker 使用插件内保存的 Jenkins MCP 连接，或按所选来源读取本机 Codex／Pi 用户配置，业务项目和 Jenkins 作业不等于 Work 项目权限。产品目录有作业范围限制；项目默认显式不部署，开启部署会影响相应测试环境。离线对照数据仅在当前页面使用。
 - **依赖与确认：** Node.js 24+、可信 Worker、可用 MCP 及业务账号。手动构建需预览和一次性确认，可能部署时额外确认；后台动作固定参数及影响快照。停止跟踪不取消 Jenkins 构建，回执不明不能自动重提。插件不执行 SSH、主机命令或生产发布。
 
 依据：[README](../构建中心/README.md)、[Worker 执行校验](../构建中心/worker/index.ts)、[自动化快照](../构建中心/worker/automation.ts)。
@@ -264,7 +264,7 @@ iframe 沙箱界面只能调用宿主开放的接口；旧声明式数据视图�
 | 本次文档一致性检查 | 11／11 插件的版本、最低接口与权限映射通过；本文与实施记录合计 83 个本地链接存在性检查通过，Markdown 空白检查通过 | 只验证文档及本地引用，不代表运行时回归；宿主源码链接需要相邻仓库 |
 | 历史验证 | 原有通过记录分别保留在各插件 README、测试验收文档及[统一优化文档](work-plugin-host-optimization.md) | 不把历史通过数记为本次回归；不推断当前共享工作树已通过 |
 | 代码实施验证 | 统一授权、知识库文件范围与隔离安装联调已通过，详见实施记录 | 旧宿主按知识库最低接口拒绝加载；完整 Lab 包与用户旧数据仍待专项验收 |
-| 外部服务与平台 | 真实 dws／TAPD／masterlink-ops、付费模型、用户旧数据及 Windows／Linux 原生行为待专项验证 | 跨平台打包、模拟服务和浏览器通过不能代替实机及真实账号验收 |
+| 外部服务与平台 | 真实 dws／TAPD／Jenkins MCP、付费模型、用户旧数据及 Windows／Linux 原生行为待专项验证 | 跨平台打包、模拟服务和浏览器通过不能代替实机及真实账号验收 |
 
 持续验收场景如下，已通过的自动化范围见实施记录：
 

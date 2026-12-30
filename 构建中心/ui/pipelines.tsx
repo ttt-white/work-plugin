@@ -202,7 +202,7 @@ export function Pipelines({
   if (error && !active && !rows.length && section === 'product')
     return (
       <div className="scrollbar-sleek mx-auto h-full max-w-md overflow-y-auto p-4 pt-12">
-        <Placeholder icon={PlugZap} title="连接 masterlink-ops" description={error}>
+        <Placeholder icon={PlugZap} title="连接 Jenkins" description={error}>
           <div className="flex flex-wrap justify-center gap-2">
             <Button variant="outline" size="sm" onClick={offline}>
               离线导入
@@ -340,7 +340,7 @@ export function Pipelines({
             );
           })}
           {loading && !rows.length && (
-            <Loading text={section === 'project' ? '正在查询项目' : '正在连接 masterlink-ops'} />
+            <Loading text={section === 'project' ? '正在查询项目' : '正在连接 Jenkins'} />
           )}
           {!error &&
             !loading &&
