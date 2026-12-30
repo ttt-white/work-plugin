@@ -10,7 +10,7 @@
 | [TAPD](tapd/README.md) | `ttt-white.tapd` | 0.1.2 | 1.11.0 | 浏览迭代、需求和 Bug，处理评论及修复草稿 |
 | [工作日历](工作日历/README.md) | `ttt-white.work-calendar` | 0.1.3 | 1.4.0 | 记录工作、补充日志、生成总结和导出 Markdown |
 | [构建中心](构建中心/README.md) | `ttt-white.build-center` | 0.3.0 | 1.8.0 | 手动或定时构建、只读巡检、任务成功后构建、查看结果和日志 |
-| [知识库](知识库/README.md) | `ttt-white.knowledge-base` | 0.7.1 | 1.12.0 | Work 原生聊天、文档与项目检索、原文预览和定时巡检 |
+| [知识库](知识库/README.md) | `ttt-white.knowledge-base` | 0.7.2 | 1.12.0 | Work 原生聊天、文档与项目检索、原文预览和定时巡检 |
 | [Work Bot](消息/README.md) | `ttt-white.work-messages` | 0.1.0 | 1.13.0 | 助手对话、收件箱、任务派发、审批、交付和定时跟进 |
 | [接口测试](test-api/README.md) | `ttt-white.test-api` | 0.1.1 | 1.6.0 | 导入 OpenAPI，编辑 HTTP 请求和断言，复制 JSON |
 | [网页自动化测试](test-web/README.md) | `ttt-white.test-web` | 0.1.2 | 1.12.0 | 编写网页用例，管理数据集和回归套件 |

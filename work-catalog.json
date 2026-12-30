@@ -419,11 +419,11 @@
       "releases": [
         {
           "name": "知识库",
-          "version": "0.7.1",
-          "commit": "cdbeffb7f8debbb67f0a8285be34404e61cb6ca5",
-          "contentHash": "03bd8b69075991a9f2c141d483c57067003a963696e84b28996b88e59b4d67ae",
-          "updatedAt": "2026-12-30T00:39:45+08:00",
-          "changelog": "使用 Work 原生聊天入口，资料与设置独立打开；统一授权并从 Work 获取项目目录，资料须位于已加入的项目内，支持文档巡检。需要 Work 插件接口 1.12.0，更新后请重新信任 Worker。",
+          "version": "0.7.2",
+          "commit": "d24238da9043e8c89097e3e14d1597654556edbd",
+          "contentHash": "502704f4944b3116bcbf4907513c4aff3d4180325c1ad25d61e5da24628d5ece",
+          "updatedAt": "2026-12-30T08:55:23+08:00",
+          "changelog": "修正文档目录不可用的误导性权限提示，区分未加入 Work、路径不存在、目录结构不匹配和系统权限不足，在状态、提问与同步中显示具体原因。已授权的文档目录仍须加入 Work 项目；模型菜单定位修复由 Work 0.3.2 提供。",
           "minimumWork": "1.12.0",
           "execution": "trusted-worker",
           "capabilities": [

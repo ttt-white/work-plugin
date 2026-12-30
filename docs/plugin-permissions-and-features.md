@@ -96,7 +96,7 @@ iframe 沙箱界面只能调用宿主开放的接口；旧声明式数据视图�
 | [TAPD](../tapd/src/work-plugin.json) `tapd` | 0.1.2 | 1.11.0 | trusted-worker | `storage:own`、`agent:launch`、`automation:write` |
 | [工作日历](../工作日历/src/work-plugin.json) `work-calendar` | 0.1.3 | 1.4.0 | sandboxed-ui | `worklog:manage`、`storage:own` |
 | [构建中心](../构建中心/src/work-plugin.json) `build-center` | 0.3.0 | 1.8.0 | trusted-worker | `storage:own`、`agent:launch`、`build:automation` |
-| [知识库](../知识库/src/work-plugin.json) `knowledge-base` | 0.7.1 | 1.12.0 | trusted-worker | `workspace:read`、`storage:own`、`agent:launch`、`automation:run` |
+| [知识库](../知识库/src/work-plugin.json) `knowledge-base` | 0.7.2 | 1.12.0 | trusted-worker | `workspace:read`、`storage:own`、`agent:launch`、`automation:run` |
 | [Work Bot](../消息/src/work-plugin.json) `work-messages` | 0.1.0 | 1.13.0 | trusted-worker，application 服务 | `storage:own`、`workspace:read`、`agent:launch`、`notifications:show`、`chat:read` |
 | [接口测试](../test-api/src/work-plugin.json) `test-api` | 0.1.1 | 1.6.0 | sandboxed-ui | `chat:read`、`agent:launch` |
 | [网页自动化测试](../test-web/src/work-plugin.json) `test-web` | 0.1.2 | 1.12.0 | sandboxed-ui | `workspace:read`、`storage:own`、`chat:read`、`agent:launch` |
