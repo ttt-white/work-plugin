@@ -333,7 +333,7 @@
     },
     {
       "id": "ttt-white.build-center",
-      "description": "通过 masterlink-ops 选择产品或项目流水线，核对参数后发起构建，跟踪进度和日志。支持定时构建、巡检、任务成功后构建及离线对照。",
+      "description": "通过 Jenkins 选择产品或项目流水线，核对参数后发起构建，跟踪进度和日志。支持插件内 MCP 配置、定时构建、巡检、任务成功后构建及离线对照。",
       "categories": [
         "panels",
         "integrations"
@@ -347,11 +347,11 @@
       "releases": [
         {
           "name": "构建中心",
-          "version": "0.3.0",
-          "commit": "7607bf770c4f37740eeae93cc914992253d61e3f",
-          "contentHash": "69c9bd4c818e0c5115b2a3dc8bd139af0fabdd0cc94e921cc6213111e58963f8",
-          "updatedAt": "2026-12-29T18:16:38+08:00",
-          "changelog": "新增独立定时构建、只读巡检和任务成功后构建，按授权快照执行，保留流水线预览、部署确认及回执核对。需要 Work 插件接口 1.8.0。",
+          "version": "0.3.1",
+          "commit": "1627d685dcdd5b2e5fc0d407ecac92b07895ed7d",
+          "contentHash": "0fe352bdb8303f652200c132a9c92def0cf57e2a587083a6e2b36f67e1621683",
+          "updatedAt": "2026-12-30T09:01:39+08:00",
+          "changelog": "界面统一使用 Jenkins 名称，支持在插件内配置 MCP 地址和授权，也可选择读取本机连接；手动构建与后台自动化共用所选配置。",
           "minimumWork": "1.8.0",
           "execution": "trusted-worker",
           "capabilities": [
