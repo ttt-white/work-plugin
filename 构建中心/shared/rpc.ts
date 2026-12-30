@@ -12,8 +12,11 @@ import type {
   Ticket,
   Workload,
 } from './builds.ts';
+import type { ConnectionInfo, ConnectionUpdate } from './connection.ts';
 
 export type Requests = {
+  connection: Record<string, never>;
+  configure: ConnectionUpdate;
   catalog: { kind: Kind; keyword: string; offset: number };
   describe: Target;
   latest: Target;
@@ -27,6 +30,8 @@ export type Requests = {
   remove: { id: string };
 };
 export type Responses = {
+  connection: ConnectionInfo;
+  configure: ConnectionInfo;
   catalog: Catalog;
   describe: Definition;
   latest: Status;

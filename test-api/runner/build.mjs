@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process'
 export const testRoot = resolve(process.env.WORK_TEST_ROOT || join(import.meta.dirname, '../../../应用/test'))
 const backend = join(testRoot, 'backend')
 const read = (p) => readFileSync(join(backend, p), 'utf8')
-export function withService(fn, { toolsHash, lab = false } = {}) {
+export function withService(fn, { toolsHash } = {}) {
   if (!existsSync(join(backend, 'work_service.go'))) throw Error('请用 WORK_TEST_ROOT 指向含 workrunner 服务的 Test 源码')
   const temp = mkdtempSync(join(tmpdir(), 'test-api-build-'))
   try {
@@ -101,12 +101,13 @@ export function withService(fn, { toolsHash, lab = false } = {}) {
       writes +=
         '\nfunc apiDebugApproval(target APITarget, detail string)(any,error){v,e:=workApproval("确认发送一次请求",detail,"");if e!=nil{return nil,e};v.(workMap)["approval"].(workMap)["previewKey"]=target.PreviewKey;return v,nil}\n'
     }
-    if (lab) {
-      const service = read('work_service.go')
-      const isolated = service.replace('com.ttjl.work.testing.', 'local.work.api-lab.testing.')
-      if (isolated === service) throw Error('请核对测试版系统凭据的独立标识')
-      overlay('work_service.go', isolated)
-    }
+    const service = read('work_service.go')
+    const local = service
+      .replace(/mygo\.Secrets\.Service\("com\.ttjl\.work\.testing\."\s*\+\s*id\)/, 'newWorkLocalKeys(home,id)')
+      .replace(/^\s*"github\.com\/egoist\/mygo"\s*$/m, '')
+    if (local === service || local.includes('mygo.Secrets')) throw Error('请核对测试服务的本地凭据接口')
+    overlay('work_service.go', local)
+    overlay('work_local_credentials.go', readFileSync(join(import.meta.dirname, 'local_credentials.go'), 'utf8'))
     if (toolsHash) {
       if (!/^[a-f0-9]{64}$/.test(toolsHash)) throw Error('网页工具归档摘要不正确')
       const main = read('work_main.go')

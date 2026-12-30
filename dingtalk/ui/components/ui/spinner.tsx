@@ -1,4 +1,5 @@
-import { cn } from '@/lib/class-names';
+// Generated from packages/work-ui. Edit the source, then run pnpm ui:sync.
+import { cn } from './class-names';
 import { Loader2Icon } from 'lucide-react';
 
 function Spinner({ className, ...props }: React.ComponentProps<'svg'>) {
@@ -7,7 +8,7 @@ function Spinner({ className, ...props }: React.ComponentProps<'svg'>) {
       data-slot="spinner"
       role="status"
       aria-label="正在加载"
-      className={cn('size-4 animate-spin', className)}
+      className={cn('size-4 motion-safe:animate-spin', className)}
       {...props}
     />
   );

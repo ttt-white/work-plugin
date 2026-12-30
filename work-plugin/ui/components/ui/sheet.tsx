@@ -1,10 +1,11 @@
+// Generated from packages/work-ui. Edit the source, then run pnpm ui:sync.
 'use client';
 
 import * as React from 'react';
-import { cn } from '@/lib/class-names';
+import { cn } from './class-names';
 import * as SheetPrimitive from 'radix-ui/dialog';
 
-import { Button } from '@/components/ui/button';
+import { Button } from './button';
 import { XIcon } from 'lucide-react';
 
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
@@ -41,6 +42,7 @@ function SheetContent({
   children,
   side = 'right',
   showCloseButton = true,
+  onEscapeKeyDown,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   side?: 'top' | 'right' | 'bottom' | 'left';
@@ -57,6 +59,10 @@ function SheetContent({
           className,
         )}
         {...props}
+        onEscapeKeyDown={(event) => {
+          if (event.isComposing || event.keyCode === 229) event.preventDefault();
+          else onEscapeKeyDown?.(event);
+        }}
       >
         {children}
         {showCloseButton && (

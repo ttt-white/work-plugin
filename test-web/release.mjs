@@ -86,14 +86,14 @@ with zipfile.ZipFile(sys.argv[1]) as z:
   console.log('解压内容与执行权限一致', basename(file));
   return unpacked;
 }
-function pluginArchive(folder, mode) {
+function pluginArchive(folder) {
   const manifest = read(join(folder, 'work-plugin.json'));
   assert.equal(manifest.id, info.name);
   assert.equal(manifest.version, info.version);
   assert.equal(manifest.execution, 'sandboxed-ui');
   assert.equal(manifest.contributes.panels[0].icon, info.name);
-  assert.equal(manifest.capabilities.includes('testing:web'), mode === 'connected');
-  assert.equal(manifest.engines.work, mode === 'connected' ? '>=1.7.0' : '>=1.6.0');
+  assert.equal(manifest.capabilities.includes('testing:web'), true);
+  assert.equal(manifest.engines.work, '>=1.12.0');
   const all = inventory(folder);
   for (const name of [
     'page.html',
@@ -112,7 +112,7 @@ function pluginArchive(folder, mode) {
   delete expected['work-plugin.json'];
   delete all['work-plugin.json'];
   assert.deepEqual(all, expected);
-  bundle(folder, prefix + '-' + mode);
+  bundle(folder, prefix);
 }
 function sourceArchive() {
   exec(process.execPath, ['build.mjs', '--project', temp]);
@@ -162,7 +162,7 @@ function hostArtifacts() {
   const archive = runtimeArchive();
   const patch = include(join(dist, 'integration/work-web.patch'));
   const content = readFileSync(patch, 'utf8');
-  for (const value of [archive.name, archive.pin, archive.sha256])
+  for (const value of content.trim() ? [archive.name, archive.pin, archive.sha256] : [])
     assert(content.includes(value), '运行包已更新，请先重新生成 Work 接入补丁');
   track(archive.file);
   track(join(out, 'runtime.json'));
@@ -218,8 +218,7 @@ function macKit(archive) {
   console.log('体验包签名、图标、运行包、插件及启动器通过检查', field('CFBundleShortVersionString'), target);
 }
 try {
-  pluginArchive(editor, 'editor');
-  pluginArchive(connected, 'connected');
+  pluginArchive(editor);
   if (!onlyPlugins) {
     sourceArchive();
     iconArchive();

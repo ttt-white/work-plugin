@@ -1,14 +1,11 @@
+// Generated from packages/work-ui. Edit the source, then run pnpm ui:sync.
 import * as React from 'react';
 import { CheckIcon, MinusIcon } from 'lucide-react';
 import * as CheckboxPrimitive from 'radix-ui/checkbox';
 
-import { cn } from '@/lib/class-names';
+import { cn } from './class-names';
 
-function Checkbox({
-  className,
-  checked,
-  ...props
-}: React.ComponentProps<typeof CheckboxPrimitive.Root>) {
+function Checkbox({ className, checked, ...props }: React.ComponentProps<typeof CheckboxPrimitive.Root>) {
   return (
     <CheckboxPrimitive.Root
       data-slot="checkbox"
@@ -19,15 +16,8 @@ function Checkbox({
       )}
       {...props}
     >
-      <CheckboxPrimitive.Indicator
-        data-slot="checkbox-indicator"
-        className="flex items-center justify-center text-current"
-      >
-        {checked === 'indeterminate' ? (
-          <MinusIcon className="size-3.5" />
-        ) : (
-          <CheckIcon className="size-3.5" />
-        )}
+      <CheckboxPrimitive.Indicator data-slot="checkbox-indicator" className="flex items-center justify-center text-current">
+        {checked === 'indeterminate' ? <MinusIcon className="size-3.5" /> : <CheckIcon className="size-3.5" />}
       </CheckboxPrimitive.Indicator>
     </CheckboxPrimitive.Root>
   );

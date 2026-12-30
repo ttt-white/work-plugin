@@ -57,13 +57,14 @@ export function settings(overrides = {}) {
   // v1 writers index retired CPS drafts on every launch. Use a separate store so
   // an open Work 0.1.x snapshot cannot add them back or invalidate active vectors.
   const dir = join(home, 'indexes', hash(root).slice(0, 16) + '-v2');
-  let documentsAllowed = true;
-  try { assertWorkPath(root); } catch { documentsAllowed = false; }
+  let documentsAllowed = true, documentsError;
+  try { assertWorkPath(root); } catch(error) { documentsAllowed = false; documentsError = error.code; }
   return {
     root,
     // Never expose an earlier index when its source is outside Work's scope.
     dir: documentsAllowed ? dir : dir + '-work-blocked',
     documentsAllowed,
+    documentsError,
     embed,
     watch: workProjects() === null && config.watch !== false,
     depth: [4, 6, 8, 10, 12, 16].includes(config.candidates) ? config.candidates : 8,

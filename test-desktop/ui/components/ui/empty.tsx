@@ -1,5 +1,6 @@
+// Generated from packages/work-ui. Edit the source, then run pnpm ui:sync.
 import { cva, type VariantProps } from 'class-variance-authority';
-import { cn } from '@/lib/class-names';
+import { cn } from './class-names';
 
 function Empty({ className, ...props }: React.ComponentProps<'div'>) {
   return (

@@ -1,7 +1,8 @@
+// Generated from packages/work-ui. Edit the source, then run pnpm ui:sync.
 'use client';
 
 import * as React from 'react';
-import { cn } from '@/lib/class-names';
+import { cn } from './class-names';
 import * as ScrollAreaPrimitive from 'radix-ui/scroll-area';
 
 function ScrollArea({ className, children, ...props }: React.ComponentProps<typeof ScrollAreaPrimitive.Root>) {

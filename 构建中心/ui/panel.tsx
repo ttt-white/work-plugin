@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Columns2, FileJson, History as HistoryIcon, Maximize2, PlugZap } from 'lucide-react';
+import { Columns2, FileJson, History as HistoryIcon, Maximize2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { ActionPopover } from '@/components/ui/action-popover';
 import { cn } from '@/lib/class-names';
 import { pending, type Build, type Library, type Preset } from '../shared/builds.ts';
 import jenkins from './assets/jenkins.png?inline';
 import { api, message, request } from './bridge.ts';
 import { Problem } from './common.tsx';
+import { ConnectionSettings } from './connection.tsx';
+import { connectionKey } from '../shared/connection.ts';
 import { History } from './history.tsx';
 import { Pipelines } from './pipelines.tsx';
 import { Offline } from './offline.tsx';
@@ -20,30 +21,6 @@ const tabs = {
   offline: { label: '离线对照', icon: FileJson },
 };
 type Tab = keyof typeof tabs;
-function ConnectionInfo({ source }: { source: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-        <Button onClick={() => setOpen(true)} variant="ghost-muted" size="toolbar" aria-label="MCP 连接说明" className="gap-1.5 px-1.5 font-normal">
-          {source ? <span className="bg-status-success size-1.5 rounded-full" /> : <PlugZap data-icon="inline-start" />}
-          <span>{source === '示例' ? '模拟数据' : 'masterlink-ops'}</span>
-        </Button>
-      {open && <ActionPopover title="masterlink-ops" close={() => setOpen(false)}><p className="text-muted-foreground text-[13px]">
-            {source === '示例'
-              ? '离线演示不会连接运维平台。'
-              : source
-                ? '当前连接来自 ' + source + '。'
-                : '在 Work 内启动原生 Worker 后即可连接。'}
-      </p>
-        <ol className="grid list-decimal gap-3 pl-5 text-[13px] leading-6 wrap-anywhere">
-          <li>在 Work 插件详情审查并信任「构建中心」，启动 Worker。需要 Node.js 24 或以上。</li>
-          <li>Worker 从用户配置中读取已启用的 masterlink-ops，依次查找 Codex 和 Pi。无需在面板中填写令牌。</li>
-          <li>手动构建需在预览中确认。授权自动化后，Work 会按保存的参数在后台执行。</li>
-        </ol>
-      </ActionPopover>}
-    </>
-  );
-}
 function Panel() {
   const available = api.host.has('plugin.request');
   const [tab, setTab] = useState<Tab>(available ? 'pipelines' : 'offline'),
@@ -58,6 +35,13 @@ function Panel() {
     [revision, refresh] = useState(0);
   const serial = useRef(0);
   const edits = useRef<ReviewEdits>(new Map());
+  const [connectionVersion, resetConnection] = useState(0);
+  const configured = useCallback(() => {
+    connect('');
+    watch('');
+    reuse(undefined);
+    resetConnection((v) => v + 1);
+  }, []);
   const reload = useCallback(async () => {
     const stamp = ++serial.current;
     try {
@@ -74,12 +58,13 @@ function Panel() {
     if (!online || !available) return;
     const subscription = api.storage?.onDidChange(({ key }) => {
       if (key === 'build-center.library.v1') void reload();
+      if (key === connectionKey) configured();
     });
     return () => {
       serial.current++;
       subscription?.dispose();
     };
-  }, [online, available, reload]);
+  }, [online, available, reload, configured]);
   useEffect(() => {
     if (source) void reload();
   }, [source, reload]);
@@ -183,7 +168,7 @@ function Panel() {
           })}
         </nav>
         <div className="flex items-center gap-1">
-          <ConnectionInfo source={source} />
+          <ConnectionSettings source={source} saved={configured} />
           {api.surface === 'panel' && api.host.has('work.openPage') && (
             <Button
               variant="ghost-muted"
@@ -209,6 +194,7 @@ function Panel() {
       {online && (
         <div hidden={tab !== 'pipelines'} className="min-h-0 flex-1">
           <Pipelines
+            key={connectionVersion}
             presets={library.presets}
             started={started}
             saved={saved}

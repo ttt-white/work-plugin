@@ -105,10 +105,11 @@ test('Work 沙箱内预览构建记录', async () => {
   }
 });
 
-test('Work 桥接真实沙箱、原生 Worker 和本机模拟 masterlink-ops，保存与构建只在隔离环境中执行', async (t) => {
-  const { env, calls, sessions, state } = await localOps(t);
+test('Work 桥接真实沙箱、原生 Worker 和插件内配置的 Jenkins MCP，保存与构建只在隔离环境中执行', async (t) => {
+  const { env, calls, sessions, state, url, configure } = await localOps(t);
+  await configure('enabled=false');
   state.jobs.push(...extraJobs);
-  let stored: unknown = null;
+  const stored = new Map<string, unknown>();
   const work = process.env.WORK_SOURCE || join(import.meta.dirname, '../../../应用/chat');
   const bootstrap = await readFile(join(work, 'internal/backend/plugin/worker.mjs'), 'utf8');
   const { outputFiles } = await build({
@@ -164,9 +165,9 @@ test('Work 桥接真实沙箱、原生 Worker 和本机模拟 masterlink-ops，�
   output.on('line', (line) => {
     const data = JSON.parse(line);
     if (data.type === 'host' && data.method === 'storage.get')
-      send({ type: 'answer', id: data.id, value: { value: stored } });
+      send({ type: 'answer', id: data.id, value: { value: stored.get(data.params.key) ?? null } });
     else if (data.type === 'host' && data.method === 'storage.set') {
-      stored = data.params.value;
+      stored.set(data.params.key, data.params.value);
       send({ type: 'answer', id: data.id, value: { ok: true } });
     } else if (data.type === 'reply') {
       const target = pending.get(data.id);
@@ -212,6 +213,12 @@ test('Work 桥接真实沙箱、原生 Worker 和本机模拟 masterlink-ops，�
     }, html);
     const panel = page.frameLocator('iframe');
     const btn = (name: string) => panel.getByRole('button', { name, exact: true });
+    await btn('Jenkins 连接设置').click();
+    await panel.getByRole('combobox', { name: '配置来源' }).click();
+    await panel.getByRole('option', { name: '插件内配置', exact: true }).click();
+    await panel.getByRole('textbox', { name: 'MCP 地址' }).fill(url);
+    await panel.getByLabel('Authorization（可选）', { exact: true }).fill('Bearer test-only');
+    await btn('保存并重新连接').click();
     await panel.getByRole('checkbox', { name: '前端 Web' }).click();
     await btn('切换流水线').click();
     const list = panel.getByRole('region', { name: '流水线列表' });
@@ -257,7 +264,7 @@ test('Work 桥接真实沙箱、原生 Worker 和本机模拟 masterlink-ops，�
     await panel.getByText(/TS2339/).waitFor();
     assert.equal(calls.filter((c) => c.tool === 'trigger_dev_build').length, 1);
     assert.ok(seen.includes('build.follow'));
-    assert.doesNotMatch(JSON.stringify(stored), /TS2339|test-only|BEHIND_THE_SCENES/);
+    assert.doesNotMatch(JSON.stringify(stored.get('build-center.library.v1')), /TS2339|test-only|BEHIND_THE_SCENES/);
     assert.equal(sessions.size, 0);
     assert.deepEqual(errors, []);
   } finally {

@@ -509,3 +509,42 @@ test('同名工作区按原有身份读取旧库，老版宿主仍可直接读�
   assert.notEqual(chat.local.key, testProject.local.key);
   assert.equal(library.size, 1);
 });
+
+test('原位切换只替换项目数据，清理运行条件并忽略旧项目的延迟响应', async (t) => {
+  let project = '项目 A';
+  const { d, client, emit, count, handlers, assets } = fake(t, {
+    methods: {
+      'work.enableProjectUpdates': () => {},
+      'work.currentProject': () => ({ displayName: project }),
+    },
+  });
+  await turn();
+  assert.equal(count('work.enableProjectUpdates'), 1);
+  d.patch({ view: 'assets', selected: [assets.cases[0].id], environmentID: 'old-env', browser: 'ego', pinned: true });
+  let finish;
+  handlers['assets.list'] = () => new Promise((resolve) => { finish = resolve; });
+  const oldRead = d.refresh();
+  await turn();
+  const next = structuredClone(assets);
+  next.cases[0].name = '项目 B 的用例';
+  next.revision = 'project-b';
+  handlers['assets.list'] = () => next;
+  project = '项目 B';
+  emit('work.projectChanging');
+  assert.equal(d.snapshot().switching, true);
+  assert.equal(d.snapshot().loading, false);
+  await emit('work.projectChanged');
+  finish(assets);
+  await oldRead;
+  const s = d.snapshot();
+  assert.equal(client.display, '项目 B');
+  assert.equal(s.view, 'assets');
+  assert.equal(s.assets.revision, 'project-b');
+  assert.equal(current(s).name, '项目 B 的用例');
+  assert.deepEqual(s.selected, []);
+  assert.deepEqual(s.drafts, {});
+  assert.equal(s.environmentID, '');
+  assert.equal(s.browser, 'headless');
+  assert.equal(s.pinned, false);
+  assert.equal(s.switching, false);
+});

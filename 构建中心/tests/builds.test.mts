@@ -153,7 +153,7 @@ test('必须用一次性确认，重复提交只触发一次，跟踪使用长�
   const item = await service('log', { target: mono, job: mono.key, number: 288 }, ctx());
   assert.match(item.value!, /TS2339/);
   assert.doesNotMatch(item.value!, /BEHIND_THE_SCENES/);
-  assert.doesNotMatch(JSON.stringify(await storage.get('')), /TS2339|BEHIND_THE_SCENES/);
+  assert.doesNotMatch(JSON.stringify(await storage.get('build-center.library.v1')), /TS2339|BEHIND_THE_SCENES/);
   assert.equal((await service('library', {}, ctx())).value?.runs.length, 1);
   assert.ok((await service('workloads', { id: ticket.id }, ctx())).error);
 });

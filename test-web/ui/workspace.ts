@@ -40,6 +40,7 @@ export const pageSize = 40;
 interface State {
   assets: Assets;
   loading: boolean;
+  switching: boolean;
   visible: boolean;
   busy: boolean;
   error: string;
@@ -72,6 +73,7 @@ function newState(): State {
   return {
     assets: emptyAssets(),
     loading: true,
+    switching: false,
     visible: true,
     busy: false,
     error: '',
@@ -189,7 +191,7 @@ export class Workspace {
     this.patch({ error: errorText(cause), notice: '' });
   };
   async act(fn: () => void | Promise<unknown>) {
-    if (this.state.busy || this.closed || !this.state.visible) return;
+    if (this.state.busy || this.state.switching || this.closed || !this.state.visible) return;
     this.patch({ busy: true, error: '', notice: '' });
     try {
       await fn();
@@ -210,7 +212,7 @@ export class Workspace {
   };
   chooseProject = (anchor?: ProjectAnchor) => {
     const s = this.state;
-    if (s.busy || s.modal || s.loading || !s.visible) return;
+    if (s.busy || s.switching || s.modal || s.loading || !s.visible) return;
     if (s.jobId) return this.problem('请先结束当前录制，再切换工作区项目');
     if (this.client.display && Object.keys(s.drafts).some((id) => dirty(s, id)))
       return this.problem('有未保存的用例，请先保存或放弃修改再切换项目');
@@ -221,6 +223,8 @@ export class Workspace {
     this.closed = false;
     const work = this.client.work;
     const subscriptions = [
+      work?.on('work.projectChanging', this.changingProject),
+      work?.on('work.projectChanged', this.changedProject),
       work?.on('visibility.changed', ({ visible }) => this.visibility(visible)),
       work?.on('host.methodsChanged', () => {
         this.client.generation++;
@@ -248,6 +252,8 @@ export class Workspace {
         if (this.state.visible && key === this.client.local.key) void this.refresh();
       }),
     ];
+    if (!this.panel && work?.host.has('work.enableProjectUpdates'))
+      void work.host.call('work.enableProjectUpdates').catch(this.problem);
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.documentVisibility);
     void this.refresh();
     return () => {
@@ -261,6 +267,36 @@ export class Workspace {
       for (const sub of subscriptions) sub?.dispose();
       if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.documentVisibility);
     };
+  };
+  private changingProject = () => {
+    this.client.generation++;
+    this.readSeq++;
+    this.rowSeq++;
+    this.reportSeq++;
+    this.memoryReady = false;
+    clearTimeout(this.memoryTimer);
+    clearTimeout(this.timer);
+    clearTimeout(this.messageTimer);
+    this.patch({ switching: true, modal: undefined, error: '', notice: '' });
+  };
+  private changedProject = async () => {
+    this.changingProject();
+    this.client.resetProject();
+    const generation = this.client.generation;
+    const { assets, visible, view, zone, resource } = this.state;
+    this.patch({ ...newState(), assets, visible, view, zone, resource, loading: false, switching: true });
+    try {
+      await this.read();
+    } catch (cause) {
+      if (generation !== this.client.generation) return;
+      this.clearPrivate(true);
+      this.patch({ syncIssue: errorText(cause) });
+    } finally {
+      if (generation === this.client.generation) {
+        this.patch({ switching: false });
+        void this.poll();
+      }
+    }
   };
   private hostVisible = true;
   private documentVisibility = () => this.visibility(this.hostVisible);
@@ -351,7 +387,7 @@ export class Workspace {
     }
   }
   refresh = async () => {
-    if (this.closed || !this.state.visible) return;
+    if (this.closed || this.state.switching || !this.state.visible) return;
     if (this.state.busy || this.opening) {
       this.pendingRefresh = true;
       return;
@@ -382,18 +418,19 @@ export class Workspace {
   };
   private async poll() {
     clearTimeout(this.timer);
-    if (this.closed || !this.state.visible || this.pollInFlight) return;
+    if (this.closed || this.state.switching || !this.state.visible || this.pollInFlight) return;
     if (!this.panel && this.client.source === 'runner' && !this.state.assets.revision) return;
     if (this.client.source !== 'runner') return;
+    const generation = this.client.generation;
     this.pollInFlight = true;
     try {
       if (this.state.jobId && !this.recordingOp) await this.updateRecording('jobs.get');
       if (this.client.has('reports.list')) await this.reports();
     } catch (cause) {
-      if (this.state.visible) this.patch({ syncIssue: errorText(cause) });
+      if (generation === this.client.generation && this.state.visible) this.patch({ syncIssue: errorText(cause) });
     } finally {
       this.pollInFlight = false;
-      if (!this.closed && this.state.visible) {
+      if (!this.closed && this.state.visible && !this.state.switching) {
         const fast = this.state.jobId || this.state.reports.items.some((r) => active(r.status));
         this.timer = setTimeout(() => void this.poll(), fast ? 1100 : 8500);
       }

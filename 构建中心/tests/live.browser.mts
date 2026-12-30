@@ -67,6 +67,37 @@ async function inView(item: Locator, area: Locator) {
   assert.ok(box && viewport && box.y >= viewport.y && box.y + box.height <= viewport.y + viewport.height);
 }
 for (const engine of [chromium, webkit]) {
+  test(engine.name() + ' · 窄屏内配置 MCP、失败恢复、保存重连和切回本机，授权不回填', async (t) => {
+    const { page, btn, input, check, state } = await setup(t, engine, true);
+    await check('前端 Web').waitFor();
+    await btn('Jenkins 连接设置').click();
+    const mode = page.getByRole('combobox', { name: '配置来源' });
+    await mode.click();
+    await page.getByRole('option', { name: '插件内配置', exact: true }).click();
+    await input('MCP 地址').fill('http://remote.invalid/mcp');
+    await page.getByLabel('Authorization（可选）', { exact: true }).fill('Bearer browser-only');
+    await btn('保存并重新连接').click();
+    await page.getByText(/请为 Jenkins MCP 配置/).waitFor();
+    await input('MCP 地址').fill('https://example.invalid/mcp');
+    await btn('保存并重新连接').click();
+    await page.getByRole('heading', { name: 'Jenkins 连接设置', exact: true }).waitFor({ state: 'hidden' });
+    await check('前端 Web').waitFor();
+    await btn('Jenkins 连接设置').click();
+    assert.equal(await input('MCP 地址').inputValue(), 'https://example.invalid/mcp');
+    assert.equal(await page.getByLabel('Authorization（可选）', { exact: true }).inputValue(), '');
+    assert.doesNotMatch(await page.locator('body').innerText(), /masterlink-ops|browser-only/);
+    await fits(page);
+    await page.keyboard.press('Escape');
+    await page.getByRole('heading', { name: 'Jenkins 连接设置', exact: true }).waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Jenkins 连接设置');
+    await btn('Jenkins 连接设置').click();
+    await mode.click();
+    await page.getByRole('option', { name: '读取本机配置', exact: true }).click();
+    await btn('保存并重新连接').click();
+    await check('前端 Web').waitFor();
+    assert.equal(state.triggered, false);
+    await fits(page);
+  });
   test(engine.name() + ' · 自动化入口只传递当前巡检或构建草稿', async (t) => {
     const intents: unknown[] = [];
     const { page, btn, input, check, state } = await setup(t, engine, true, false, intents);

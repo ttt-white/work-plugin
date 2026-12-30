@@ -399,3 +399,47 @@ test('工作区选择交由 Work，授权后加载旧用例，未保存时保护
   assert.equal(await name.inputValue(), '11');
   await v.check();
 });
+
+for (const engine of ['chromium', 'webkit']) {
+  test(engine + ' · 原位切换工作区保留编辑器外壳，分别读写各项目用例', async (t) => {
+    let project = 'A';
+    const books = new Map();
+    const methods = {
+      'work.enableProjectUpdates': () => {},
+      'work.currentProject': () => ({ displayName: '项目 ' + project }),
+      'work.openProjectPicker': () => ({ opened: true }),
+      'workspace.readContext': () => ({ workspaceId: project, displayName: project }),
+      'storage.get': ({ key }) => books.get(key) ?? null,
+      'storage.set': ({ key, value }) => { books.set(key, value); },
+    };
+    const v = await ui(t, { methods }, engine === 'webkit' ? safari : chrome);
+    const { f, click, button, emit } = v;
+    const name = textBox(f, '用例名称');
+    const editor = f.getByRole('article', { name: '用例编辑器', exact: true });
+    await editor.evaluate((element) => { window.workspaceEditor = element; });
+    for (const id of ['A', 'B']) {
+      if (id !== project) {
+        project = id;
+        await emit('work.projectChanging');
+        assert.equal(await f.locator('main').getAttribute('aria-busy'), 'true');
+        await emit('work.projectChanged');
+        await button('切换工作区项目').getByText('项目 ' + id, { exact: true }).waitFor();
+        await f.getByRole('button', { name: /默认分组 0/ }).waitFor();
+      }
+      await click('订单示例');
+      await name.fill(id + ' 的用例');
+      await click('保存用例');
+      await f.getByRole('checkbox', { name: '勾选 ' + id + ' 的用例', exact: true }).waitFor();
+      assert.ok(await editor.evaluate((element) => window.workspaceEditor === element));
+    }
+    project = 'A';
+    await emit('work.projectChanging');
+    await emit('work.projectChanged');
+    await f.getByRole('checkbox', { name: '勾选 A 的用例', exact: true }).waitFor();
+    assert.equal(await name.inputValue(), 'A 的用例');
+    assert.ok(await editor.evaluate((element) => window.workspaceEditor === element));
+    assert.equal(books.size, 2);
+    assert.equal(v.calls.filter(({ method }) => method === 'work.enableProjectUpdates').length, 1);
+    await v.check();
+  });
+}

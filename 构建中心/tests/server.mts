@@ -8,13 +8,13 @@ import assert from 'node:assert/strict';
 import { sampleOps } from './fixtures.mts';
 
 // Isolated loopback MCP. No user config, real Jenkins or real access token is used.
-export async function localOps(t: TestContext) {
+export async function localOps(t: TestContext, authorization: string | undefined = 'Bearer test-only') {
   const root = await mkdtemp(join(tmpdir(), 'build-center-test-'));
   const { state, calls, call } = sampleOps();
   const sessions = new Set<string>();
   let seq = 0;
   const server = createServer(async (req, res) => {
-    if (req.url !== '/mcp' || req.headers.authorization !== 'Bearer test-only') {
+    if (req.url !== '/mcp' || req.headers.authorization !== (authorization || undefined)) {
       res.writeHead(401).end();
       return;
     }

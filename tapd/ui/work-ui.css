@@ -1,0 +1,35 @@
+/* Generated from packages/work-ui/styles.css. */
+@import './work-ui-interactions.css';
+
+/* Shared Work UI geometry and interaction. Colors come from the active theme. */
+:root,
+:host {
+  --work-ui-form-font-size: var(--work-form-font-size, 0.8125rem);
+  --work-ui-shadow-floating: var(--work-shadow-floating, 0 1px 3px rgb(0 0 0 / 6%), 0 8px 24px rgb(0 0 0 / 12%));
+  --work-ui-duration-fast: var(--work-duration-fast, 100ms);
+}
+
+@theme inline {
+  --text-form: var(--form-font-size, var(--work-ui-form-font-size));
+  --text-form--line-height: calc(18 / 13);
+  --shadow-floating: var(--work-ui-shadow-floating);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.75);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.25);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+@layer components {
+  .work-menu {
+    @apply bg-popover text-popover-foreground border-menu-border shadow-floating rounded-lg border p-1;
+  }
+  .work-menu-separator {
+    @apply bg-menu-separator -mx-1 my-1.5 h-px;
+  }
+  .work-dialog {
+    @apply border-floating-border bg-popover text-popover-foreground shadow-floating rounded-lg border;
+  }
+}

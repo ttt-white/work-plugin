@@ -107,6 +107,8 @@ function developmentFiles(runtime) {
     'release.mjs',
     'styles.mjs',
     'check-ui.mjs',
+    'check-work-ui.mjs',
+    'work-ui.json',
     'ui-build.json',
     skill + '/SKILL.md',
     skill + '/agents/openai.yaml',
@@ -214,7 +216,7 @@ async function build() {
   console.log('已生成插件 ' + target);
   if (project === undefined) {
     const { buildWebVariant } = await import('./host/variant.mjs');
-    console.log('已生成运行版插件 ' + buildWebVariant());
+    buildWebVariant();
   }
 }
 

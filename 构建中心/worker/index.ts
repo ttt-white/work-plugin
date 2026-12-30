@@ -18,6 +18,7 @@ import { connect, type Connection } from './mcp.ts';
 import { acceptReceipt, advance, catalog, definition, log, selector, status, workloads } from './platform.ts';
 import { createAutomation, snapshot } from './automation.ts';
 import { createLibrary, inputs, unresolved } from './library.ts';
+import { createSettings } from './settings.ts';
 
 type Review = { ticket: Ticket; draft: Draft; identity: string; definition: Definition; baseline: number | null };
 const uncertain = '提交结果未确认。请先在 Jenkins 核对本次请求，插件不会自动重试。';
@@ -28,6 +29,7 @@ function idle(latest: Status) {
 }
 export function createService(work: Pick<WorkerAPI, 'host' | 'storage'>, open = connect) {
   const library = createLibrary(work);
+  const settings = createSettings(work);
   const reviews = new Map<string, Review>();
   const starting = new Set<string>();
   const watchers = new Map<string, Promise<Build>>();
@@ -140,7 +142,8 @@ export function createService(work: Pick<WorkerAPI, 'host' | 'storage'>, open = 
     return library.put(next);
   }
   async function remote<T>(signal: AbortSignal, task: (connection: Connection) => Promise<T>) {
-    const conn = await open(signal);
+    const saved = await settings.read();
+    const conn = await open(signal, saved.mode === 'plugin' ? saved : undefined);
     try {
       return await task(conn);
     } finally {
@@ -149,6 +152,12 @@ export function createService(work: Pick<WorkerAPI, 'host' | 'storage'>, open = 
   }
   type Handlers = { [K in keyof Requests]: (args: Requests[K], signal: AbortSignal) => Promise<Responses[K]> };
   const handlers: Handlers = {
+    connection: () => settings.info(),
+    configure: async (args) => {
+      const value = await settings.save(args);
+      reviews.clear();
+      return value;
+    },
     library: () => library.read(),
     remove: ({ id }) => library.remove(id),
     save: (args, signal) =>
