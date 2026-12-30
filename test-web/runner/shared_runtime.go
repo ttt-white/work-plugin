@@ -75,7 +75,41 @@ func moduleRoots(node, home string) []string {
 			roots = append([]string{filepath.Dir(global)}, roots...)
 		}
 	}
-	return roots
+	// Finder and other desktop launchers do not inherit shell version-manager
+	// setup. Packages may belong to another installed Node prefix.
+	for _, candidate := range sharedNodeCandidates() {
+		if filepath.IsAbs(candidate) && executable(candidate) {
+			roots = append(roots, filepath.Join(filepath.Dir(filepath.Dir(candidate)), "lib"), filepath.Dir(candidate))
+		}
+	}
+	return uniqueRuntimePaths(roots)
+}
+func uniqueRuntimePaths(paths []string) []string {
+	seen := map[string]bool{}
+	result := []string{}
+	for _, path := range paths {
+		if filepath.IsAbs(path) && !seen[path] {
+			seen[path] = true
+			result = append(result, path)
+		}
+	}
+	return result
+}
+func localRuntimeHomes() []string {
+	// Read dependency pointers only. Never import another application's
+	// workspace, providers, credentials, browser profiles or reports.
+	if config, err := os.UserConfigDir(); err == nil {
+		return []string{filepath.Join(config, "Midscene Workbench")}
+	}
+	return nil
+}
+func localSharedComponent(component, version string) string {
+	for _, home := range localRuntimeHomes() {
+		if path := activeShared(home, component, version); path != "" {
+			return path
+		}
+	}
+	return ""
 }
 func (w *Workbench) sharedComponent(component string) string {
 	node, _, _ := w.sharedNode(context.Background())
@@ -87,6 +121,9 @@ func (w *Workbench) sharedComponent(component string) string {
 	version := verified.Base
 	if component == "midscene" {
 		version = verified.Midscene
+	}
+	if local := localSharedComponent(component, version); local != "" {
+		return local
 	}
 	installed := activeShared(w.runtimeHome(), component, version)
 	if componentMatches(installed, component) {
@@ -103,6 +140,9 @@ func (p *runtimePaths) locateSharedNPM(ctx context.Context) {
 	candidates := []string{}
 	for _, root := range sharedModuleRoots(p.node, p.sharedHome) {
 		candidates = append(candidates, filepath.Join(root, "node_modules", "playwright"))
+	}
+	if local := localSharedComponent("playwright", verified.Playwright); local != "" {
+		candidates = append(candidates, filepath.Join(local, "node_modules", "playwright"))
 	}
 	installed := activeShared(p.sharedHome, "playwright", verified.Playwright)
 	if installed != "" {
@@ -169,7 +209,7 @@ func (v *workSession) sharedRuntime(ctx context.Context, p workPacket, a workArg
 	components := []workMap{}
 	add := func(id, name, minimum, actual, path string, ready bool) {
 		source := "local"
-		if strings.HasPrefix(path, w.runtimeHome()+string(os.PathSeparator)) || strings.HasPrefix(path, w.root+string(os.PathSeparator)) {
+		if strings.HasPrefix(path, filepath.Join(w.runtimeHome(), "runtime")+string(os.PathSeparator)) || strings.HasPrefix(path, filepath.Join(w.root, "tools")+string(os.PathSeparator)) {
 			source = "shared"
 		}
 		state := "missing"

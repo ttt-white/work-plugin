@@ -2,7 +2,7 @@
 
 在 [Work](https://github.com/ttt-white/work) 桌面端打开「插件市场」，搜索下表中的插件。选择「安装」后核对来源、版本和权限。表中的最低版本指 Work 插件接口版本，与桌面应用版本分开管理。
 
-当前 10 个业务插件及公共 SDK／随手记示例的完整功能、权限与运行条件，见[插件功能与统一授权规则](docs/plugin-permissions-and-features.md)。下表列出本次市场版本，安装内容与固定提交以[市场目录](work-catalog.json)为准；公共 SDK／随手记示例单独维护。
+当前 11 个业务插件及公共 SDK／随手记示例的完整功能、权限与运行条件，见[插件功能与统一授权规则](docs/plugin-permissions-and-features.md)。下表列出本次市场版本，安装内容与固定提交以[市场目录](work-catalog.json)为准；公共 SDK／随手记示例单独维护。
 
 | 插件 | 市场标识 | 版本 | 最低接口版本 | 用途 |
 | --- | --- | --- | --- | --- |
@@ -10,10 +10,11 @@
 | [TAPD](tapd/README.md) | `ttt-white.tapd` | 0.1.4 | 1.11.0 | 浏览迭代、需求和 Bug，处理评论及修复草稿 |
 | [工作日历](工作日历/README.md) | `ttt-white.work-calendar` | 0.1.4 | 1.4.0 | 记录工作、补充日志、生成总结和导出 Markdown |
 | [构建中心](构建中心/README.md) | `ttt-white.build-center` | 0.3.2 | 1.8.0 | 手动或定时构建、只读巡检、任务成功后构建、查看结果和日志 |
-| [知识库](知识库/README.md) | `ttt-white.knowledge-base` | 0.8.0 | 1.14.0 | 独立多目录 Markdown、知识库 MCP、原文预览和定时巡检 |
-| [Work Bot](消息/README.md) | `ttt-white.work-messages` | 0.1.2 | 1.13.0 | 助手对话、收件箱、任务派发、审批、交付和定时跟进 |
+| [知识库](知识库/README.md) | `ttt-white.knowledge-base` | 0.8.1 | 1.14.0 | 独立多目录 Markdown、知识库 MCP、原文预览和定时巡检 |
+| [Work Bot](消息/README.md) | `ttt-white.work-messages` | 0.1.3 | 1.13.0 | 助手对话、收件箱、任务派发、审批、交付和定时跟进 |
+| [Work MD Bot](work-md-bot/README.md) | `ttt-white.work-md-bot` | 0.1.0 | 1.14.0 | 用 Markdown 定义角色与流程，预览确认后执行并验收 |
 | [接口测试](test-api/README.md) | `ttt-white.test-api` | 0.1.2 | 1.6.0 | 导入 OpenAPI，编辑 HTTP 请求和断言，复制 JSON |
-| [网页自动化测试](test-web/README.md) | `ttt-white.test-web` | 0.1.3 | 1.12.0 | 编写网页用例，管理数据集和回归套件 |
+| [网页自动化测试](test-web/README.md) | `ttt-white.test-web` | 0.1.4 | 1.12.0 | 编写网页用例，管理数据集和回归套件 |
 | [AI 测试助手](test-trial/README.md) | `ttt-white.test-trial` | 0.1.4 | 1.12.0 | 编排网页任务，确认试跑，查看回放并导出脚本 |
 | [本机应用测试](test-desktop/README.md) | `ttt-white.test-desktop` | 0.1.3 | 1.12.0 | 在 macOS 上选择窗口，编排并确认执行应用操作 |
 
@@ -91,4 +92,4 @@ pnpm test:ui
 
 [Work Bot](消息/README.md) 提供助手对话、收件箱、任务派发与定时跟进，使用青绿色对话机器人图标，需要 Work 接口 1.13.0。可从市场安装，或构建后从「消息」目录中的 `dist/work-messages/` 安装。首次启用备份并迁移旧数据；更名保留插件标识与数据路径。
 
-本次插件更新与 Work 0.3.5 配套发布：知识库 0.8.0 使用独立多目录与可选 MCP，公共 SDK 为 1.14.0；四类测试入口使用新版共享服务与本地凭据，升级后需重新保存测试登录和认证。Work 与配套测试运行程序不再访问系统钥匙串。
+本次插件更新与 Work 0.3.7 配套发布：新增 Work MD Bot 0.1.0；知识库 0.8.1 提供结论式问答与统一结果侧栏；Work Bot 为 0.1.3，公共 SDK 为 1.14.1。网页测试 0.1.4 采用按需下载的独立共享运行服务 testing-runtime-v0.1.1（13.67 MB），优先使用本机组件，不包含在 Work 主安装包中。测试凭据继续使用隔离的本地文件。

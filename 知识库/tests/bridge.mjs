@@ -1,6 +1,7 @@
 import { readFileSync,existsSync,mkdirSync } from 'node:fs';
 import { join,resolve } from 'node:path';
 import { homedir } from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
 import { stripTypeScriptTypes } from 'node:module';
 import { workWorker,parseHost } from '../tools/host.mjs';
 import { fixture } from './fixtures.mjs';
@@ -17,11 +18,21 @@ export async function prepare({real=false,setup}={}){
   try{process.env.KB_HTML_OUTPUT=html;parseHost();}finally{if(previous)process.env.KB_HTML_OUTPUT=previous;else delete process.env.KB_HTML_OUTPUT;}
   const script=frameScript();
   const {frameHTML}=await import('data:text/javascript;base64,'+Buffer.from(script).toString('base64'));
-  const contents=view=>frameHTML(readFileSync(join(html,view+'.html'),'utf8'),['storage.get','storage.set','plugin.request','directory.list','directory.select','directory.remove'],'kb-demo',view,['work.openTask',...(view==='panel'?['work.openPage']:[])]);
+  const contents=(view,methods)=>frameHTML(readFileSync(join(html,view+'.html'),'utf8'),['storage.get','storage.set','plugin.request','directory.list','directory.select','directory.remove'],'kb-demo',view,['work.openTask',...(view==='panel'?['work.openPage']:[]),...methods]);
   const listeners=new Set(),calls=[],storage=new Map();
   const env={...process.env,...(real?{}:{KB_HOME:fixtureDir.home}),NODE_OPTIONS:'--import='+guard,KB_NETWORK_AUDIT:audit};
   let directories=[{id:'fixture-documents',name:'docs',path:fixtureDir.docs,available:true}];
   const worker=await workWorker({env,storage,directories:()=>directories,post:msg=>{for(const cb of listeners)cb(msg);}});
+  try{
+    const deadline=Date.now()+15000;
+    for(;;){
+      const state=await worker.request('kb.status',{});
+      if(state.error)throw Error(state.error);
+      if(!state.value?.active)break;
+      if(Date.now()>=deadline)throw Error('知识库测试索引未能就绪');
+      await delay(25);
+    }
+  }catch(error){await worker.close();fixtureDir.cleanup();throw error;}
   async function connect(browser,view,width=1280,height=850,scheme='light',methods={}){
     const context=await browser.newContext({viewport:{width,height},colorScheme:scheme,locale:'zh-CN',offline:true});
     const failures=[];
@@ -53,7 +64,7 @@ export async function prepare({real=false,setup}={}){
         port.postMessage({kind:'evt',event:'hello',payload:{theme}});
       });
       document.querySelector('iframe').srcdoc=src;
-    },{src:contents(view),theme:theme(scheme)});
+    },{src:contents(view,Object.keys(methods)),theme:theme(scheme)});
     const post=m=>page.evaluate(m=>window.kbPort?.postMessage(m),m);
     const onEvent=({event,payload})=>{post({kind:'evt',event:'post:'+event,payload}).catch(()=>{});};
     listeners.add(onEvent);

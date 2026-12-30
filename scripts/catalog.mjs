@@ -12,6 +12,7 @@ const owner = 'ttt-white';
 const url = 'https://github.com/' + owner + '/work-plugin.git';
 const packages = [
   '消息',
+  'work-md-bot',
   'dingtalk',
   'tapd',
   '工作日历',
@@ -23,6 +24,10 @@ const packages = [
   'test-desktop',
 ];
 const notes = {
+  'work-md-bot@0.1.0': '新增 Markdown 角色、策略和固定依赖图，支持计划预览确认、版本化交付验收、人工确认及有界修复重试。需要 Work 0.3.7。',
+  'work-messages@0.1.3': '同步公共 SDK 1.14.1 的执行验收类型，保留已有会话、任务身份、权限和私有数据。',
+  'knowledge-base@0.8.1': '改用插件内问答与结果侧栏，集中呈现结论、流程和引用，改善窄屏布局、目录管理与模型设置。保留多目录资料和 MCP。',
+  'test-web@0.1.4': '配合 Work 0.3.7 按需下载固定摘要的共享运行服务，优先使用本机组件，减少独立运行包体积。',
   'chat-dingtalk@0.1.3': '缩减六平台通用安装包，原生服务采用 Brotli 压缩，主图和截图改为无损 WebP。保留现有功能、账号、权限和数据。',
   'work-messages@0.1.2': '缩减六平台通用安装包，原生服务采用 Brotli 压缩，移除重复界面资源，主图和截图改为无损 WebP。保留会话、任务身份、权限与数据。',
   'tapd@0.1.4': '压缩 Worker 及依赖，截图改为无损 WebP，减少安装包体积。保留现有功能、连接配置、需求和 Bug 草稿。',

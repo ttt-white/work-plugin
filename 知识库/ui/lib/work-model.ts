@@ -42,6 +42,7 @@ export async function workModels(refresh = false): Promise<KnowledgeModel[]> {
 
 type Prepared = {
   procedure?: boolean;
+  builtin?: boolean;
   fallback?: Pick<Result, 'answer' | 'procedure' | 'supported'>;
   result: Result;
   question: string;
@@ -57,26 +58,28 @@ export async function retrieveWithWork(
   update: (result: Result) => void,
 ): Promise<Result> {
   const { agent, model, effort } = selected;
-  const request = { ...input, agent, model, structured: supportsModelStream() };
+  const synthesis=!input.searchOnly;
+  const request = { ...input, agent, model, synthesis, structured: supportsModelStream() };
   const { host } = api();
   // Capture the submit gesture before local retrieval can outlast user activation.
   // The selection stays in this call and is never part of the model prompt.
   const linked = supportsLinkedModel();
-  const [choice, { result, question, snapshot, candidates, procedure, fallback }] = await Promise.all([
+  const [choice, { result, question, snapshot, candidates, procedure, fallback, builtin }] = await Promise.all([
     linked ? host.call('model.begin', { key: 'kb.model.v1', agent, model, ...(effort && {effort}) }, { signal }).catch(() => null) : null,
     call<Prepared>('prepare', request, signal),
   ]);
   signal.throwIfAborted();
+  if(builtin)return result;
   const resolve = (text: string, check: AbortSignal, partial = false) =>
     call<Result>('resolve', { ...request, reply: { snapshot, text, partial } }, check);
   const original = async (message: string) => {
     signal.throwIfAborted();
-    const current = fallback ? await resolve('{}', signal) : result;
+    const current = fallback||synthesis ? await resolve('{}', signal) : result;
     return {
       ...current,
       warnings: [
         ...current.warnings,
-        message + (current.procedure ? ' 已按本机原文章节整理。' : ' 仅显示本机检索结果。'),
+        message,
       ],
     };
   };
@@ -150,11 +153,11 @@ export async function retrieveWithWork(
     verifying = true;
     try {
       while (!checking.aborted) {
-        const end = raw.trimEnd().endsWith('}') ? raw.length : raw.lastIndexOf('\n') + 1;
+        const end = (synthesis?/\[\d+\][。.!！\s]*$/.test(raw):raw.trimEnd().endsWith('}')) ? raw.length : raw.lastIndexOf('\n') + 1;
         if (end <= checked) break;
         checked = end;
         const part = await resolve(raw.slice(0, end), checking, true);
-        if (!checking.aborted && part.procedure && part.answer) update(part);
+        if (!checking.aborted && part.answer) update(part);
       }
     } catch {
       /* Final verification will surface a missing file or changed scope. */
@@ -163,10 +166,10 @@ export async function retrieveWithWork(
     }
   }
   const onDelta = (delta: string) => {
-    if (checking.aborted || typeof delta !== 'string' || !delta || raw.length > 8192) return;
+    if (checking.aborted || typeof delta !== 'string' || !delta || raw.length > 20000) return;
     raw += delta;
-    if (raw.length <= 8192) {
-      if (procedure) void publishRows();
+    if (raw.length <= 20000) {
+      if (procedure||synthesis) void publishRows();
       else progress(readPreview(raw));
     }
   };
@@ -178,7 +181,7 @@ export async function retrieveWithWork(
             agent,
             model,
             ...(effort && {effort}),
-            prompt: workPrompt(question, candidates, input.searchOnly, procedure),
+            prompt: workPrompt(question, candidates, input.searchOnly, procedure, synthesis),
             ...(choice && { selection: choice.selection }),
           },
           {
@@ -208,7 +211,7 @@ export async function retrieveWithWork(
     typeof response !== 'object' ||
     !('text' in response) ||
     typeof response.text !== 'string' ||
-    response.text.length > 8192
+    response.text.length > 20000
   ) {
     return original('Work 模型未返回有效的检索结果。');
   }

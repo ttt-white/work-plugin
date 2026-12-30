@@ -50,7 +50,7 @@ export function verify(dir, expected) {
   assert.deepEqual(enumerate(dir), meta.files, '运行包不完整');
   return meta;
 }
-export async function packageRuntime({ out = outDir, offline = true, baseOnly = false } = {}) {
+export async function packageRuntime({ out = outDir, offline = true, baseOnly = false, localOnly = false } = {}) {
   mkdirSync(out, { recursive: true });
   const lock = join(out, '.build');
   mkdirSync(lock);
@@ -64,7 +64,7 @@ export async function packageRuntime({ out = outDir, offline = true, baseOnly = 
     const m = json(join(root, 'runtime/manifest.json'));
     let nodeVersion = null;
     const tools = join(root, 'tools');
-    if (!baseOnly) {
+    if (!baseOnly && !localOnly) {
       mkdirSync(tools);
       const node = join(tools, process.platform === 'win32' ? 'node.exe' : 'node');
       const native = realpathSync(process.env.WORK_NODE_BINARY || process.execPath);
@@ -181,6 +181,7 @@ if (import.meta.main) {
   await packageRuntime({
     offline: !process.argv.includes('--online'),
     baseOnly,
+    localOnly: process.argv.includes('--local'),
     out: baseOnly ? resolve(outDir, '../../base', target) : outDir,
   });
 }

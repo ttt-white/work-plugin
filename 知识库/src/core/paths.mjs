@@ -72,7 +72,7 @@ export function settings(overrides = {}) {
 export const documentPrefix = root => '文档/'+hash(typeof root==='string'?root:root.path).slice(0,12)+'/'+(typeof root==='string'?root:root.path).split(sep).at(-1)+'/';
 export const rootPath = root => typeof root==='string'?root:root.path;
 export function documentRoots(root){return Array.isArray(root)?root:[root];}
-export const isGuide = name => /^[^./\\\x00-\x1f][^/\\\x00-\x1f]*操作指南\.md$/i.test(name);
+export const isGuide = name => /^[^./\\\x00-\x1f][^/\\\x00-\x1f]*操作指南\.md$/i.test(name.replace(/^文档\/[a-f0-9]{12}\/[^/]+\//, ''));
 export function safeFile(roots, relative) {
   let root=roots;
   if(Array.isArray(roots)){

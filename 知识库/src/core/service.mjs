@@ -1,3 +1,4 @@
+import { introduction, outlineConclusion, excerptConclusion } from './conclusions.mjs';
 import { accessSync, constants, readdirSync, watch, statSync } from 'node:fs';
 import { counts, document, listDocs, openDB, readMeta, setMeta } from './corpus.mjs';
 import { hasRuntime, models, modelPath, modelPresent, settings, systems, layers, documentRoots, rootPath } from './paths.mjs';
@@ -5,7 +6,7 @@ import { assertDocumentPath } from './work-scope.mjs';
 import { LocalSearch, openStore, vectorReady, vectorRevision } from './qmd.mjs';
 import { runIndex } from './index-job.mjs';
 import { ProjectSources, retrieve } from './project-source.mjs';
-import { Retriever } from './search.mjs';
+import { Retriever, analyze } from './search.mjs';
 import { procedureIntent, procedureHits, procedurePassages, structuredAnswer } from './procedure.mjs';
 import { hostSearch } from './host-search.mjs';
 import { answerProof,focusProof,evidence, insufficient, LocalChat, searchQuestion, staticNote, taskEvidence } from './answers.mjs';
@@ -219,8 +220,13 @@ export class KnowledgeService {
     const mcp=name==='kb.mcpSearch';
     const query=string(input.query),history=mcp||name==='kb.search'||input.searchOnly===true?[]:historyOf(input);
     if(!query)throw Error('请先输入问题或检索词');
+    const synthesis=input.synthesis===true&&!mcp&&name!=='kb.search'&&input.searchOnly!==true;
+    const welcome=synthesis&&introduction(query);
+    if(welcome){const result={hits:[],terms:[],warnings:[],answer:welcome,supported:true,engine:'builtin'};return name==='kb.prepare'?{result,question:query,candidates:[],snapshot:'builtin',builtin:true}:result;}
     const procedure=!mcp&&name!=='kb.search'&&input.searchOnly!==true&&input.structured!==false&&procedureIntent(query);
-    const request={query:searchQuestion(query,history),...scope(input),procedure,limit:positive(input.limit,10,8)};
+    const range=scope(input),named=analyze({query:searchQuestion(query,history)}).named;
+    if(synthesis&&!range.system&&named.length===1)range.system=named[0];
+    const request={query:searchQuestion(query,history),...range,procedure,synthesis,limit:positive(input.limit,10,8)};
     if(procedure && !input.limit)request.limit=16;
     if(mcp && !['current','primary','scan'].includes(request.layer))throw Error('MCP 只查询文档资料');
     if(request.layer==='code'&&!this.projects.available(request))throw Error('当前范围没有关联项目，请先关联项目或切换至全部系统。');
@@ -256,9 +262,9 @@ export class KnowledgeService {
       const rows=evidence(this.db,this.config.root,result.hits,this.projects).map((row,i)=>({...row,reason:result.hits[i].reason}));
       if(procedure){
         const guide=structuredAnswer(rows,procedurePassages(rows));
-        if(guide)return {...result,...guide,note:'按原文章节整理，核对进度仅保留在本次对话中。'};
+        if(guide&&(!synthesis||!hasRuntime()||!modelPresent('chat')))return synthesis?{...result,answer:outlineConclusion(guide),supported:true}:{...result,...guide,note:'按原文章节整理，核对进度仅保留在本次对话中。'};
       }
-      if(!hasRuntime() || !modelPresent('chat'))return {...result,answer:'本地问答模型或运行环境尚未就绪，请先查看原文依据。'};
+      if(!hasRuntime() || !modelPresent('chat'))return {...result,answer:synthesis?excerptConclusion(answerProof(rows,request.query).map(p=>({id:p.编号,lines:p.片段.split('\n')}))):'本地问答模型或运行环境尚未就绪，请先查看原文依据。'};
       const started=performance.now();let firstToken;
       try {
         const proof=answerProof(rows,request.query);
@@ -270,7 +276,7 @@ export class KnowledgeService {
         if(focused.unsupported)return {...result,supported:false,answer:insufficient};
         const quote=focused.quote,focusMs=performance.now()-started;
         if(quote)emit({kind:'quote',quote});
-        const answer=await this.chat.generate({query,history,rows,proof:focused.proof,signal:cancel,onText:text=>{
+        const answer=await this.chat.generate({query,history,rows,synthesis,proof:focused.proof,signal:cancel,onText:text=>{
           if(!cancel.aborted){firstToken??=performance.now()-started;emit({kind:'answer',text,verified:true});}
         }});
         cancel.throwIfAborted();

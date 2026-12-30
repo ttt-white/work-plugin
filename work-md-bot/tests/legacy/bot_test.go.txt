@@ -1,0 +1,1298 @@
+package backend_test
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+	"ttjl/work/internal/backend"
+	"unicode/utf16"
+)
+
+func botFixture(t *testing.T) (*backend.AppService, *backend.BotService, backend.BotScope, string) {
+	t.Helper()
+	s, c, bin := orchestrationFixture(t, "graph", "检查")
+	b := backend.NewBotService(s)
+	in, e := b.ListConversations(t.Context(), "")
+	if e != nil || len(in.Conversations) != 1 || in.Profiles[0].Agent != "pi" {
+		t.Fatal(in, e)
+	}
+	scope, e := b.PlanWorkspace(t.Context(), backend.BotScope{WorkspacePath: c.WorkspacePath})
+	if e != nil {
+		t.Fatal(e)
+	}
+	return s, b, scope, bin
+}
+func botPlan(t *testing.T, b *backend.BotService, scope backend.BotScope, prompts ...string) backend.BotPlan {
+	t.Helper()
+	p := backend.BotPlan{Goal: "验证界面"}
+	for _, q := range prompts {
+		p.Steps = append(p.Steps, backend.BotStep{ProfileID: "work", Prompt: q})
+	}
+	plan, e := b.PreviewPlan(t.Context(), scope, "work", p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return plan
+}
+func botWait(t *testing.T, b *backend.BotService, id string, check func(backend.BotTopic) bool) backend.BotTopic {
+	t.Helper()
+	var v backend.BotTopic
+	var e error
+	for until := time.Now().Add(24 * time.Second); time.Now().Before(until); {
+		v, e = b.ReadTopic(t.Context(), id, 0)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if check(v) {
+			return v
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	t.Fatalf("未等到任务状态 %+v", v)
+	return v
+}
+func TestBotVisibleBeforeDispatch(t *testing.T) {
+	s, b, scope, bin := botFixture(t)
+	ctx := t.Context()
+	p := botPlan(t, b, scope, "核查一", "核查二", "合并")
+	p.Steps[2].DependsOn = []int{0, 1}
+	p, e := b.PreviewPlan(ctx, scope, "work", p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = b.ConfirmPlan(ctx, p.TopicID, p.Revision-1); e == nil {
+		t.Fatal("过期计划")
+	}
+	run, e := b.ConfirmPlan(ctx, p.TopicID, p.Revision)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if again, e := b.ConfirmPlan(ctx, p.TopicID, p.Revision); e != nil || again != run {
+		t.Fatal(again, e)
+	}
+	if list, e := s.ListOrchestrations(); e != nil || len(list) != 0 {
+		t.Fatal(list, e)
+	}
+	if _, e := s.ReadOrchestration(run); e == nil {
+		t.Fatal("普通读接口泄露私信")
+	}
+	rows, e := b.ListReadyTasks(ctx, nil)
+	if e != nil || len(rows) != 3 || !rows[0].Ready || !rows[1].Ready || rows[2].Ready {
+		t.Fatal(rows, e)
+	}
+	if _, e = os.Stat(filepath.Join(bin, "prompts")); !os.IsNotExist(e) {
+		t.Fatal("窗格显示前启动了智能体", e)
+	}
+	if ok, _ := b.ConfirmPaneReady(ctx, rows[2].Ref); ok {
+		t.Fatal("依赖条件绕过")
+	}
+	for _, i := range []int{0, 0, 1} {
+		if ok, e := b.ConfirmPaneReady(ctx, rows[i].Ref); e != nil || !ok {
+			t.Fatal(ok, e)
+		}
+	}
+	v := botWait(t, b, p.TopicID, func(v backend.BotTopic) bool { return v.Tasks[2].Ready })
+	if ok, e := b.ConfirmPaneReady(ctx, v.Tasks[2].Ref); e != nil || !ok {
+		t.Fatal(ok, e)
+	}
+	v = botWait(t, b, p.TopicID, func(v backend.BotTopic) bool { return v.Conversation.Status == "completed" })
+	if !strings.Contains(v.Messages[len(v.Messages)-1].Body, "已检查，状态正常") {
+		t.Fatal(v.Messages)
+	}
+	data, _ := os.ReadFile(filepath.Join(bin, "prompts"))
+	if strings.Count(string(data), "\n") != 3 {
+		t.Fatal("重复派发", string(data))
+	}
+	f, e := b.ReadTaskFeed(ctx, []backend.BotTaskRef{rows[0].Ref}, -1)
+	if e != nil || len(f.Rows) != 1 || f.Rows[0].Text != "已检查，状态正常" {
+		t.Fatal(f, e)
+	}
+	f, e = b.ReadTaskFeed(ctx, []backend.BotTaskRef{rows[0].Ref}, f.Cursor)
+	if e != nil || len(f.Rows) != 0 {
+		t.Fatal(f, e)
+	}
+	if e = b.MarkRead(ctx, p.TopicID, v.Messages[len(v.Messages)-1].Seq); e != nil {
+		t.Fatal(e)
+	}
+	backend.StopAutomations(s)
+	next := &backend.AppService{Projects: s.Projects, Models: s.Models}
+	defer backend.StopAutomations(next)
+	b = backend.NewBotService(next)
+	in, e := b.ListConversations(ctx, "状态正常")
+	if e != nil || len(in.Conversations) != 1 || in.Conversations[0].Unread != 0 {
+		t.Fatal(in, e)
+	}
+	saved, e := b.ReadTopic(ctx, p.TopicID, 0)
+	if e != nil || len(saved.Tasks) != 3 || len(saved.Messages) != len(v.Messages) {
+		t.Fatal(saved, e)
+	}
+}
+func TestBotRoleScopeAndPlan(t *testing.T) {
+	_, b, scope, bin := botFixture(t)
+	ctx := t.Context()
+	role, e := b.SaveBot(ctx, backend.BotProfile{Name: "检查员", Role: "检查单测", Agent: "pi", Model: "demo/model"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	modifyWorkerFixture(t, bin, " *只做规划*)", ` *安排检查*) response='{"intent":"dispatch","goal":"核对","schedule":true,"tasks":[{"profile":"检查员","prompt":"执行","permission":"edit"}]}' ;;
+ *只读对话*) response='{"reply":"可以"}' ;;
+ *只做规划*)`)
+	post := backend.BotPost{Scope: scope, ProfileID: "work", Body: "普通问题", RequestID: rand.Text()}
+	dm, e := b.SendMessage(ctx, post)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if again, e := b.SendMessage(ctx, post); e != nil || again != dm {
+		t.Fatal(again, e)
+	}
+	chat, e := b.ReadTopic(ctx, dm, 0)
+	if e != nil || len(chat.Messages) != 2 || chat.Messages[1].Body != "可以" {
+		t.Fatal(chat, e)
+	}
+	post.RequestID = rand.Text()
+	post.Body = "安排检查"
+	topic, e := b.SendMessage(ctx, post)
+	if e != nil || topic == dm {
+		t.Fatal(topic, e)
+	}
+	v, e := b.ReadTopic(ctx, topic, 0)
+	if e != nil || v.Plan == nil || !v.Plan.ScheduleRequested || v.Plan.Steps[0].ProfileID != role.ID || v.Plan.Steps[0].Permission != "read" {
+		t.Fatal(v, e)
+	}
+	if len(v.Tasks) != 1 || !v.Tasks[0].Ready || v.Tasks[0].Permission != "read" {
+		t.Fatal("派单未自动就绪或擅自授权", v.Tasks)
+	}
+	role.Role = "其他"
+	if _, e = b.SaveBot(ctx, role); e != nil {
+		t.Fatal(e)
+	}
+	if replay, e := b.ConfirmPlan(ctx, topic, 1); e != nil || replay != v.Tasks[0].Ref.RunID {
+		t.Fatal("自动提交后的重复请求必须返回原运行", replay, e)
+	}
+	post.Scope.Branch = "other"
+	if replay, e := b.SendMessage(ctx, post); e != nil || replay != topic {
+		t.Fatal("项目变化不能重派相同消息", replay, e)
+	}
+	p := botPlan(t, b, scope, "读", "写", "验证")
+	p.Steps[1].Permission = "edit"
+	p, e = b.PreviewPlan(ctx, scope, "work", p)
+	if e != nil || len(p.Steps[1].DependsOn) != 1 || len(p.Steps[2].DependsOn) != 1 {
+		t.Fatal(p, e)
+	}
+}
+func TestBotMentionsAndQuotes(t *testing.T) {
+	_, b, scope, bin := botFixture(t)
+	ctx := t.Context()
+	role, err := b.SaveBot(ctx, backend.BotProfile{Name: "调研助手", Role: "核实来源", Agent: "pi", Model: "demo/model"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := backend.BotPost{Scope: scope, ProfileID: "work", RequestID: rand.Text(), Body: "@调研助手 你是什么模型？",
+		Mentions: []backend.BotMention{{Kind: "profile", ID: role.ID, Label: role.Name}}}
+	dm, err := b.SendMessage(ctx, post)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, e := b.SendMessage(ctx, post); e != nil || again != dm {
+		t.Fatal(again, e)
+	}
+	thread, err := b.ReadTopic(ctx, dm, 0)
+	if err != nil || len(thread.Messages) != 2 || thread.Plan != nil {
+		t.Fatal(thread, err)
+	}
+	first, reply := thread.Messages[0], thread.Messages[1]
+	if len(first.Mentions) != 1 || first.Mentions[0] != post.Mentions[0] || reply.Quote == nil || reply.Quote.Seq != first.Seq || reply.Quote.Body != post.Body || reply.Quote.CreatedAt != first.CreatedAt || !strings.Contains(reply.Body, "调研助手 当前在 Pi 中配置的模型是 demo/model") {
+		t.Fatal(first, reply)
+	}
+	post.Mentions = nil
+	if _, err := b.SendMessage(ctx, post); err == nil {
+		t.Fatal("相同请求号不能改为不同的提及")
+	}
+	if _, err = os.Stat(filepath.Join(bin, "prompts")); !os.IsNotExist(err) {
+		t.Fatal("查询配置不应启动模型", err)
+	}
+	modifyWorkerFixture(t, bin, " *只做规划*)", ` *只读对话*) response='{"reply":"根据引用作答"}' ;;
+ *只做规划*)`)
+	p := botPlan(t, b, scope, "核查单元测试目录")
+	intro := "📚 请查看 "
+	item := backend.BotMention{Kind: "item", ID: p.TopicID, Label: "事项「验证界面」", Start: len(utf16.Encode([]rune(intro)))}
+	prefix := intro + "@" + item.Label + " 和 "
+	conversation := backend.BotMention{Kind: "conversation", ID: "codex:other-project", Label: "对话「上周验收」", Start: len(utf16.Encode([]rune(prefix)))}
+	post = backend.BotPost{Scope: scope, ProfileID: role.ID, RequestID: rand.Text(), Body: prefix + "@" + conversation.Label + " 有什么进展？", Mentions: []backend.BotMention{item, conversation}, Sessions: []backend.BotSessionExcerpt{{ProjectPath: scope.ProjectPath, ID: conversation.ID, Agent: "codex", Title: "上周验收", Messages: []backend.SessionMessagePreview{{Role: "user", Text: "另一个智能体的摘要"}, {Role: "assistant", Text: "测试已通过"}}}}}
+	other, err := b.SendMessage(ctx, post)
+	if err != nil || other == dm {
+		t.Fatal(other, err)
+	}
+	data, err := os.ReadFile(filepath.Join(bin, "prompts"))
+	if err != nil || !strings.Contains(string(data), "核查单元测试目录") || !strings.Contains(string(data), "另一个智能体的摘要") || !strings.Contains(string(data), "测试已通过") || strings.Contains(string(data), conversation.ID) || strings.Contains(string(data), "@调研助手 你是什么模型") || strings.Contains(string(data), p.TopicID) || strings.Contains(string(data), dm) {
+		t.Fatal("没有正确解析引用或将内部编号传给模型", string(data), err)
+	}
+	thread, err = b.ReadTopic(ctx, other, 0)
+	if err != nil || len(thread.Messages) != 2 || len(thread.Messages[0].Mentions) != 2 || thread.Messages[0].Mentions[1] != conversation || thread.Messages[1].Body != "根据引用作答" {
+		t.Fatal(thread, err)
+	}
+	post.RequestID = rand.Text()
+	post.Mentions = nil
+	post.Sessions = nil
+	if _, err = b.SendMessage(ctx, post); err != nil {
+		t.Fatal(err)
+	}
+	data, err = os.ReadFile(filepath.Join(bin, "prompts"))
+	if err != nil || strings.Count(string(data), "核查单元测试目录") != 1 || strings.Count(string(data), "另一个智能体的摘要") != 1 {
+		t.Fatal("纯文本不应隐式重新读取引用", string(data), err)
+	}
+}
+
+func TestBotConversationMentionNeedsRegisteredProjectAtSend(t *testing.T) {
+	s, b, scope, bin := botFixture(t)
+	ctx := t.Context()
+	other := t.TempDir()
+	s.Projects.Mu.Lock()
+	s.Projects.Paths = append(s.Projects.Paths, other)
+	s.Projects.Mu.Unlock()
+	m := backend.BotMention{Kind: "conversation", ID: "claude:stable", Label: "对话「测试记录」"}
+	post := backend.BotPost{Scope: scope, ProfileID: "work", RequestID: rand.Text(), Body: "@" + m.Label + " 摘要", Mentions: []backend.BotMention{m}, Sessions: []backend.BotSessionExcerpt{{Agent: "claude", ID: m.ID, Title: "测试记录", ProjectPath: other, Messages: []backend.SessionMessagePreview{{Role: "assistant", Text: "已检查其他项目"}}}}}
+	modifyWorkerFixture(t, bin, " *只做规划*)", ` *只读对话*) response='{"intent":"reply","reply":"已查看"}' ;;
+ *只做规划*)`)
+	id, err := b.SendMessage(ctx, post)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RemoveRecentProject(other); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{other, "", scope.ProjectPath + "-other", filepath.Join(scope.ProjectPath, "sub")} {
+		post.RequestID = rand.Text()
+		post.Sessions[0].ProjectPath = path
+		if _, e := b.SendMessage(ctx, post); e == nil || !strings.Contains(e.Error(), "项目不在 Work 中") {
+			t.Fatal(path, e)
+		}
+	}
+	thread, err := b.ReadTopic(ctx, id, 0)
+	if err != nil || len(thread.Messages) != 2 {
+		t.Fatal(thread, err)
+	}
+	raw, err := json.Marshal(thread)
+	if err != nil || strings.Contains(string(raw), other) || strings.Contains(string(raw), "已检查其他项目") {
+		t.Fatal("引用路径和原始摘录不应进入历史", string(raw), err)
+	}
+	data, err := os.ReadFile(filepath.Join(bin, "prompts"))
+	if err != nil || strings.Count(string(data), "已检查其他项目") != 1 || strings.Contains(string(data), other) {
+		t.Fatal("只能发送所选摘要一次，且不能包含项目路径", string(data), err)
+	}
+}
+
+func TestBotRejectsStaleMentionsAndAllowsExplicitGlobalReferences(t *testing.T) {
+	_, b, scope, bin := botFixture(t)
+	ctx := t.Context()
+	role, err := b.SaveBot(ctx, backend.BotProfile{Name: "校对", Role: "核对文案", Agent: "pi", Model: "demo/model"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	role.Disabled = true
+	if _, err = b.SaveBot(ctx, role); err != nil {
+		t.Fatal(err)
+	}
+	plan := botPlan(t, b, scope, "跨分支仍可见的任务")
+	reject := func(mentions ...backend.BotMention) {
+		t.Helper()
+		post := backend.BotPost{Scope: scope, ProfileID: "work", RequestID: rand.Text(), Body: "@" + mentions[0].Label + " 查一下", Mentions: mentions}
+		if _, e := b.SendMessage(ctx, post); e == nil {
+			t.Fatal("接受了失效引用", post)
+		}
+	}
+	reject(backend.BotMention{Kind: "profile", ID: role.ID, Label: role.Name})
+	reject(backend.BotMention{Kind: "item", ID: plan.TopicID, Label: "事项「伪造标题」"})
+	item := backend.BotMention{Kind: "item", ID: plan.TopicID, Label: "事项「验证界面」"}
+	reject(item, item)
+	item.Start = 1
+	reject(item)
+	item.Start = 0
+	if _, err = backend.Git(ctx, scope.WorkspacePath, "switch", "-c", "other-branch"); err != nil {
+		t.Fatal(err)
+	}
+	scope.Branch = "other-branch"
+	inbox, err := b.ListConversations(ctx, "")
+	if err != nil || len(inbox.Conversations) != 2 || inbox.Conversations[0].Kind != "dm" || inbox.Conversations[1].ID != plan.TopicID {
+		t.Fatal(inbox, err)
+	}
+	if _, err = os.Stat(filepath.Join(bin, "prompts")); !os.IsNotExist(err) {
+		t.Fatal("无效引用不应启动模型", err)
+	}
+	modifyWorkerFixture(t, bin, " *只做规划*)", ` *只读对话*) response='{"intent":"reply","reply":"尚未启动"}' ;;
+ *只做规划*)`)
+	post := backend.BotPost{Scope: scope, ProfileID: "work", RequestID: rand.Text(), Body: "@" + item.Label + " 进度如何？", Mentions: []backend.BotMention{item}}
+	if _, err = b.SendMessage(ctx, post); err != nil {
+		t.Fatal(err)
+	}
+	if data, e := os.ReadFile(filepath.Join(bin, "prompts")); e != nil || !strings.Contains(string(data), "跨分支仍可见的任务") {
+		t.Fatal("显式引用未解析", e, string(data))
+	}
+	if _, e := b.ConfirmPlan(ctx, plan.TopicID, plan.Revision); e == nil {
+		t.Fatal("可阅读原分支话题不意味着可在新分支派单")
+	}
+}
+
+func TestBotFollowupUsesOnlyCurrentTopicProgress(t *testing.T) {
+	_, b, scope, bin := botFixture(t)
+	ctx := t.Context()
+	modifyWorkerFixture(t, bin, " *只做规划*)", ` *只读对话*) response='{"reply":"已查看"}' ;;
+ *只做规划*)`)
+	p := botPlan(t, b, scope, "核对界面布局", "验收布局")
+	p.Steps[1].DependsOn = []int{0}
+	p, err := b.PreviewPlan(ctx, scope, "work", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := confirmBotPlan(t, b, p)[0]
+	other := confirmBotPlan(t, b, botPlan(t, b, scope, "其他话题中的任务"))[0]
+	if _, err := b.ReadTaskHistory(ctx, p.TopicID, other.Ref.RunID); err == nil {
+		t.Fatal("接受了另一个话题的游标")
+	}
+	if page, err := b.ReadTaskHistory(ctx, p.TopicID, a.Ref.RunID); err != nil || len(page.Tasks) != 0 || page.More {
+		t.Fatal("已到话题历史起点", page, err)
+	}
+	check := func(topic, status string) {
+		t.Helper()
+		id, err := b.SendMessage(ctx, backend.BotPost{RequestID: rand.Text(), Scope: scope, ProfileID: "work", TopicID: topic, Body: "进度怎么样？"})
+		if err != nil || topic != "" && id != topic {
+			t.Fatal(id, err)
+		}
+		data, err := os.ReadFile(filepath.Join(bin, "prompts"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+		var frame struct{ Message string }
+		if err := json.Unmarshal([]byte(lines[len(lines)-1]), &frame); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(frame.Message, "其他话题中的任务") || strings.Contains(frame.Message, a.Ref.DispatchID) {
+			t.Fatal("带入无关的任务或内部编号")
+		}
+		if topic == "" {
+			if strings.Contains(frame.Message, "核对界面布局") || strings.Contains(frame.Message, `"Topic":`) {
+				t.Fatal("私信混入话题进度")
+			}
+			return
+		}
+		for _, expected := range []string{"核对界面布局", `"DependsOn":[0]`, `"Status":"` + status + `"`, `"Status":"pending"`} {
+			if !strings.Contains(frame.Message, expected) {
+				t.Fatalf("缺少进度 %s", expected)
+			}
+		}
+	}
+	check(p.TopicID, "queued")
+	if err = b.ControlTask(ctx, backend.BotControl{Ref: a.Ref, Action: "defer"}); err != nil {
+		t.Fatal(err)
+	}
+	check(p.TopicID, "paused")
+	check("", "")
+	if v, err := b.ReadTopic(ctx, p.TopicID, 0); err != nil || v.Conversation.Status != "paused" || len(v.Tasks) != 2 || v.Tasks[0].Ref != a.Ref {
+		t.Fatal("追问不应启动或重复派单", v, err)
+	}
+}
+
+func TestBotQuestionAndRetry(t *testing.T) {
+	_, b, scope, _ := botFixture(t)
+	ctx := t.Context()
+	p := botPlan(t, b, scope, "需要决定", "模拟业务失败")
+	if _, e := b.ConfirmPlan(ctx, p.TopicID, 1); e != nil {
+		t.Fatal(e)
+	}
+	tasks, _ := b.ListReadyTasks(ctx, nil)
+	for _, v := range tasks {
+		if ok, e := b.ConfirmPaneReady(ctx, v.Ref); e != nil || !ok {
+			t.Fatal(ok, e)
+		}
+	}
+	botWait(t, b, p.TopicID, func(t backend.BotTopic) bool { return t.Tasks[0].Status == "waiting" && t.Tasks[1].Status == "failed" })
+	feed, e := b.ReadTaskFeed(ctx, []backend.BotTaskRef{tasks[0].Ref}, -1)
+	if e != nil || len(feed.Rows) != 1 || len(feed.Rows[0].Exchanges) != 1 || feed.Rows[0].Text != "" || len(feed.Rows[0].History) != 0 {
+		t.Fatal(feed, e)
+	}
+	c := backend.BotControl{Ref: tasks[0].Ref, Action: "reply", Body: "名称", ExchangeID: feed.Rows[0].Exchanges[0].ID}
+	if e = b.ControlTask(ctx, c); e != nil {
+		t.Fatal(e)
+	}
+	if e = b.ControlTask(ctx, c); e == nil {
+		t.Fatal("重复答复")
+	}
+	botWait(t, b, p.TopicID, func(t backend.BotTopic) bool { return t.Conversation.Status == "failed" })
+	feed, e = b.ReadTaskFeed(ctx, []backend.BotTaskRef{tasks[0].Ref}, -1)
+	if e != nil || len(feed.Rows) != 1 || feed.Rows[0].Text != "收到了回复" || len(feed.Rows[0].History) != 0 || len(feed.Rows[0].Exchanges) != 1 || feed.Rows[0].Exchanges[0].Answer != "名称" {
+		t.Fatal(feed, e)
+	}
+	inbox, e := b.ListConversations(ctx, "")
+	if e != nil || len(inbox.Conversations) < 2 || !strings.HasPrefix(inbox.Conversations[1].Preview, "执行结果 ") || strings.Contains(inbox.Conversations[1].Preview, "**") {
+		t.Fatal(inbox, e)
+	}
+	c = backend.BotControl{Ref: tasks[1].Ref, Action: "retry"}
+	if e = b.ControlTask(ctx, c); e != nil {
+		t.Fatal(e)
+	}
+	if e = b.ControlTask(ctx, c); e == nil {
+		t.Fatal("重复重试")
+	}
+	next, _ := b.ListReadyTasks(ctx, nil)
+	if !next[1].Ready || next[1].Ref.DispatchID == c.Ref.DispatchID {
+		t.Fatal(next)
+	}
+	if ok, _ := b.ConfirmPaneReady(ctx, c.Ref); ok {
+		t.Fatal("重试后接受旧窗格")
+	}
+}
+func TestBotBackgroundSchedule(t *testing.T) {
+	s, b, scope, _ := botFixture(t)
+	ctx := t.Context()
+	p := botPlan(t, b, scope, "收集资料")
+	p.Steps[0].Permission = "edit"
+	p, e := b.PreviewPlan(ctx, scope, "work", p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = b.ConfirmPlan(ctx, p.TopicID, p.Revision); e != nil {
+		t.Fatal(e)
+	}
+	tasks, _ := b.ListReadyTasks(ctx, nil)
+	if _, e = b.ConfirmPaneReady(ctx, tasks[0].Ref); e != nil {
+		t.Fatal(e)
+	}
+	botWait(t, b, p.TopicID, func(t backend.BotTopic) bool { return t.Conversation.Status == "completed" })
+	schedule, e := b.PreviewSchedule(ctx, backend.BotSchedule{TopicID: p.TopicID, Rule: "0 9 * * MON-FRI", Timezone: "Asia/Shanghai"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	v, e := b.ReadTopic(ctx, p.TopicID, 0)
+	if e != nil || v.Schedule != nil {
+		t.Fatal(v, e)
+	}
+	a, e := b.ConfirmSchedule(ctx, schedule)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = b.ConfirmSchedule(ctx, schedule); e == nil {
+		t.Fatal("重复创建定时")
+	}
+	if e = backend.TickAutomations(s, time.UnixMilli(a.NextRunAt)); e != nil {
+		t.Fatal(e)
+	}
+	v = botWait(t, b, p.TopicID, func(v backend.BotTopic) bool { return len(v.Tasks) == 2 && v.Tasks[0].CompletedAt != 0 })
+	if !v.Tasks[0].Scheduled || v.Tasks[0].Permission != "read" || v.Tasks[0].Status != "completed" {
+		t.Fatal(v)
+	}
+	if e = b.ControlTask(ctx, backend.BotControl{Action: "send", Ref: v.Tasks[0].Ref, Body: "修改"}); e == nil {
+		t.Fatal("接受定时指令")
+	}
+	if rows, e := s.ListAutomations(); e != nil || len(rows.Automations) > 0 || len(rows.Runs) > 0 {
+		t.Fatal(rows, e)
+	}
+}
+
+func confirmBotPlan(t *testing.T, b *backend.BotService, p backend.BotPlan) []backend.BotTaskBinding {
+	t.Helper()
+	if _, err := b.ConfirmPlan(t.Context(), p.TopicID, p.Revision); err != nil {
+		t.Fatal(err)
+	}
+	tasks := botWait(t, b, p.TopicID, func(v backend.BotTopic) bool { return len(v.Tasks) == len(p.Steps) }).Tasks
+	for _, task := range tasks {
+		if task.ProfileID != p.Steps[task.Index].ProfileID {
+			t.Fatalf("任务助手身份错误: %q != %q", task.ProfileID, p.Steps[task.Index].ProfileID)
+		}
+	}
+	return tasks
+}
+func startBotTask(t *testing.T, b *backend.BotService, task backend.BotTaskBinding) {
+	t.Helper()
+	if ok, err := b.ConfirmPaneReady(t.Context(), task.Ref); err != nil || !ok {
+		t.Fatalf("未启动第 %d 项 %v %v", task.Index+1, ok, err)
+	}
+}
+func TestBotNineSlotsPauseAndResume(t *testing.T) {
+	_, b, scope, bin := botFixture(t)
+	ctx := t.Context()
+	modifyWorkerFixture(t, bin, " *只做规划*)", ` *仅针对第一项追加*恢复任务*|*恢复任务*仅针对第一项追加*) response=$(report succeeded '仅第一项恢复成功');;
+ *挂起等待*) echo '{"type":"tool_execution_start","toolCallId":"r1","toolName":"read","args":{"path":"target.txt"}}'; exec sleep 30;;
+ *只做规划*)`)
+	prompts := []string{"挂起等待", "挂起等待", "挂起等待", "挂起等待", "挂起等待", "挂起等待", "挂起等待", "挂起等待", "挂起等待", "排在第十"}
+	first := botPlan(t, b, scope, prompts...)
+	tasks := confirmBotPlan(t, b, first)
+	second := botPlan(t, b, scope, "跨计划排队")
+	late := confirmBotPlan(t, b, second)
+	if tasks[9].Ready || late[0].Ready {
+		t.Fatal("超过 9 个候选，或后来的计划抢先")
+	}
+	for _, task := range tasks[:9] {
+		startBotTask(t, b, task)
+	}
+	botWait(t, b, first.TopicID, func(v backend.BotTopic) bool {
+		for _, task := range v.Tasks[:9] {
+			if !task.Pauseable || task.Status != "running" {
+				return false
+			}
+		}
+		return true
+	})
+	for _, ref := range []backend.BotTaskRef{late[0].Ref, tasks[9].Ref} {
+		if ok, err := b.ConfirmPaneReady(ctx, ref); ok || err != nil {
+			t.Fatal("超过本机并发上限", ok, err)
+		}
+	}
+	until := time.Now().Add(6 * time.Second)
+	for {
+		feed, e := b.ReadTaskFeed(ctx, []backend.BotTaskRef{tasks[0].Ref}, -1)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if len(feed.Rows) == 1 && len(feed.Rows[0].Tools) > 0 && feed.Rows[0].Tools[0].Detail == "target.txt" {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatal("工具读取没有出现在执行窗格", feed)
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	apply := func(i int, action, body string) {
+		t.Helper()
+		if e := b.ControlTask(ctx, backend.BotControl{Ref: tasks[i].Ref, Action: action, Body: body}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	apply(0, "pause", "")
+	botWait(t, b, first.TopicID, func(v backend.BotTopic) bool { return v.Tasks[0].Status == "paused" && v.Tasks[9].Ready })
+	if ok, _ := b.ConfirmPaneReady(ctx, late[0].Ref); ok {
+		t.Fatal("跳过了先确认的待执行任务")
+	}
+	startBotTask(t, b, tasks[9])
+	botWait(t, b, first.TopicID, func(v backend.BotTopic) bool { return v.Tasks[9].Status == "completed" })
+	apply(0, "send", "仅针对第一项追加")
+	apply(0, "resume", "")
+	botWait(t, b, first.TopicID, func(v backend.BotTopic) bool { return v.Tasks[0].Status == "completed" })
+	feed, e := b.ReadTaskFeed(ctx, []backend.BotTaskRef{tasks[0].Ref, tasks[1].Ref}, -1)
+	if e != nil || len(feed.Rows) != 2 || len(feed.Rows[0].Instructions) != 1 || len(feed.Rows[1].Instructions) != 0 || feed.Rows[0].Text != "仅第一项恢复成功" {
+		t.Fatal(feed, e)
+	}
+	startBotTask(t, b, late[0])
+	botWait(t, b, second.TopicID, func(v backend.BotTopic) bool { return v.Conversation.Status == "completed" })
+	for i := 1; i < 9; i++ {
+		apply(i, "stop", "")
+	}
+	botWait(t, b, first.TopicID, func(v backend.BotTopic) bool { return v.Conversation.Status == "cancelled" })
+}
+func TestBotScheduledWorkSharesNineExecutionSlots(t *testing.T) {
+	s, b, scope, bin := botFixture(t)
+	ctx := t.Context()
+	brief := botPlan(t, b, scope, "后台整理资料")
+	startBotTask(t, b, confirmBotPlan(t, b, brief)[0])
+	botWait(t, b, brief.TopicID, func(v backend.BotTopic) bool { return v.Conversation.Status == "completed" })
+	schedule, err := b.PreviewSchedule(ctx, backend.BotSchedule{TopicID: brief.TopicID, Rule: "0 9 * * MON-FRI", Timezone: "UTC"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	schedule, err = b.ConfirmSchedule(ctx, schedule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prompts []string
+	for range 9 {
+		prompts = append(prompts, "需要决定")
+	}
+	manual := botPlan(t, b, scope, prompts...)
+	tasks := confirmBotPlan(t, b, manual)
+	for _, task := range tasks {
+		startBotTask(t, b, task)
+	}
+	botWait(t, b, manual.TopicID, func(v backend.BotTopic) bool {
+		for _, task := range v.Tasks {
+			if task.Status != "waiting" {
+				return false
+			}
+		}
+		return true
+	})
+	if err = backend.TickAutomations(s, time.UnixMilli(schedule.NextRunAt)); err != nil {
+		t.Fatal(err)
+	}
+	queued := botWait(t, b, brief.TopicID, func(v backend.BotTopic) bool { return len(v.Tasks) == 2 }).Tasks[0]
+	if !queued.Scheduled || queued.Ready || queued.Status != "queued" || queued.Ref.DispatchID != "" {
+		t.Fatalf("未等待空闲额度 %+v", queued)
+	}
+	stop := func(task backend.BotTaskBinding) {
+		t.Helper()
+		if err := b.ControlTask(ctx, backend.BotControl{Ref: task.Ref, Action: "stop"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stop(tasks[0])
+	v := botWait(t, b, brief.TopicID, func(v backend.BotTopic) bool { return v.Tasks[0].CompletedAt != 0 })
+	data, err := os.ReadFile(filepath.Join(bin, "prompts"))
+	if err != nil || v.Tasks[0].Status != "completed" || v.Tasks[0].Permission != "read" || strings.Count(string(data), "\n") != 11 || !strings.Contains(v.Messages[len(v.Messages)-1].Body, "定时执行结果") {
+		t.Fatal(v, err)
+	}
+	for _, task := range tasks[1:] {
+		stop(task)
+	}
+	botWait(t, b, manual.TopicID, func(v backend.BotTopic) bool { return v.Conversation.Status == "cancelled" })
+}
+
+func TestBotWorkspaceConflictAndPrivateOperations(t *testing.T) {
+	s, b, scope, _ := botFixture(t)
+	ctx := t.Context()
+	p := botPlan(t, b, scope, "写入前需要决定")
+	p.Steps[0].Permission = "edit"
+	p, err := b.PreviewPlan(ctx, scope, "work", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := confirmBotPlan(t, b, p)[0]
+	read := confirmBotPlan(t, b, botPlan(t, b, scope, "其他计划读取"))[0]
+	if read.Ready {
+		t.Fatal("同目录写入预约冲突")
+	}
+	startBotTask(t, b, write)
+	v := botWait(t, b, p.TopicID, func(v backend.BotTopic) bool { return v.Tasks[0].Status == "waiting" })
+	ref := write.Ref
+	if ok, _ := b.ConfirmPaneReady(ctx, read.Ref); ok {
+		t.Fatal("写入尚未结束")
+	}
+	if _, err := b.PreviewSchedule(ctx, backend.BotSchedule{TopicID: p.TopicID, Rule: "0 9 * * MON-FRI", Timezone: "UTC"}); err == nil {
+		t.Fatal("首次派单尚未成功")
+	}
+	if _, err := s.ResolveOrchestrationTask(ref.TaskID); err == nil {
+		t.Fatal("普通任务链接定位到私有派单")
+	}
+	if events, err := s.OrchestrationEvents(0); err != nil || len(events) != 0 {
+		t.Fatal(events, err)
+	}
+	if feed, err := s.OrchestrationUpdates(-1); err != nil || len(feed.Rows) != 0 || len(feed.Activity) != 0 {
+		t.Fatal(feed, err)
+	}
+	if items, err := backend.NewAcceptanceService(s).Inbox(ctx); err != nil || len(items) != 0 {
+		t.Fatal(items, err)
+	}
+	if s.CancelOrchestration(ref.RunID, "") == nil || s.HoldOrchestrationTask(ref.RunID, ref.TaskID, true) == nil || s.EditOrchestrationTask(ctx, ref.RunID, ref.TaskID, v.Tasks[0].Revision, backend.WorkerTask{}) == nil {
+		t.Fatal("允许普通编排接口控制 Bot")
+	}
+	if err := b.ControlTask(ctx, backend.BotControl{Ref: ref, Action: "stop"}); err != nil {
+		t.Fatal(err)
+	}
+	botWait(t, b, read.TopicID, func(v backend.BotTopic) bool { return v.Tasks[0].Ready })
+	startBotTask(t, b, read)
+	botWait(t, b, read.TopicID, func(v backend.BotTopic) bool { return v.Conversation.Status == "completed" })
+}
+func TestBotDeferredReservationReleasesCheckout(t *testing.T) {
+	_, b, scope, bin := botFixture(t)
+	ctx := t.Context()
+	p := botPlan(t, b, scope, "等待中的写入")
+	p.Steps[0].Permission = "edit"
+	p, err := b.PreviewPlan(ctx, scope, "work", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := confirmBotPlan(t, b, p)[0]
+	read := confirmBotPlan(t, b, botPlan(t, b, scope, "需要决定"))[0]
+	if !write.Ready || read.Ready {
+		t.Fatal(write, read)
+	}
+	if err := b.ControlTask(ctx, backend.BotControl{Ref: write.Ref, Action: "defer"}); err != nil {
+		t.Fatal(err)
+	}
+	if started, err := b.ConfirmPaneReady(ctx, write.Ref); err != nil || started {
+		t.Fatal("收起后仍接受原窗格确认", started, err)
+	}
+	if _, err := os.Stat(filepath.Join(bin, "prompts")); !os.IsNotExist(err) {
+		t.Fatal("收起不应启动智能体", err)
+	}
+	startBotTask(t, b, read)
+	botWait(t, b, read.TopicID, func(v backend.BotTopic) bool { return v.Tasks[0].Status == "waiting" })
+	if err := b.ControlTask(ctx, backend.BotControl{Ref: read.Ref, Action: "defer"}); err != nil {
+		t.Fatal("已经启动的任务应继续运行", err)
+	}
+	if err := b.ControlTask(ctx, backend.BotControl{Ref: write.Ref, Action: "resume"}); err != nil {
+		t.Fatal(err)
+	}
+	if started, err := b.ConfirmPaneReady(ctx, write.Ref); err != nil || started {
+		t.Fatal("恢复后没有复查目录占用", started, err)
+	}
+	if err := b.ControlTask(ctx, backend.BotControl{Ref: read.Ref, Action: "stop"}); err != nil {
+		t.Fatal(err)
+	}
+	v := botWait(t, b, write.TopicID, func(v backend.BotTopic) bool { return v.Tasks[0].Ready })
+	if v.Tasks[0].Ref != write.Ref {
+		t.Fatal("恢复时不应再创建派发记录")
+	}
+	startBotTask(t, b, write)
+	botWait(t, b, write.TopicID, func(v backend.BotTopic) bool { return v.Tasks[0].Status == "completed" })
+}
+
+func TestBotWorkspaceAndRoleRevalidation(t *testing.T) {
+	_, b, scope, bin := botFixture(t)
+	ctx := t.Context()
+	other := backend.BotScope{WorkspacePath: t.TempDir()}
+	if _, e := b.PlanWorkspace(ctx, other); e == nil {
+		t.Fatal("接受未登记路径")
+	}
+	role, e := b.SaveBot(ctx, backend.BotProfile{Name: "审查", Agent: "pi", Model: "demo/model", Role: "初始职责", Effort: "high"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	p, e := b.PreviewPlan(ctx, scope, "work", backend.BotPlan{Goal: "目标", Steps: []backend.BotStep{{ProfileID: role.ID, Prompt: "检查"}}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	coordinator := p.Coordinator
+	coordinator.Role = "改为只规划"
+	if _, e = b.SaveBot(ctx, coordinator); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = b.ConfirmPlan(ctx, p.TopicID, p.Revision); e == nil {
+		t.Fatal("忽略了协调助手变化")
+	}
+	p, e = b.PreviewPlan(ctx, scope, "work", p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	tasks := confirmBotPlan(t, b, p)
+	role.Role = "临时新职责"
+	role.Disabled = true
+	if _, e = b.SaveBot(ctx, role); e != nil {
+		t.Fatal(e)
+	}
+	startBotTask(t, b, tasks[0])
+	botWait(t, b, p.TopicID, func(v backend.BotTopic) bool { return v.Conversation.Status == "completed" })
+	data, _ := os.ReadFile(filepath.Join(bin, "prompts"))
+	if !strings.Contains(string(data), "初始职责") || strings.Contains(string(data), "临时新职责") {
+		t.Fatal("执行未使用确认时快照")
+	}
+	pending := confirmBotPlan(t, b, botPlan(t, b, scope, "不应执行"))[0]
+	if _, e = backend.Git(ctx, scope.WorkspacePath, "checkout", "-b", "bot-other"); e != nil {
+		t.Fatal(e)
+	}
+	if ok, e := b.ConfirmPaneReady(ctx, pending.Ref); ok || e == nil {
+		t.Fatal("分支变化后仍启动", ok, e)
+	}
+	if _, e = b.PlanWorkspace(ctx, scope); e == nil {
+		t.Fatal("忽略已绑定的分支")
+	}
+	inbox, e := b.ListConversations(ctx, "")
+	if e != nil || len(inbox.Conversations) != 3 || inbox.Conversations[0].Kind != "dm" || inbox.Conversations[0].UpdatedAt != 0 {
+		t.Fatal(inbox, e)
+	}
+	if v, e := b.ReadTopic(ctx, p.TopicID, 0); e != nil || len(v.Tasks) != 1 || v.Conversation.Scope != scope {
+		t.Fatal("切换分支后仍应可以查看历史记录", v, e)
+	}
+}
+
+func botBriefFixture(t *testing.T, bin string) {
+	t.Helper()
+	modifyWorkerFixture(t, bin, " *只做规划*)", ` *不具备联网*) response=$(report succeeded '没有实际检索 https://example.invalid/fake');;
+ *报告联网失败*) response=$(report failed '联网失败，未确认 https://example.invalid/fake');;
+ *工具检索失败*) echo '{"type":"tool_execution_start","toolCallId":"s1","toolName":"web_search","args":{"query":"ai"}}'
+    echo '{"type":"tool_execution_end","toolCallId":"s1","isError":true}'
+    response=$(report succeeded '虚假来源 https://example.invalid/fake');;
+ *编排任务*将核对过的*) response=$(report succeeded '1. [补全](https://a.invalid/1) 支持多行补全。\\n2. 编辑器提供行内提示。https://a.invalid/2\\n3. 可以核对变更。https://a.invalid/3\\n4. 支持本机执行。https://a.invalid/4\\n5. 改善代码导航。https://b.invalid/1\\n6. 汇总测试报告。https://b.invalid/2\\n7. 支持多文件编辑。https://b.invalid/3\\n8. 提供离线文档。https://b.invalid/4');;
+ *编排任务*对照两个来源*) response=$(report succeeded '完成去重与核对');;
+ *联网查看今天*|*联网查找今天*|*缺少链接*)
+    echo '{"type":"tool_execution_start","toolCallId":"s1","toolName":"web_search","args":{"query":"ai"}}'
+    echo '{"type":"tool_execution_end","toolCallId":"s1","isError":false}'
+    case "$line" in
+    *缺少链接*) response=$(report succeeded '无链接');;
+    *联网查看今天*) response=$(report succeeded 'https://a.invalid/1 https://a.invalid/2 https://a.invalid/3 https://a.invalid/4');;
+    *) response=$(report succeeded 'https://b.invalid/1 https://b.invalid/2 https://b.invalid/3 https://b.invalid/4');;
+    esac ;;
+ *只做规划*)`)
+}
+
+func TestBotWebEvidenceAndBrief(t *testing.T) {
+	s, b, scope, bin := botFixture(t)
+	ctx := t.Context()
+	botBriefFixture(t, bin)
+	for _, prompt := range []string{"不具备联网", "工具检索失败", "报告联网失败", "缺少链接"} {
+		p := botPlan(t, b, scope, prompt, "不应开始的下游")
+		p.Steps[0].Web = true
+		p.Steps[1].DependsOn = []int{0}
+		p, e := b.PreviewPlan(ctx, scope, "work", p)
+		if e != nil {
+			t.Fatal(e)
+		}
+		task := confirmBotPlan(t, b, p)[0]
+		startBotTask(t, b, task)
+		v := botWait(t, b, p.TopicID, func(t backend.BotTopic) bool { return t.Conversation.Status == "failed" })
+		result := v.Messages[len(v.Messages)-1].Body
+		if v.Tasks[1].Status != "skipped" || strings.Contains(result, "example.invalid") || !strings.Contains(result, "联网") {
+			t.Fatal(prompt, v.Tasks, result)
+		}
+		feed, e := b.ReadTaskFeed(ctx, []backend.BotTaskRef{task.Ref}, -1)
+		if e != nil || len(feed.Rows) != 1 || !task.RequiresWeb || feed.Rows[0].Text != "" || len(feed.Rows[0].History) != 0 || strings.Contains(feed.Rows[0].Error, "example.invalid") {
+			t.Fatal(prompt, feed, e)
+		}
+	}
+	post := backend.BotPost{RequestID: rand.Text(), ProfileID: "work", Scope: scope, Body: "搜索今天 Hacker News 和 GitHub 上关于 AI 编程工具的热门内容，挑选最值得看的 8 条，每条附一句介绍与链接，整理简报回复到这里。完成后问我是否需要每个工作日上午 9 点自动执行。"}
+	id, err := b.SendMessage(ctx, post)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, e := b.ReadTopic(ctx, id, 0)
+	if e != nil || v.Plan == nil || !v.Plan.ScheduleRequested || len(v.Plan.Steps) != 4 || len(v.Tasks) != 4 {
+		t.Fatal(v, e)
+	}
+	tasks := v.Tasks
+	if !tasks[0].Ready || !tasks[1].Ready || tasks[2].Ready || tasks[3].Ready {
+		t.Fatal(tasks)
+	}
+	startBotTask(t, b, tasks[0])
+	startBotTask(t, b, tasks[1])
+	for i := 2; i <= 3; i++ {
+		v = botWait(t, b, id, func(v backend.BotTopic) bool { return v.Tasks[i].Ready || v.Conversation.Status == "failed" })
+		if !v.Tasks[i].Ready {
+			t.Fatal(v.Tasks)
+		}
+		startBotTask(t, b, v.Tasks[i])
+	}
+	v = botWait(t, b, id, func(v backend.BotTopic) bool { return v.Tasks[3].CompletedAt > 0 })
+	if v.Conversation.Status != "completed" || v.Schedule != nil || strings.Count(v.Messages[len(v.Messages)-1].Body, "https://") != 8 {
+		t.Fatal(v)
+	}
+	feed, e := b.ReadTaskFeed(ctx, []backend.BotTaskRef{tasks[0].Ref}, -1)
+	if e != nil || len(feed.Rows) != 1 || len(feed.Rows[0].Tools) != 1 || feed.Rows[0].Tools[0].State != "completed" || !feed.Rows[0].Tools[0].Web {
+		t.Fatal(feed, e)
+	}
+	schedule, err := b.PreviewSchedule(ctx, backend.BotSchedule{TopicID: id, Rule: "0 9 * * MON-FRI", Timezone: "Asia/Shanghai"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := b.ReadTopic(ctx, id, 0)
+	if err != nil || before.Schedule != nil {
+		t.Fatal("预览阶段不应启用定时", before.Schedule, err)
+	}
+	if _, err = b.ConfirmSchedule(ctx, schedule); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err = backend.TickAutomations(s, time.UnixMilli(schedule.NextRunAt)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after := botWait(t, b, id, func(v backend.BotTopic) bool {
+		return len(v.Tasks) >= 8 && v.Tasks[3].CompletedAt != 0
+	})
+	if len(after.Tasks) != 8 || len(after.Messages) != len(before.Messages)+1 {
+		t.Fatal("同一时刻重复检查导致重复派发或重复回传", len(after.Tasks), len(after.Messages))
+	}
+	for i, task := range after.Tasks[:4] {
+		if task.Status != "completed" || !task.Scheduled || task.Permission != "read" || task.TopicID != id || task.Ref.RunID == tasks[i].Ref.RunID {
+			t.Fatalf("第 %d 项定时执行未使用原话题的只读快照 %+v", i+1, task)
+		}
+	}
+	result := after.Messages[len(after.Messages)-1]
+	if result.Role != "report" || !strings.Contains(result.Body, "定时执行结果") || strings.Count(result.Body, "https://") != 8 {
+		t.Fatal("定时简报未回传原话题", result)
+	}
+}
+func restartBot(t *testing.T, previous *backend.AppService) (*backend.AppService, *backend.BotService) {
+	t.Helper()
+	backend.StopAutomations(previous)
+	next := &backend.AppService{Projects: previous.Projects, Models: previous.Models}
+	t.Cleanup(func() { backend.StopAutomations(next) })
+	return next, backend.NewBotService(next)
+}
+
+func TestBotRestartClaimAndVerify(t *testing.T) {
+	s, b, scope, bin := botFixture(t)
+	ctx := t.Context()
+	p := botPlan(t, b, scope, "需要决定", "已预约未启动", "等待未启动的前置任务")
+	p.Steps[2].DependsOn = []int{1}
+	p, err := b.PreviewPlan(ctx, scope, "work", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := confirmBotPlan(t, b, p)
+	startBotTask(t, b, before[0])
+	botWait(t, b, p.TopicID, func(v backend.BotTopic) bool { return v.Tasks[0].Status == "waiting" })
+	feed, e := b.ReadTaskFeed(ctx, []backend.BotTaskRef{before[0].Ref}, -1)
+	if e != nil || len(feed.Rows) != 1 || len(feed.Rows[0].Exchanges) != 1 {
+		t.Fatal(feed, e)
+	}
+	stale := backend.BotControl{Ref: before[0].Ref, Action: "reply", ExchangeID: feed.Rows[0].Exchanges[0].ID, Body: "上次的问题"}
+	next, b := restartBot(t, s)
+	v, e := b.ReadTopic(ctx, p.TopicID, 0)
+	if e != nil || len(v.Tasks) != 3 || v.Tasks[0].Status != "unconfirmed" || !v.Tasks[1].Unclaimed || v.Tasks[1].Ready || v.Tasks[1].Ref != before[1].Ref || v.Tasks[2].Ref.DispatchID != "" {
+		t.Fatal(v.Tasks, e)
+	}
+	if b.ControlTask(ctx, stale) == nil {
+		t.Fatal("接受了重启前的问题答复")
+	}
+	if ok, e := b.ConfirmPaneReady(ctx, before[1].Ref); ok || e != nil {
+		t.Fatal("无归属的窗格抢先启动", ok, e)
+	}
+	if id, e := b.ConfirmPlan(ctx, p.TopicID, p.Revision); e != nil || id != before[0].Ref.RunID {
+		t.Fatal(id, e)
+	}
+	if e = b.ControlTask(ctx, backend.BotControl{Ref: before[1].Ref, Action: "claim"}); e != nil {
+		t.Fatal(e)
+	}
+	v = botWait(t, b, p.TopicID, func(v backend.BotTopic) bool { return v.Tasks[1].Ready })
+	if !v.Tasks[1].Owner || v.Tasks[2].Ready {
+		t.Fatal(v.Tasks)
+	}
+	startBotTask(t, b, before[1])
+	startBotTask(t, b, before[1])
+	v = botWait(t, b, p.TopicID, func(v backend.BotTopic) bool { return v.Tasks[2].Ready })
+	startBotTask(t, b, v.Tasks[2])
+	botWait(t, b, p.TopicID, func(v backend.BotTopic) bool { return v.Conversation.Status == "failed" })
+	retry := backend.BotControl{Ref: before[0].Ref, Action: "retry"}
+	if e = b.ControlTask(ctx, retry); e == nil {
+		t.Fatal("结果待核实却能直接重试")
+	}
+	modifyWorkerFixture(t, bin, " *需要决定*)", " *需要决定*) response=$(report succeeded '已人工核实');;\n *不再发问*)")
+	retry.Verified = true
+	if e = b.ControlTask(ctx, retry); e != nil {
+		t.Fatal(e)
+	}
+	v = botWait(t, b, p.TopicID, func(v backend.BotTopic) bool { return v.Tasks[0].Ready })
+	if v.Tasks[0].Ref.DispatchID == retry.Ref.DispatchID || b.ControlTask(ctx, stale) == nil {
+		t.Fatal("旧派发未失效")
+	}
+	startBotTask(t, b, v.Tasks[0])
+	v = botWait(t, b, p.TopicID, func(v backend.BotTopic) bool { return v.Conversation.Status == "completed" })
+	_, b = restartBot(t, next)
+	again, e := b.ReadTopic(ctx, p.TopicID, 0)
+	if e != nil || len(again.Messages) != len(v.Messages) || !strings.Contains(again.Messages[len(again.Messages)-1].Body, "已人工核实") {
+		t.Fatal(again.Messages, e)
+	}
+	data, e := os.ReadFile(filepath.Join(bin, "prompts"))
+	if e != nil || strings.Count(string(data), "\n") != 4 {
+		t.Fatal("重复启动", string(data), e)
+	}
+}
+
+func TestBotFileActivityAndDelivery(t *testing.T) {
+	s, b, scope, bin := botFixture(t)
+	ctx := t.Context()
+	file := filepath.Join(scope.WorkspacePath, "bot.txt")
+	if e := os.WriteFile(file, []byte("original\n"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	modifyWorkerFixture(t, bin, " *只做规划*)", ` *写入文件*)
+   echo '{"type":"tool_execution_start","toolCallId":"e1","toolName":"edit","args":{"path":"./bot.txt"}}'
+   printf 'changed\nsecond\n' > bot.txt
+   printf '%s\n' '{"type":"tool_execution_end","toolCallId":"e1","isError":false,"result":{"details":{"diff":"@@ -1 +1,2 @@\n-original\n+changed\n+second"}}}'
+   response=$(report succeeded '文件修改完成');;
+ *只做规划*)`)
+	p := botPlan(t, b, scope, "写入文件")
+	p.Steps[0].Permission = "edit"
+	p, e := b.PreviewPlan(ctx, scope, "work", p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	task := confirmBotPlan(t, b, p)[0]
+	startBotTask(t, b, task)
+	botWait(t, b, p.TopicID, func(v backend.BotTopic) bool { return v.Conversation.Status == "completed" })
+	check := func() {
+		t.Helper()
+		f, e := b.ReadTaskFeed(ctx, []backend.BotTaskRef{task.Ref}, -1)
+		if e != nil || len(f.Rows) != 1 || len(f.Rows[0].Files) != 1 || len(f.Rows[0].Tools) != 1 {
+			t.Fatal(f, e)
+		}
+		v := f.Rows[0].Files[0]
+		if v.Path != "bot.txt" || v.Added != 2 || v.Removed != 1 || f.Rows[0].Tools[0].State != "completed" {
+			t.Fatal(f)
+		}
+		d, e := backend.NewAcceptanceService(s).Delivery(ctx, task.Ref.RunID, task.Ref.DispatchID)
+		if e != nil || len(d.Files) != 1 || !d.Files[0].Existing || d.Files[0].Path != "bot.txt" || !strings.Contains(d.Patch, "-original") || !strings.Contains(d.Patch, "+second") || strings.Contains(d.Patch, "later") {
+			t.Fatal(d, e)
+		}
+	}
+	check()
+	if e := os.WriteFile(file, []byte("later\n"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	s, b = restartBot(t, s)
+	check()
+}
+
+func TestBotNativeApprovalsAndPrivateThreads(t *testing.T) {
+	for _, tc := range []struct{ agent, decision, needle string }{
+		{"codex", "deny", "\"decision\":\"decline\""},
+		{"claude", "allow", "\"behavior\":\"allow\""},
+		{"antigravity", "allow", "\"optionId\":\"once\""},
+	} {
+		t.Run(tc.agent, func(t *testing.T) {
+			s, b, scope, bin := botFixture(t)
+			ctx := t.Context()
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("CODEX_HOME", "")
+			t.Setenv("GORACE", "atexit_sleep_ms=0")
+			t.Setenv("WORK_TEST_ORCH_PROJECT", scope.WorkspacePath)
+			t.Setenv("WORK_TEST_ORCH_APPROVAL", "read-only")
+			t.Setenv("WORK_TEST_BOT_PRIVATE", "1")
+			exe, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("WORK_FIXTURE_EXE", exe)
+			binary := tc.agent
+			if binary == "antigravity" {
+				binary = "agy"
+			}
+			writePickerFixture(t, filepath.Join(bin, binary), "#!/bin/sh\nexport WORK_TEST_ORCH_AGENT="+tc.agent+"\nexec \"$WORK_FIXTURE_EXE\" -test.run '^TestOrchestrationAdapterProcess$' -- \"$@\"\n")
+			s.Models.Models = append(s.Models.Models, backend.Model{Agent: tc.agent, Value: "demo/model", Default: true})
+			profile, e := b.SaveBot(ctx, backend.BotProfile{Name: "检查脚本", Role: "检查脚本", Agent: tc.agent, Model: "demo/model"})
+			if e != nil {
+				t.Fatal(e)
+			}
+			p, e := b.PreviewPlan(ctx, scope, "work", backend.BotPlan{Goal: "验证工具审批", Steps: []backend.BotStep{{Prompt: "检查脚本", ProfileID: profile.ID, Permission: "ask"}}})
+			if e != nil {
+				t.Fatal(e)
+			}
+			task := confirmBotPlan(t, b, p)[0]
+			startBotTask(t, b, task)
+			v := botWait(t, b, p.TopicID, func(v backend.BotTopic) bool { return v.Tasks[0].Status == "waiting" || v.Tasks[0].CompletedAt != 0 })
+			f, e := b.ReadTaskFeed(ctx, []backend.BotTaskRef{task.Ref}, -1)
+			if e != nil || len(f.Rows) != 1 || len(f.Rows[0].Exchanges) != 1 || f.Rows[0].Exchanges[0].Kind != "tool" || v.Messages[len(v.Messages)-1].Role != "attention" {
+				t.Fatal(v.Tasks, f, e)
+			}
+			c := backend.BotControl{Ref: task.Ref, Action: tc.decision, ExchangeID: f.Rows[0].Exchanges[0].ID}
+			if e = b.ControlTask(ctx, c); e != nil {
+				t.Fatal(e)
+			}
+			if e = b.ControlTask(ctx, c); e == nil {
+				t.Fatal("工具审批重复生效")
+			}
+			v = botWait(t, b, p.TopicID, func(v backend.BotTopic) bool { return v.Tasks[0].CompletedAt != 0 })
+			data, err := os.ReadFile(filepath.Join(bin, tc.agent+"-requests"))
+			if v.Tasks[0].Status != "completed" || err != nil || strings.Count(string(data), tc.needle) != 1 || strings.Contains(string(data), "danger-full-access") {
+				t.Fatal(v.Tasks, string(data), err)
+			}
+		})
+	}
+}
+
+func TestBotExplicitWorktreesAndScheduleSnapshot(t *testing.T) {
+	s, b, scope, bin := botFixture(t)
+	ctx := t.Context()
+	other, err := s.CreateWorktree(ctx, scope.ProjectPath, "bot-checkout", "main", backend.WorkspaceStatusInProgress)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := botPlan(t, b, scope, "编辑主工作区", "编辑独立工作树")
+	p.Steps[0].Permission = "edit"
+	p.Steps[1].Permission = "edit"
+	p.Steps[1].Target = &backend.BotScope{ProjectPath: scope.ProjectPath, WorkspacePath: t.TempDir()}
+	if _, err = b.PreviewPlan(ctx, scope, "work", p); err == nil {
+		t.Fatal("接受非工作树路径")
+	}
+	p.Steps[1].Target = &backend.BotScope{ProjectPath: scope.ProjectPath, WorkspacePath: other.Path}
+	p, err = b.PreviewPlan(ctx, scope, "work", p)
+	if err != nil || p.Steps[1].Target == nil || p.Steps[1].Target.Branch != "bot-checkout" || p.Steps[1].Target.Identity == "" || len(p.Steps[1].DependsOn) != 0 {
+		t.Fatal(p, err)
+	}
+	rows := confirmBotPlan(t, b, p)
+	if !rows[0].Ready || !rows[1].Ready || rows[1].Target == nil || *rows[1].Target != *p.Steps[1].Target || rows[1].Scope != scope {
+		t.Fatal(rows)
+	}
+	for _, task := range rows {
+		startBotTask(t, b, task)
+	}
+	botWait(t, b, p.TopicID, func(t backend.BotTopic) bool { return t.Conversation.Status == "completed" })
+	draft, err := b.PreviewSchedule(ctx, backend.BotSchedule{TopicID: p.TopicID, Rule: "0 9 * * MON-FRI", Timezone: "UTC"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := b.ConfirmSchedule(ctx, draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, b = restartBot(t, s)
+	if err = backend.TickAutomations(s, time.UnixMilli(a.NextRunAt)); err != nil {
+		t.Fatal(err)
+	}
+	v := botWait(t, b, p.TopicID, func(t backend.BotTopic) bool {
+		return len(t.Tasks) == 4 && t.Tasks[0].CompletedAt != 0 && t.Tasks[1].CompletedAt != 0
+	})
+	for i, task := range v.Tasks[:2] {
+		if !task.Scheduled || task.Status != "completed" || task.Permission != "read" || i == 1 && (task.Target == nil || *task.Target != *p.Steps[1].Target) {
+			t.Fatal(task)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(bin, "dirs"))
+	if err != nil || strings.Count(string(data), scope.WorkspacePath+"\n") != 2 || strings.Count(string(data), other.Path+"\n") != 2 {
+		t.Fatal(string(data), err)
+	}
+	if v.Schedule == nil {
+		t.Fatal("缺少日程")
+	}
+	next, err := b.PauseSchedule(ctx, *v.Schedule)
+	if err != nil || next.Enabled {
+		t.Fatal(next, err)
+	}
+	if _, err = backend.Git(ctx, other.Path, "checkout", "-b", "renamed"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.PreviewSchedule(ctx, next); err == nil {
+		t.Fatal("工作树分支已变化，不能重新启用")
+	}
+}
+
+func TestBotManualWorktreeRejectsChangedTopicBranch(t *testing.T) {
+	s, b, scope, bin := botFixture(t)
+	ctx := t.Context()
+	other, err := s.CreateWorktree(ctx, scope.ProjectPath, "bot-manual", scope.Branch, backend.WorkspaceStatusInProgress)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := botPlan(t, b, scope, "只在独立工作树运行", "等待第一项")
+	p.Steps[0].Target = &backend.BotScope{ProjectPath: scope.ProjectPath, WorkspacePath: other.Path}
+	p.Steps[1].DependsOn = []int{0}
+	p, err = b.PreviewPlan(ctx, scope, "work", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := confirmBotPlan(t, b, p)[0].Ref
+	if _, err = backend.Git(ctx, scope.WorkspacePath, "checkout", "-b", "topic-changed"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := b.ConfirmPaneReady(ctx, ref); ok || err == nil {
+		t.Fatal("话题分支变化后仍允许执行", ok, err)
+	}
+	rows, err := b.ListReadyTasks(ctx, []string{ref.RunID})
+	if err != nil || len(rows) != 2 || rows[0].Ready || rows[0].Status != "failed" || rows[1].Status != "skipped" {
+		t.Fatal("应结束失效的预约和后续依赖", rows, err)
+	}
+	if err = b.ControlTask(ctx, backend.BotControl{Ref: ref, Action: "retry"}); err == nil {
+		t.Fatal("话题分支变化后仍允许重试")
+	}
+	if _, err = os.Stat(filepath.Join(bin, "prompts")); !os.IsNotExist(err) {
+		t.Fatal("失效派发启动了智能体", err)
+	}
+	if _, err = backend.Git(ctx, scope.WorkspacePath, "checkout", scope.Branch); err != nil {
+		t.Fatal(err)
+	}
+	v := botWait(t, b, p.TopicID, func(v backend.BotTopic) bool { return v.Conversation.Status == "failed" })
+	if !strings.Contains(v.Messages[len(v.Messages)-1].Body, "工作区或分支已变化") {
+		t.Fatal("原话题缺少可操作的失败原因", v.Messages)
+	}
+	if err = b.ControlTask(ctx, backend.BotControl{Ref: ref, Action: "retry"}); err != nil {
+		t.Fatal("切回原分支后可以明确重试", err)
+	}
+	v = botWait(t, b, p.TopicID, func(v backend.BotTopic) bool { return v.Tasks[0].Ready })
+	if v.Tasks[0].Ref.DispatchID == ref.DispatchID {
+		t.Fatal("重试复用了旧派发", v.Tasks)
+	}
+}
+
+func TestBotScheduledWorktreeRechecksTopicAfterCheckoutWait(t *testing.T) {
+	s, b, scope, bin := botFixture(t)
+	ctx := t.Context()
+	other, err := s.CreateWorktree(ctx, scope.ProjectPath, "bot-timed", scope.Branch, backend.WorkspaceStatusInProgress)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := &backend.BotScope{ProjectPath: scope.ProjectPath, WorkspacePath: other.Path}
+	p := botPlan(t, b, scope, "定时任务的快照")
+	p.Steps[0].Target = target
+	p, err = b.PreviewPlan(ctx, scope, "work", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	startBotTask(t, b, confirmBotPlan(t, b, p)[0])
+	botWait(t, b, p.TopicID, func(v backend.BotTopic) bool { return v.Conversation.Status == "completed" })
+	draft, err := b.PreviewSchedule(ctx, backend.BotSchedule{TopicID: p.TopicID, Rule: "0 9 * * MON-FRI", Timezone: "UTC"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := b.ConfirmSchedule(ctx, draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := botPlan(t, b, scope, "写入前需要决定")
+	block.Steps[0].Permission, block.Steps[0].Target = "edit", target
+	block, err = b.PreviewPlan(ctx, scope, "work", block)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := confirmBotPlan(t, b, block)[0]
+	startBotTask(t, b, writer)
+	botWait(t, b, block.TopicID, func(v backend.BotTopic) bool { return v.Tasks[0].Status == "waiting" })
+	if err = backend.TickAutomations(s, time.UnixMilli(a.NextRunAt)); err != nil {
+		t.Fatal(err)
+	}
+	v := botWait(t, b, p.TopicID, func(v backend.BotTopic) bool { return len(v.Tasks) == 2 && v.Tasks[0].Scheduled })
+	ref := v.Tasks[0].Ref
+	if v.Tasks[0].Status != "queued" || ref.DispatchID != "" {
+		t.Fatal("写入任务占用目录时，定时任务仍尝试启动", v.Tasks)
+	}
+	if _, err = backend.Git(ctx, scope.WorkspacePath, "checkout", "-b", "schedule-topic-changed"); err != nil {
+		t.Fatal(err)
+	}
+	if err = b.ControlTask(ctx, backend.BotControl{Ref: writer.Ref, Action: "stop"}); err != nil {
+		t.Fatal(err)
+	}
+	var task backend.BotTaskBinding
+	for until := time.Now().Add(10 * time.Second); time.Now().Before(until); {
+		rows, err := b.ListReadyTasks(ctx, []string{ref.RunID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rows {
+			if row.Ref.RunID == ref.RunID {
+				task = row
+			}
+		}
+		if task.CompletedAt > 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if task.Status != "failed" || !strings.Contains(task.Error, "工作区或分支已变化") {
+		t.Fatal("等待目录后仍使用失效话题", task)
+	}
+	data, err := os.ReadFile(filepath.Join(bin, "prompts"))
+	if err != nil || strings.Count(string(data), "\n") != 2 {
+		t.Fatal("失效定时派发启动了智能体", string(data), err)
+	}
+}
+
+func TestBotBareItemCancelledRetry(t *testing.T) {
+	_, b, scope, bin := botFixture(t)
+	ctx := t.Context()
+	plan := botPlan(t, b, scope, "检查")
+	task := confirmBotPlan(t, b, plan)[0]
+	if e := b.ControlTask(ctx, backend.BotControl{Ref: task.Ref, Action: "pause"}); e != nil {
+		t.Fatal(e)
+	}
+	botWait(t, b, plan.TopicID, func(x backend.BotTopic) bool { return x.Tasks[0].Held })
+	if e := b.ControlTask(ctx, backend.BotControl{Ref: task.Ref, Action: "stop"}); e != nil {
+		t.Fatal(e)
+	}
+	botWait(t, b, plan.TopicID, func(x backend.BotTopic) bool { return x.Conversation.Status == "cancelled" })
+	item := backend.BotMention{Kind: "item", ID: plan.TopicID, Label: "事项「验证界面」"}
+	post := backend.BotPost{ProfileID: "work", Body: "@" + item.Label, RequestID: rand.Text(), Mentions: []backend.BotMention{item}}
+	for range 2 {
+		id, e := b.SendMessage(ctx, post)
+		if e != nil {
+			t.Fatal(e)
+		}
+		dm, e := b.ReadTopic(ctx, id, 0)
+		if e != nil || len(dm.Messages) != 2 || dm.Messages[1].Context == nil || dm.Messages[1].Context.Status != "item_reference" || dm.Messages[1].Quote.Mentions[0].ID != plan.TopicID {
+			t.Fatal(dm, e)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(bin, "prompts")); !os.IsNotExist(err) {
+		t.Fatal("引用意外启动模型", err)
+	}
+	retry := backend.BotControl{Ref: task.Ref, Action: "retry"}
+	if e := b.ControlTask(ctx, retry); e != nil {
+		t.Fatal(e)
+	}
+	if e := b.ControlTask(ctx, retry); e == nil {
+		t.Fatal("重复重跑")
+	}
+	next := botWait(t, b, plan.TopicID, func(x backend.BotTopic) bool { return x.Tasks[0].Ready })
+	startBotTask(t, b, next.Tasks[0])
+	botWait(t, b, plan.TopicID, func(x backend.BotTopic) bool { return x.Tasks[0].Status == "completed" })
+}

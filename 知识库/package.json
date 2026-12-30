@@ -1,6 +1,6 @@
 {
   "name": "work-knowledge-base",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Work 业务知识库 · 可选本地或宿主模型检索与带引用的问答",
   "type": "module",
   "exports": "./src/sdk.ts",

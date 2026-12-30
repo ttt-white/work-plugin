@@ -16,6 +16,16 @@ export function prepareSharedHost(workRoot, { check = true, install = false } = 
     writeFileSync(file, data);
   };
   try {
+    const descriptorPath = 'internal/backend/testing-runtime.json';
+    const previous = existsSync(join(workRoot, descriptorPath))
+      ? JSON.parse(readFileSync(join(workRoot, descriptorPath), 'utf8'))
+      : {};
+    const url = process.env.WORK_WEB_RELEASE_URL || (previous.pin === archive.pin ? previous.url : '') || '';
+    if (url) {
+      const parsed = new URL(url);
+      if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.search || parsed.hash || !parsed.pathname.endsWith('/' + archive.name))
+        throw Error('请使用清单指定运行包的固定 HTTPS 地址');
+    }
     const release = {
       Name: archive.name,
       Target: archive.target,
@@ -25,26 +35,34 @@ export function prepareSharedHost(workRoot, { check = true, install = false } = 
       Node: archive.versions.node,
       Playwright: archive.versions.playwright,
       Midscene: archive.versions.midscene,
+      URL: url,
     };
+    const embedded = [
+      '//go:embed testing-runtime.json',
+      'var webReleaseJSON []byte',
+      'var webRelease = func() webArchive {',
+      'var release webArchive',
+      'if err := json.Unmarshal(webReleaseJSON, &release); err != nil {panic(err)}',
+      'return release',
+      '}()',
+    ].join('\n');
     const files = {
       'internal/backend/plugin_web_runtime.go': read('web_runtime.go').replace(
         '/* pinned at build */',
-        JSON.stringify(archive.pin),
+        'webRelease.Pin',
       ),
-      'internal/backend/plugin_web_provision.go': read('web_provision.go').replace(
-        '/* release at build */',
-        Object.entries(release)
-          .map(([key, value]) => key + ':' + JSON.stringify(value))
-          .join(','),
-      ),
+      'internal/backend/plugin_web_provision.go': read('web_provision.go')
+        .replace('"encoding/hex"', '_ "embed"\n"encoding/hex"')
+        .replace(/var webRelease = webArchive\{\s*\/\* release at build \*\/\s*\}/, embedded),
       'internal/backend/plugin_web_bridge.go': read('web_bridge.go'),
+      [descriptorPath]: JSON.stringify(Object.fromEntries(Object.entries(release).map(([key, value]) => [key.toLowerCase(), value])), null, 2) + '\n',
     };
     const Replace = {};
     for (const [path, text] of Object.entries(files)) {
-      put(join(temp, 'old', path), readFileSync(join(workRoot, path)));
+      if (existsSync(join(workRoot, path))) put(join(temp, 'old', path), readFileSync(join(workRoot, path)));
       const target = join(temp, 'new', path);
       put(target, text);
-      execFileSync('gofmt', ['-w', target]);
+      if (path.endsWith('.go')) execFileSync('gofmt', ['-w', target]);
       Replace[join(workRoot, path)] = target;
     }
     const diff = spawnSync('git', ['diff', '--no-index', '--', 'old', 'new'], {
@@ -65,12 +83,16 @@ export function prepareSharedHost(workRoot, { check = true, install = false } = 
       const resource = join(workRoot, 'resources', archive.target, 'work-testing', archive.name);
       mkdirSync(dirname(resource), { recursive: true });
       copyFileSync(archive.file, resource);
-      console.log('已准备 Work 内置共享运行环境', resource);
+      console.log('已缓存独立测试运行服务（主应用打包时排除）', resource);
     }
     if (check) {
       Replace[join(workRoot, 'internal/backend/plugin_shared_runtime_test.go')] = join(
         import.meta.dirname,
         'shared_runtime_test.go',
+      );
+      Replace[join(workRoot, 'internal/backend/plugin_web_provision_test.go')] = join(
+        import.meta.dirname,
+        'web_provision_test.go',
       );
       const overlay = join(temp, 'overlay.json');
       put(overlay, JSON.stringify({ Replace }));

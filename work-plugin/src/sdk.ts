@@ -471,7 +471,31 @@ export type ApplicationService = { scope: 'application'; protocol: 1; migrations
 /** Worker-only private execution methods always enforce plugin ownership in Work. */
 export const applicationServiceProtocol = 1 as const;
 
+export type VerificationStatus = 'pending' | 'running' | 'waiting_human' | 'passed' | 'failed' | 'interrupted' | 'stale';
+export interface TaskVerification {
+  artifacts?: { path: string; nonempty?: boolean; format?: '' | 'json' | 'text' | 'markdown' }[];
+  commands?: { argv: string[]; timeoutSeconds: number }[];
+  manual?: boolean;
+}
+export interface VerificationRecord {
+  dispatchId: string;
+  version: string;
+  revision: number;
+  status: string;
+  evidence: { check: string; passed: boolean; detail: string }[];
+  reason?: string;
+}
+export interface VerificationOperation {
+  ref: ExecutionTaskRef;
+  version: string;
+  revision: number;
+  requestId: string;
+  pass: boolean;
+  reason: string;
+}
+
 export interface ExecutionTaskBinding {
+  verification?: VerificationRecord;
   profileId: string;
   originSeq?: number;
   requiresWeb?: boolean;

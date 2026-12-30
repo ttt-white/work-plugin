@@ -39,26 +39,22 @@ func TestSharedRuntimeProvisionAndReuse(t *testing.T) {
 	ctx := context.Background()
 	valid := func() bool { return true }
 	packet := webEnvelope{Kind: "web", Scope: strings.Repeat("a", 64), Frame: strings.Repeat("b", 22), Method: "testing.runtime.status"}
+	packet.Method = "testing.assets.list"
+	if _, err := r.request(ctx, packet, valid); err != nil {
+		t.Fatal("first asset read did not load cached service", err)
+	}
+	packet.Method = "testing.runtime.status"
 	raw, err := r.request(ctx, packet, valid)
 	if err != nil {
-		t.Fatal(err)
+		_, verifyErr := verifyWebPackage(ctx, r.bins, webRelease.Pin)
+		t.Fatalf("status: %v; available: %v; archive: %s; pins: %v; verification: %v", err, webRelease.available(), r.findArchive(webRelease), r.pins, verifyErr)
 	}
 	var cold struct{ Tools bool }
-	if json.Unmarshal(raw, &cold) != nil || cold.Tools {
-		t.Fatal("unexpected installed runtime", string(raw))
+	if json.Unmarshal(raw, &cold) != nil || !cold.Tools {
+		t.Fatal("cached service did not inspect local components", string(raw))
 	}
 	packet.Method = "testing.runtime.ensure"
 	packet.Params = json.RawMessage(`{"component":"tools"}`)
-	raw, err = r.request(ctx, packet, valid)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var review struct{ Approval *webReview }
-	if json.Unmarshal(raw, &review) != nil || review.Approval == nil {
-		t.Fatal("missing install review", string(raw))
-	}
-	packet.Approved = true
-	packet.provision = "offline"
 	raw, err = r.request(ctx, packet, valid)
 	if err != nil {
 		t.Fatal(err)

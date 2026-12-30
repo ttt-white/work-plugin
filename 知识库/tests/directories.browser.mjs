@@ -21,7 +21,7 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]) {
     await f.getByRole('button',{name:'添加目录',exact:true}).click();
     await f.getByText('已关联 2 个文档目录',{exact:true}).waitFor();
     await f.getByText(rows[1].path,{exact:true}).waitFor();
-    const overflow=await f.locator('[data-slot=sheet-content]').evaluate(el=>el.scrollWidth>el.clientWidth+1);
+    const overflow=await f.getByTestId('side-panel').evaluate(el=>el.scrollWidth>el.clientWidth+1);
     assert.equal(overflow,false);
     await f.getByRole('button',{name:'移除目录 '+rows[0].path,exact:true}).click();
     await f.getByText('已关联 1 个文档目录',{exact:true}).waitFor();

@@ -24,5 +24,5 @@ export function fixture() {
   write('CPS/cps/.manifest.json',JSON.stringify({documents:{'存档.md':{}},last_synced_commit:'e'.repeat(40)}));
   write('CPS/.cps-knowledge-sync.json',JSON.stringify({hashes:{'生产/工作单.md':'fixture'},revision:'f'.repeat(40)}));
   write('CPS/.hidden/秘密.md','# 隐藏资料');
-  return {root,docs,home,dir,config,write,cleanup:()=>rmSync(root,{recursive:true,force:true})};
+  return {root,docs,home,dir,config,write,cleanup:()=>rmSync(root,{recursive:true,force:true,maxRetries:5,retryDelay:50})};
 }

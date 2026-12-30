@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { Badge } from '@/components/ui/badge';
-import { Sheet,SheetContent,SheetDescription,SheetHeader,SheetTitle } from '@/components/ui/sheet';
+import { SidePanel } from './side-panel';
 import { Alert,AlertDescription } from '@/components/ui/alert';
 import { cn } from '@/lib/class-names';
 import { call,errorText,layerName,number,type Doc,type Focus,type Preview,type Scope } from '@/lib/kb';
@@ -97,15 +97,12 @@ export function Reader({focus,terms,close}:{focus:Focus|null;terms:string[];clos
   useEffect(()=>{if(doc && !links){const id=requestAnimationFrame(()=>anchor.current?.scrollIntoView({block:'center'}));return ()=>cancelAnimationFrame(id);}},[doc,links]);
   function go(f:Focus){setLinks(false);setList(l=>[...l.slice(-15),f]);}
   function jump(n:number){if(doc && n>=1 && n<=doc.lines)go({path:doc.path,digest:doc.digest,line:n});}
-  return <Sheet open={!!focus} onOpenChange={open=>{if(!open)close();}}>
-    <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[min(80vw,860px)]" aria-label="原文阅读">
-      <SheetHeader className="gap-1.5 border-b pr-12">
-        <SheetTitle className="flex min-w-0 items-center gap-2 text-sm">
+  if(!focus)return null;
+  return <SidePanel title="原文预览" description={target?.path} close={close}>
+      <div className="flex min-w-0 items-center gap-2 border-b p-3 text-sm font-medium">
           {list.length>1?<Button aria-label="返回上一个位置" size="icon-toolbar" variant="outline" onClick={()=>{setLinks(false);setList(l=>l.slice(0,-1));}}><ArrowLeft data-icon="inline-start"/></Button>:<BookMarked className="size-4 shrink-0"/>}
           <span className="truncate">{doc?.title||'阅读原文'}</span>
-        </SheetTitle>
-        <SheetDescription className="break-all text-xs">{target?.path||'本地文档'}</SheetDescription>
-      </SheetHeader>
+      </div>
       {error?<Alert variant="destructive" className="rounded-none"><AlertDescription>{error}</AlertDescription></Alert>:!doc?<div className="m-auto"><Spinner/></div>:<>
         <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2 text-xs text-muted-foreground">
           {doc.layer==='code'?<><Badge variant="secondary">项目源码</Badge><span className="min-w-0 truncate">{doc.module}</span></>:<>
@@ -133,6 +130,5 @@ export function Reader({focus,terms,close}:{focus:Focus|null;terms:string[];clos
           </div>
         </>}
       </>}
-    </SheetContent>
-  </Sheet>;
+  </SidePanel>;
 }

@@ -1,10 +1,9 @@
 import { useState } from 'react';
-import { CheckCircle2, CircleAlert, Database, FolderGit2, FolderOpen, HardDrive, RefreshCw, RotateCcw, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, CircleAlert, FolderGit2, FolderOpen, HardDrive, RefreshCw, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Alert,AlertDescription,AlertTitle } from '@/components/ui/alert';
-import { Dialog,DialogContent,DialogDescription,DialogFooter,DialogHeader,DialogTitle } from '@/components/ui/dialog';
-import { Sheet,SheetContent,SheetDescription,SheetHeader,SheetTitle } from '@/components/ui/sheet';
+import { SidePanel } from './side-panel';
 import { Spinner } from '@/components/ui/spinner';
 import { api,call,errorText,layerName,number,progressText,systems,time,type Hit,type Progress,type Status } from '@/lib/kb';
 import { DocumentDirectories } from './document-directories';
@@ -38,12 +37,8 @@ export function Management({open,close,status,progress,refresh,canWork,selectPro
     try{await call('sync',{rebuild});await refresh();}
     catch(e){setFailure(errorText(e));}finally{setBusy(false);}
   }
-  return <Sheet open={open} onOpenChange={on=>{if(!on){setConfirm(false);close();}}}>
-    <SheetContent onOpenAutoFocus={event=>{
-        event.preventDefault();
-        (event.currentTarget as HTMLElement).querySelector<HTMLElement>('[data-kb-management-title]')?.focus({preventScroll:true});
-      }} className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[480px]">
-      <SheetHeader className="gap-1 border-b"><SheetTitle tabIndex={-1} data-kb-management-title="" className="flex items-center gap-2 text-base outline-none"><Database className="size-4"/>知识库管理</SheetTitle><SheetDescription className="text-xs">原文只读，文档索引保存在本机。</SheetDescription></SheetHeader>
+  if(!open)return null;
+  return <SidePanel title="资料与设置" description="管理文档目录、项目源码和检索模型。" close={close}>
       <div className="scrollbar-sleek min-h-0 flex-1 space-y-6 overflow-y-auto p-4 [overflow-anchor:none]">
         {failure&&<Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert>}
         {!status?<Button onClick={()=>void refresh()} variant="outline">重新连接本地服务</Button>:<>
@@ -65,6 +60,7 @@ export function Management({open,close,status,progress,refresh,canWork,selectPro
               <Button disabled={active} size="sm" variant="ghost" onClick={()=>setConfirm(true)}><RotateCcw data-icon="inline-start"/>重建索引</Button>
               <span role="status" className="ml-auto text-xs text-muted-foreground">{active?progressText(progress||status.progress):time(status.synced)}</span>
             </div>
+            {confirm&&<Alert><AlertTitle>重建本地索引？</AlertTitle><AlertDescription>重新读取已关联文档并更新索引。<div className="mt-2 flex gap-2"><Button size="sm" variant="outline" onClick={()=>setConfirm(false)}>取消</Button><Button size="sm" onClick={()=>void sync(true)}>开始重建</Button></div></AlertDescription></Alert>}
             {status.warnings.map(w=><Alert key={w} variant="destructive"><AlertDescription>{w}</AlertDescription></Alert>)}
           </section>
           {status.preference.source==='local'&&<section className="space-y-3">
@@ -81,12 +77,11 @@ export function Management({open,close,status,progress,refresh,canWork,selectPro
           </section>
         </>}
       </div>
-      <Dialog open={confirm} onOpenChange={setConfirm}><DialogContent><DialogHeader><DialogTitle className="font-semibold">重建本地索引？</DialogTitle><DialogDescription className="text-sm leading-6 text-muted-foreground">会重新读取所有文档{status?.preference.source==='local'?'并按本地模型配置生成向量':'并重建全文索引'}。期间可以继续检索已就绪的原文，旧引用可能失效。不会修改原文件。</DialogDescription></DialogHeader><DialogFooter><Button size="sm" variant="outline" onClick={()=>setConfirm(false)}>取消</Button><Button size="sm" onClick={()=>void sync(true)}>开始重建</Button></DialogFooter></DialogContent></Dialog>
-    </SheetContent>
-  </Sheet>;
+  </SidePanel>;
+
 }
 
-export function TaskDialog({items,open,close,enabled}:{items:Hit[];open:boolean;close:()=>void;enabled:boolean}){
+export function TaskPanel({items,open,close,enabled}:{items:Hit[];open:boolean;close:()=>void;enabled:boolean}){
   const [busy,setBusy]=useState(false),[failure,setFailure]=useState('');
   async function create(){
     setBusy(true);setFailure('');
@@ -97,15 +92,13 @@ export function TaskDialog({items,open,close,enabled}:{items:Hit[];open:boolean;
       close();
     }catch(e){setFailure(errorText(e));}finally{setBusy(false);}
   }
-  return <Dialog open={open} onOpenChange={on=>{if(!on&&!busy){setFailure('');close();}}}>
-    <DialogContent className="gap-4 pointer-fine:gap-3 p-5">
-      <DialogHeader><DialogTitle className="flex items-center gap-2 pr-6 text-base font-semibold"><ShieldCheck className="size-4"/>带入 Work 任务草稿</DialogTitle>
-        <DialogDescription className="text-sm leading-6 text-muted-foreground">仅带入勾选的 {items.length} 条原文和出处。你可以在工作台编辑草稿，插件不会自动发送。</DialogDescription>
-      </DialogHeader>
+  if(!open)return null;
+  return <SidePanel title="任务草稿" description="将已选原文和出处带入可编辑的 Work 任务。" close={close}>
+    <div className="scrollbar-sleek min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
       <div className="scrollbar-sleek max-h-[32dvh] divide-y overflow-y-auto rounded-lg border px-3">{items.map((h,i)=><div className="py-2 text-xs" key={h.id}><span className="font-medium">[{i+1}] {h.system} · {h.title} · {layerName(h.layer)}</span><p className="mt-1 break-all leading-5 text-muted-foreground">{h.path} · L{h.start}–{h.end}</p></div>)}</div>
       <Alert><AlertTitle>发送前请核对资料范围</AlertTitle><AlertDescription>如果之后选择云端智能体并发送，所选资料可能离开本机。</AlertDescription></Alert>
       {(failure||!enabled)&&<p role="alert" className="text-xs text-destructive">{!enabled?'Work 任务入口未启用或权限已撤销，请在插件详情中检查。':failure}</p>}
-      <DialogFooter className="flex-wrap"><Button disabled={busy} variant="outline" size="sm" onClick={close}>取消</Button><Button size="sm" disabled={busy||!enabled||!items.length} onClick={()=>void create()}>{busy&&<Spinner data-icon="inline-start"/>}打开可编辑草稿</Button></DialogFooter>
-    </DialogContent>
-  </Dialog>;
+      <div className="flex flex-wrap justify-end gap-2"><Button disabled={busy} variant="outline" size="sm" onClick={close}>取消</Button><Button size="sm" disabled={busy||!enabled||!items.length} onClick={()=>void create()}>{busy&&<Spinner data-icon="inline-start"/>}打开可编辑草稿</Button></div>
+    </div>
+  </SidePanel>;
 }

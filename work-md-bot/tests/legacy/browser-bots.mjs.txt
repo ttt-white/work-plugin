@@ -1,0 +1,2198 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { openWorkspace } from './support/workspace.mjs';
+import { desktop } from './support/desktop.mjs';
+import { activePane, newChat, paneMenu } from './support/panes.mjs';
+import { previewPage } from './support/preview.mjs';
+import { openingTime } from './support/popup-timing.mjs';
+
+// Test the production JS bundle through the same generated bindings as MyGo.
+// Go integration tests separately use native SQLite and executable agent fixtures.
+function host(theme, history = []) {
+  localStorage.setItem(
+    'work-shell-preferences',
+    JSON.stringify({ theme, defaultAgent: 'codex', leftSidebarView: 'workspaces', rightSidebarOpen: false }),
+  );
+  const listeners = new Set();
+  const call = window.mygo.callWith;
+  const base = window.mygo.on;
+  window.mygo.on = (event, fn) => {
+    if (event !== 'bot-changed') return base(event, fn);
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  };
+  const notify = () => listeners.forEach((fn) => fn(true));
+  const profile = {
+    id: 'work',
+    name: 'Work Bot',
+    avatar: '🤖',
+    role: '负责回答问题、规划任务、选择助手和汇总交付结果。',
+    agent: 'codex',
+    model: 'codex',
+    effort: '',
+    disabled: false,
+    revision: 0,
+  };
+  const profiles = [
+    profile,
+    ...['前端助手', '后端助手', '测试助手', '调研助手', '文档助手', '审查助手'].map((name, i) => ({
+      ...profile,
+      id: 'role' + i,
+      name,
+      avatar: ['🎨', '⚙️', '🧪', '🔍', '📚', '📋'][i],
+      role: '负责' + name.slice(0, 2) + '相关任务',
+    })),
+  ];
+  const records = new Map();
+  let seq = 0;
+  const state = (window.botTest = {
+    notified: 0,
+    started: [],
+    controls: [],
+    feed: [],
+    confirmed: 0,
+    timed: 0,
+    tasks: [],
+    plans: [],
+    version: 0,
+    calls: [],
+    reads: [],
+    notify,
+  });
+  function message(record, body, role, link = '') {
+    record.messages.push({ seq: ++seq, role, link, body, createdAt: Date.now() });
+    Object.assign(record.conversation, { preview: body, updatedAt: Date.now() });
+    if (role !== 'user') record.conversation.unread++;
+    notify();
+  }
+  state.appendMessages = (count, id = 'dm-work', rich = false) => {
+    const record = records.get(id);
+    for (let i = 0; i < count; i++)
+      message(
+        record,
+        rich
+          ? '### 记录 ' +
+              (record.messages.length + 1) +
+              '\n\n**检查结果**：组件与接口正常。\n\n- 保留输入草稿\n- 检查页面状态\n\n```ts\nconst ready = true;\n```'
+          : '私信记录 ' + (record.messages.length + 1),
+        rich ? 'bot' : 'user',
+      );
+  };
+  state.incoming = () => message(records.get('dm-work'), '等待查看的私信', 'bot');
+  state.markdown = (body) => message(records.get('dm-work'), body, 'bot');
+  state.stream = (index, text) => {
+    state.tasks[index].output = text;
+    state.version++;
+  };
+  state.referenceReceipt = () => {
+    const record = records.get('dm-work');
+    message(record, '已引用事项，未启动新任务。', 'bot');
+    record.messages.at(-1).context = { status: 'item_reference' };
+  };
+  state.incomingTopic = (id) => message(records.get(id), '话题新消息', 'bot');
+  function conversations(query) {
+    const scope = { projectPath: '', workspacePath: '', branch: '', identity: '' };
+    const dms = profiles
+      .filter((p) => !p.disabled)
+      .map((p) => {
+        const id = 'dm-' + p.id;
+        const conversation = {
+          id,
+          scope,
+          profileId: p.id,
+          title: p.name,
+          kind: 'dm',
+          status: '',
+          unread: 0,
+          updatedAt: 0,
+          preview: '',
+        };
+        if (!records.has(id)) records.set(id, { conversation, messages: [], tasks: [], more: false });
+        return records.get(id).conversation;
+      });
+    return {
+      scope,
+      profiles,
+      conversations: [...dms, ...[...records.values()].map((r) => r.conversation).filter((c) => c.kind === 'topic')].filter(
+        (c) => !query || c.title.includes(query) || c.preview.includes(query),
+      ),
+    };
+  }
+  function preview(scope, owner, p) {
+    const id = p.topicId || 'topic-' + (records.size + 1);
+    const plan = { ...p, topicId: id, coordinator: profiles.find((v) => v.id === owner), revision: p.revision + 1 };
+    const record = {
+      plan,
+      conversation: { scope, id, title: p.goal, kind: 'topic', profileId: owner, status: 'draft', unread: 0 },
+      messages: [],
+      tasks: [],
+      more: false,
+    };
+    records.set(id, record);
+    state.plans.push(plan);
+    message(record, p.goal, 'user');
+    message(record, '已安排任务。', 'bot');
+    return plan;
+  }
+  const update = (task, patch) => {
+    Object.assign(task, patch);
+    task.revision++;
+    state.version++;
+    notify();
+  };
+  state.finish = (index) => {
+    const task = state.tasks[index];
+    update(task, { status: 'completed', completedAt: Date.now(), pauseable: false });
+    for (const dependent of state.tasks) {
+      if (dependent.status === 'pending' && dependent.dependsOn.every((i) => state.tasks[i].completedAt))
+        update(dependent, { status: 'queued', ready: true });
+    }
+    const record = records.get(task.topicId);
+    if (record.tasks.every((t) => t.completedAt)) {
+      record.conversation.status = 'completed';
+      message(record, '**执行结果**\n\n已完成简报，包含 8 条资料。', 'report');
+    }
+  };
+  state.approval = (index) =>
+    update(state.tasks[index], {
+      status: 'waiting',
+      pauseable: false,
+      permission: 'ask',
+      exchange: { id: 'x' + index, kind: 'tool', question: '允许执行本次工具吗？', answeredAt: 0 },
+    });
+  function launch(a) {
+    state.confirmed++;
+    const record = records.get(a);
+    record.conversation.status = 'running';
+    state.tasks = record.tasks = record.plan.steps.map((step, i) => ({
+      ref: { runId: 'run', taskId: 'task' + i, dispatchId: 'dispatch' + i },
+      createdAt: Date.now(),
+      completedAt: 0,
+      scope: record.conversation.scope,
+      topicId: a,
+      goal: record.plan.goal,
+      scheduled: false,
+      owner: true,
+      unclaimed: false,
+      held: false,
+      pauseable: false,
+      ready: !step.dependsOn.length,
+      status: step.dependsOn.length ? 'pending' : 'queued',
+      index: i,
+      total: record.plan.steps.length,
+      name: step.profile.name,
+      profileId: step.profileId,
+      agent: 'codex',
+      model: 'codex',
+      prompt: step.prompt,
+      dependsOn: step.dependsOn,
+      permission: step.permission,
+      error: '',
+      revision: 1,
+    }));
+    notify();
+    return 'run';
+  }
+  window.mygo.callWith = async (method, args, ...rest) => {
+    if (method === 'AppService.SessionHistoryDepth' || method === 'AppService.CachedSessionHistory') return history;
+    const [a, b, c] = args;
+    if (!method.startsWith('BotService.')) return call(method, args, ...rest);
+    state.calls.push(method);
+    switch (method.slice(11)) {
+      case 'Unread':
+        return [...records.values()].reduce((total, item) => total + item.conversation.unread, 0);
+      case 'PlanWorkspace':
+        return { ...a, identity: 'root' + a.workspacePath, branch: 'main' };
+      case 'ListBots':
+        return profiles;
+      case 'BotPreferences':
+        return {
+          reviewPlans: false,
+          proactive: true,
+          brief: false,
+          stallMode: 'remind',
+          stallMinutes: 30,
+          openIn: 'detail',
+          ai: true,
+          backgroundProfile: 'work',
+          dailyLimit: 10,
+          rules: '',
+          guidance: '',
+        };
+      case 'SaveBotPreferences':
+        state.preferences = a;
+        return a;
+      case 'SaveBot': {
+        const item = { ...a, id: a.id || 'new-role', revision: a.revision + 1 };
+        const i = profiles.findIndex((p) => p.id === item.id);
+        if (i < 0) profiles.push(item);
+        else profiles[i] = item;
+        notify();
+        return item;
+      }
+      case 'ListConversations':
+        return structuredClone(conversations(a));
+      case 'ReadTopic': {
+        state.reads.push(a);
+        const record = records.get(a);
+        const page = record.messages.filter((row) => !b || row.seq < b);
+        const history = record.tasks.length && state.runPage ? state.runPage : {};
+        return structuredClone({ ...record, ...history, messages: page.slice(-100), more: page.length > 100 });
+      }
+      case 'ReadTaskHistory':
+        return state.olderRuns(a, b);
+      case 'MarkRead':
+        records.get(a).conversation.unread = 0;
+        return;
+      case 'SendMessage': {
+        state.lastPost = structuredClone(a);
+        const record = records.get(a.topicId || 'dm-' + a.profileId);
+        message(record, a.body, 'user');
+        const question = record.messages.at(-1);
+        question.mentions = a.mentions;
+        if (a.replyTo) question.quote = record.messages.find((row) => row.seq === a.replyTo);
+        if (state.pluginResult) {
+          message(record, 'TAPD 插件 · 共 2 项', 'bot');
+          Object.assign(record.messages.at(-1), {
+            quote: question,
+            context: { status: 'plugin_query', plugin: state.pluginResult },
+          });
+          return record.conversation.id;
+        }
+        record.replying = {
+          quoteSeq: question.seq,
+          steps: ['读取当前消息和对话记录', '读取所选对话的近期消息摘要', '分析消息和上下文', '搜索资料', '执行命令'],
+          total: 5,
+          commands: 1,
+          searches: 1,
+          elapsedMs: 1500,
+        };
+        if (state.delaySend)
+          await new Promise((resolve) => {
+            state.releaseSend = resolve;
+          });
+        const activity = record.replying;
+        delete record.replying;
+        if (!/个并行任务|Hacker News|收集一下当前/.test(a.body)) {
+          message(record, state.answer ?? '这是 ' + a.scope.workspacePath + ' 的普通回复', 'bot');
+          Object.assign(record.messages.at(-1), { quote: question, activity });
+          return record.conversation.id;
+        }
+        const brief = a.body.includes('Hacker News');
+        const titles = brief
+          ? ['搜索 Hacker News 热门内容', '搜索 GitHub 热门项目', '筛选并核实链接', '生成 8 条简报']
+          : [
+              '检查 React 组件',
+              '检查后端接口',
+              '验证单元测试',
+              '收集相关资料',
+              '补充使用文档',
+              '复核功能',
+              '整理验收标准',
+              '分析性能',
+              '检查工作树',
+              '最后核对',
+            ];
+        const steps = Array.from({ length: brief ? 4 : Number.parseInt(a.body) || 1 }, (_, i) => ({
+          profile: profiles[(i % 6) + 1],
+          profileId: profiles[(i % 6) + 1].id,
+          prompt: titles[i],
+          permission: 'read',
+          dependsOn: brief ? [[], [], [0, 1], [2]][i] : [],
+          web: brief && i < 2,
+        }));
+        const plan = preview(a.scope, a.profileId, {
+          topicId: '',
+          goal: brief ? 'AI 编程工具每日简报' : '项目功能升级',
+          revision: 0,
+          steps,
+          scheduleRequested: brief,
+        });
+        message(record, '已安排 ' + steps.length + ' 项任务，进度和结果会回到派单话题。', 'bot', plan.topicId);
+        record.messages.at(-1).quote = record.messages.at(-2);
+        launch(plan.topicId);
+        return plan.topicId;
+      }
+      case 'OpenMessageTopic': {
+        const source = records.get(a);
+        const original = source.messages.find((row) => row.seq === b);
+        const id = 'thread-' + b;
+        if (!records.has(id))
+          records.set(id, {
+            conversation: { ...source.conversation, id, kind: 'topic', title: original.body.slice(0, 80), scope: c, status: '' },
+            messages: [structuredClone(original)],
+            tasks: [],
+            more: false,
+          });
+        state.openedTopics = (state.openedTopics ?? 0) + 1;
+        notify();
+        return structuredClone(records.get(id));
+      }
+      case 'RenameTopic':
+        records.get(a).conversation.title = b;
+        notify();
+        return;
+      case 'DeleteTopic':
+        records.delete(a);
+        state.deletedTopic = a;
+        notify();
+        return;
+      case 'DeleteBot':
+        profiles.splice(
+          profiles.findIndex((p) => p.id === a),
+          1,
+        );
+        records.delete('dm-' + a);
+        state.deletedBot = a;
+        notify();
+        return;
+      case 'SubmitPlan': {
+        const plan = preview(a, b, c);
+        state.customScope = a;
+        message(records.get(args[4]), '已安排自定义任务。', 'bot', plan.topicId);
+        return { topicId: plan.topicId, runId: launch(plan.topicId) };
+      }
+      case 'ListReadyTasks':
+        return structuredClone(state.tasks);
+      case 'ConfirmPaneReady': {
+        if (state.beforeStart) await state.beforeStart(rest[0]?.signal);
+        const t = state.tasks.find((t) => t.ref.dispatchId === a.dispatchId);
+        const element =
+          document.querySelector('[data-bot-cell="' + a.dispatchId + '"]') ??
+          document.querySelector('[data-bot-pane="' + a.dispatchId + '"]');
+        const rect = element?.getBoundingClientRect();
+        state.started.push({
+          index: t.index,
+          visible: !!rect?.width && !!rect?.height && !document.hidden && !element.closest('[hidden]'),
+        });
+        update(t, { status: 'running', ready: false, pauseable: true });
+        return true;
+      }
+      case 'ReadTaskFeed': {
+        state.feed.push(a.length);
+        return {
+          cursor: state.version,
+          rows:
+            b === state.version
+              ? []
+              : a.map((ref) => {
+                  const t = [...state.tasks, ...(state.archive ?? [])].find((t) => t.ref.dispatchId === ref.dispatchId);
+                  return {
+                    ref,
+                    files: [],
+                    text: t.output ?? (t.completedAt ? '已完成 ' + t.prompt : '正在分析 ' + t.prompt),
+                    tools: [
+                      {
+                        id: 'tool',
+                        label: '读取项目文件',
+                        state: 'completed',
+                        path: 'src/App.tsx',
+                        detail: 'src/App.tsx',
+                        added: 2,
+                        removed: 1,
+                      },
+                    ],
+                    history: [],
+                    instructions: t.body ? [t.body] : [],
+                    exchanges: t.exchange ? [t.exchange] : [],
+                    error: '',
+                    warning: '',
+                    truncated: false,
+                  };
+                }),
+        };
+      }
+      case 'ControlTask': {
+        state.controls.push(a);
+        const t = state.tasks.find((t) => t.ref.taskId === a.ref.taskId);
+        if (a.action === 'pause') update(t, { status: 'paused', held: true, pauseable: false });
+        if (a.action === 'defer') update(t, { status: 'blocked', held: true, ready: false });
+        if (a.action === 'resume') {
+          if (t.status === 'blocked') update(t, { status: 'queued', held: false, ready: true });
+          else update(t, { status: 'running', held: false, pauseable: true });
+        }
+        if (a.action === 'send') update(t, { body: a.body });
+        if (a.action === 'stop') update(t, { status: 'cancelled', completedAt: Date.now() });
+        if (a.action === 'retry') {
+          update(t, {
+            ref: { ...t.ref, dispatchId: t.ref.dispatchId + '-retry' },
+            status: 'queued',
+            completedAt: 0,
+            ready: true,
+            body: '',
+            pauseable: false,
+          });
+        }
+        if (a.action === 'allow' || a.action === 'deny') update(t, { status: 'running', exchange: null, pauseable: true });
+        return;
+      }
+      case 'PreviewSchedule':
+        return { ...a, nextRunAt: Date.now() + 3600000, enabled: true };
+      case 'ConfirmSchedule':
+        state.timed++;
+        return (records.get(a.topicId).schedule = {
+          ...a,
+          revision: a.revision + 1,
+          id: 'schedule',
+          name: records.get(a.topicId).conversation.title,
+          updatedAt: Date.now(),
+        });
+      case 'PauseSchedule':
+        return (records.get(a.topicId).schedule = { ...a, revision: 2, enabled: false });
+      default:
+        throw new Error(method);
+    }
+  };
+}
+const rail = (page, name) => page.locator('[data-app-rail-item="' + name + '"]');
+const pane = (page, i) => page.locator('[data-bot-pane="dispatch' + i + '"]');
+const group = (page, i) => page.locator('[data-tab-group-id]').filter({ has: pane(page, i) });
+const button = (where, name) => where.getByRole('button', { name, exact: true });
+const waitStarts = (page, n) => page.waitForFunction((n) => window.botTest.started.length >= n, n);
+const frame = (page) =>
+  page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+async function open(t, theme = 'light', history = []) {
+  const { page, url } = await previewPage(t);
+  page.setDefaultTimeout(8000);
+  await page.setViewportSize({ width: 1512, height: 980 });
+  await page.addInitScript({
+    content:
+      '(' +
+      desktop +
+      ")({theme:'light',agent:'codex'}); (" +
+      host +
+      ')(' +
+      JSON.stringify(theme) +
+      ',' +
+      JSON.stringify(history) +
+      ');',
+  });
+  await page.goto(url);
+  await page.locator('[data-native-chat-prompt-editor]').first().waitFor();
+  return page;
+}
+async function shot(page, name) {
+  if (!process.env.WORK_BOT_SHOTS) return;
+  await frame(page);
+  await page.screenshot({ path: process.env.WORK_BOT_SHOTS + '/' + name + '.png' });
+}
+async function fill(page, n) {
+  for (let i = 0; i < n; i++) {
+    if (i) await newChat(page);
+    await activePane(page)
+      .locator('[data-native-chat-prompt-editor]')
+      .fill('用户的草稿 ' + (i + 1));
+  }
+}
+async function sendPlan(page, n) {
+  await rail(page, 'messages').click();
+  await page.getByRole('textbox', { name: '输入消息', exact: true }).waitFor();
+  await shot(page, 'messages');
+  if (n) {
+    await page.getByRole('textbox', { name: '输入消息', exact: true }).fill(n + ' 个并行任务');
+  } else await button(page, 'Hacker News 与 GitHub 简报').click();
+  await button(page, '发送消息').click();
+  await button(page, '查看派单话题').waitFor();
+  const queue = page.locator('[data-bot-message-queue]');
+  await queue.waitFor();
+  const heading = await page.locator('[data-rail-page-header]').boundingBox();
+  assert.equal(heading.y, 0);
+  assert.equal((await queue.boundingBox()).y, heading.height);
+  assert.equal(await page.locator('[data-conversation][aria-current=true]').getAttribute('data-conversation'), 'dm-work');
+  assert.equal(await page.evaluate(() => window.botTest.confirmed), 1);
+  assert.equal(await button(page, '确认并执行').count(), 0);
+}
+async function dispatch(page, n) {
+  await sendPlan(page, n);
+  await rail(page, 'workspaces').click();
+  await page.locator('[data-bot-queue]').waitFor();
+}
+
+test('手动派单保留 5 个草稿，只启动可见的 4 项，固定或有草稿的任务不复用', async (t) => {
+  const page = await open(t);
+  await fill(page, 5);
+  const ids = () => page.locator('[data-active-kind="chat"]').evaluateAll((nodes) => nodes.map((el) => el.dataset.tabGroupId));
+  const before = await ids();
+  await dispatch(page, 6);
+  await waitStarts(page, 4);
+  await pane(page, 3)
+    .getByText(/正在分析/)
+    .waitFor();
+  assert.equal(await page.locator('[data-bot-pane]:visible').count(), 4);
+  assert.deepEqual(await ids(), before);
+  assert.equal(await page.locator('[data-tab-group-id]:visible').count(), 9);
+  await page
+    .locator('[data-bot-queue]')
+    .getByText(/执行中 4.*排队 2/)
+    .waitFor();
+  await button(group(page, 0), '固定任务').click();
+  await pane(page, 1).getByLabel('追加要求').fill('待续的草稿');
+  await shot(page, 'grid');
+  const request = pane(page, 0).locator('summary').filter({ hasText: '检查 React 组件' });
+  await request.click();
+  assert.equal(await request.evaluate((el) => getComputedStyle(el).whiteSpace), 'pre-wrap');
+  assert.equal(await pane(page, 0).getByText('检查 React 组件', { exact: true }).count(), 1);
+  await pane(page, 0).locator('summary').filter({ hasText: '工具 1' }).click();
+  assert.equal(await pane(page, 0).locator('ol li').innerText(), '读取项目文件 src/App.tsx +2 −1');
+  await page.evaluate(() => [0, 1, 2].forEach(window.botTest.finish));
+  await waitStarts(page, 5);
+  await pane(page, 4)
+    .getByText(/正在分析/)
+    .waitFor();
+  assert.equal(await pane(page, 2).count(), 0);
+  assert.equal(await pane(page, 1).getByLabel('追加要求').inputValue(), '待续的草稿');
+  assert.equal(await page.evaluate(() => window.botTest.started.length), 5);
+  await button(group(page, 0), '取消固定任务').click();
+  await waitStarts(page, 6);
+  assert.equal(await pane(page, 0).count(), 0);
+  assert.ok(await page.evaluate(() => window.botTest.started.every((e) => e.visible)));
+  assert.equal(await page.evaluate(() => window.requests.length), 0);
+  assert.deepEqual(await ids(), before);
+});
+
+test('查看交付差异时保留原窗格，弹窗遮挡时新任务等关闭后启动', async (t) => {
+  const page = await open(t);
+  await page.evaluate(() => {
+    const call = window.mygo.callWith;
+    window.mygo.callWith = async (name, args, ...rest) => {
+      if (name === 'AcceptanceService.Delivery') return { files: [], patch: '+ ' + args[1] };
+      if (name === 'AcceptanceService.Read') return { attempts: [] };
+      return call(name, args, ...rest);
+    };
+  });
+  await dispatch(page, 10);
+  await waitStarts(page, 9);
+  await page.evaluate(() => {
+    Object.assign(window.botTest.tasks[9], { dependsOn: [1], ready: false, status: 'pending' });
+    window.botTest.finish(0);
+  });
+  await button(pane(page, 0), '交付差异与验证').click();
+  const diff = page.getByRole('dialog').getByText('+ dispatch0', { exact: true });
+  await diff.waitFor();
+  await page.evaluate(() => window.botTest.finish(1));
+  await pane(page, 9).waitFor({ state: 'attached' });
+  assert.ok(await diff.isVisible());
+  assert.equal(await pane(page, 0).count(), 1);
+  assert.equal(await pane(page, 1).count(), 0);
+  assert.equal(await page.evaluate(() => window.botTest.started.length), 9);
+  await button(page.getByRole('dialog'), '关闭').click();
+  await waitStarts(page, 10);
+  assert.equal(await page.evaluate(() => window.botTest.started.at(-1).index), 9);
+});
+
+test('混合工作台补位保留未保存的文件、运行中的终端和聊天草稿', async (t) => {
+  const page = await open(t);
+  await page.evaluate(() => {
+    const call = window.mygo.callWith;
+    window.paneActions = [];
+    window.mygo.callWith = async (method, args, ...rest) => {
+      switch (method.replace('AppService.', '')) {
+        case 'TerminalStart':
+          window.paneActions.push(method);
+          return { id: 'existing-pty', title: 'alpha', command: '' };
+        case 'TerminalAttach':
+        case 'TerminalStream':
+          return new Promise(() => {});
+        case 'TerminalClose':
+        case 'SaveEditorText':
+          window.paneActions.push(method);
+          return;
+        case 'ReadEditorDocument':
+          return { kind: 'text', version: '1', identity: 'main.ts', content: 'original\n' };
+        default:
+          return call(method, args, ...rest);
+      }
+    };
+  });
+  await fill(page, 2);
+  await (await paneMenu(page)).getByRole('menuitem', { name: /打开终端/ }).click();
+  const terminal = page.locator('[data-terminal-pane][data-terminal-status=running]');
+  await terminal.waitFor();
+  const draft = page.locator('[data-native-chat-prompt-editor]').first();
+  await draft.click();
+  await draft.press((await page.evaluate(() => navigator.platform.startsWith('Mac'))) ? 'Meta+p' : 'Control+p');
+  const picker = page.locator('[data-quick-open]');
+  await picker.locator('input').fill('main.ts');
+  await picker.getByText('main.ts', { exact: true }).click();
+  const editor = page.locator('[data-source-editor]');
+  const source = editor.locator('textarea.inputarea').first();
+  await source.waitFor({ state: 'attached' });
+  await source.focus();
+  await page.keyboard.insertText('unsaved_');
+  const modified = editor.locator('.view-lines').filter({ hasText: 'unsaved_' });
+  await modified.waitFor();
+  const dirty = page.locator('[data-tab-id][data-unsaved]');
+  await dirty.waitFor();
+  const originalPanes = () =>
+    page
+      .locator('[data-tab-group-id]:visible:not([data-active-kind=bot])')
+      .evaluateAll((rows) => rows.map((r) => r.dataset.tabGroupId));
+  const before = await originalPanes();
+  // The file is a second tab in the first chat group. Its draft must
+  // survive too, even though it isn't one of the three visible panes.
+  assert.equal(before.length, 3);
+  await dispatch(page, 7);
+  await waitStarts(page, 6);
+  await page.locator('[data-bot-pane]:visible').nth(5).waitFor();
+  assert.equal(await page.locator('[data-bot-pane]:visible').count(), 6);
+  await page.evaluate(() => window.botTest.finish(1));
+  await waitStarts(page, 7);
+  assert.deepEqual(await originalPanes(), before);
+  await terminal.waitFor();
+  await modified.waitFor();
+  await dirty.waitFor();
+  await page.locator('[data-tab-group-id]').filter({ has: dirty }).locator('[data-tab-close-button]').click();
+  await button(page, '不保存').click();
+  await editor.waitFor({ state: 'detached' });
+  assert.deepEqual(await page.locator('[data-native-chat-prompt-editor]:visible').allInnerTexts(), [
+    '用户的草稿 1',
+    '用户的草稿 2',
+  ]);
+  assert.deepEqual(await page.evaluate(() => window.paneActions), ['AppService.TerminalStart']);
+});
+
+test('空工作台运行 9 项，最大化期间不派发，共享实时订阅并处理单个任务', async (t) => {
+  const page = await open(t, 'dark');
+  await dispatch(page, 10);
+  await waitStarts(page, 9);
+  await page.waitForFunction(() => window.botTest.feed.includes(9));
+  await button(pane(page, 1), '暂停').click();
+  await button(pane(page, 1), '恢复').click();
+  await pane(page, 1).getByLabel('追加要求').fill('同时适配深色模式');
+  await button(pane(page, 1), '发送').click();
+  await pane(page, 1)
+    .getByText(/同时适配深色模式/)
+    .waitFor();
+  await page.evaluate(() => window.botTest.approval(1));
+  await button(pane(page, 1), '允许本次').waitFor();
+  await shot(page, 'approval');
+  await button(pane(page, 1), '允许本次').click();
+  assert.deepEqual(
+    await page.evaluate(() => window.botTest.controls.map((c) => [c.action, c.ref.taskId])),
+    ['pause', 'resume', 'send', 'allow'].map((a) => [a, 'task1']),
+  );
+  await button(group(page, 1), '展开窗格').click();
+  await page.evaluate(() => window.botTest.finish(0));
+  await page.locator('[data-bot-pane="dispatch0"][data-task-status=completed]').waitFor({ state: 'attached' });
+  assert.equal(await page.evaluate(() => window.botTest.started.length), 9);
+  await rail(page, 'messages').click();
+  await page.locator('main[aria-label="消息"]').waitFor();
+  await frame(page);
+  assert.equal(await page.evaluate(() => window.botTest.started.length), 9);
+  await rail(page, 'workspaces').click();
+  await button(group(page, 1), '还原窗格').click();
+  await waitStarts(page, 10);
+  assert.equal(await page.locator('[data-bot-pane]:visible').count(), 9);
+  assert.ok(await page.evaluate(() => window.botTest.started.every((e) => e.visible)));
+  await button(pane(page, 1), '停止').click();
+  await page.locator('[data-bot-pane="dispatch1"][data-task-status=cancelled]').waitFor();
+});
+
+test('派发确认途中离开、隐藏或收起工作台会撤销请求，重新显示后只启动一次', async (t) => {
+  const page = await open(t);
+  await page.evaluate(() => {
+    window.botTest.pending = [];
+    window.botTest.beforeStart = (signal) =>
+      new Promise((resolve, reject) => {
+        const entry = { aborted: false, resolve };
+        window.botTest.pending.push(entry);
+        signal?.addEventListener(
+          'abort',
+          () => {
+            entry.aborted = true;
+            reject(signal.reason);
+          },
+          { once: true },
+        );
+      });
+  });
+  const pending = (count) => page.waitForFunction((n) => window.botTest.pending.length >= n, count);
+  const checkAborted = async (count) => {
+    await frame(page);
+    assert.deepEqual(await page.evaluate(() => window.botTest.pending.map((p) => p.aborted)), Array(count).fill(true));
+    assert.equal(await page.evaluate(() => window.botTest.started.length), 0);
+  };
+  const setHidden = (hidden) =>
+    page.evaluate((hidden) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+  await sendPlan(page, 1);
+  await pending(1);
+  await rail(page, 'automations').click();
+  await page.locator('main[aria-label="消息"]').waitFor({ state: 'detached' });
+  await checkAborted(1);
+  await rail(page, 'workspaces').click();
+  await pending(2);
+  await setHidden(true);
+  await checkAborted(2);
+  await setHidden(false);
+  await pending(3);
+  await group(page, 0).locator('[data-tab-close-button]').click();
+  await button(page, '收起并等待').click();
+  await checkAborted(3);
+  await button(page, '查看话题').click();
+  await button(page, '打开工作区对话').click();
+  await pending(4);
+  await page.evaluate(() => window.botTest.pending[3].resolve());
+  await waitStarts(page, 1);
+  await button(pane(page, 0), '暂停').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.botTest.started), [{ index: 0, visible: true }]);
+  assert.deepEqual(await page.evaluate(() => window.botTest.controls.map((c) => c.action)), ['defer', 'resume']);
+});
+
+test('九格满员时排队，收起和恢复接回同一工作者', async (t) => {
+  const page = await open(t);
+  await fill(page, 9);
+  await dispatch(page, 1);
+  await frame(page);
+  assert.equal(await page.locator('[data-bot-pane]').count(), 0);
+  assert.equal(await page.evaluate(() => window.botTest.started.length), 0);
+  await activePane(page).locator('[data-tab-close-button]').click();
+  await waitStarts(page, 1);
+  await button(pane(page, 0), '暂停').waitFor();
+  await group(page, 0).locator('[data-tab-close-button]').click();
+  await button(page, '收起并继续').waitFor();
+  await shot(page, 'close');
+  await button(page, '收起并继续').click();
+  assert.equal(await pane(page, 0).count(), 0);
+  await button(page, '查看话题').click();
+  await button(page, '打开工作区对话').click();
+  await pane(page, 0)
+    .getByText(/正在分析/)
+    .waitFor();
+  assert.equal(await page.evaluate(() => window.botTest.started.length), 1);
+  assert.equal(await rail(page, 'messages').getAttribute('data-active'), 'true');
+  await button(pane(page, 0), '停止').click();
+  await page.locator('[data-bot-workspace-task] [data-task-status=cancelled]').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.botTest.controls.map((c) => c.action)), ['stop']);
+});
+
+test('消息内打开收起的任务保留原派发草稿，重试不继承旧草稿', async (t) => {
+  const page = await open(t);
+  await dispatch(page, 1);
+  await waitStarts(page, 1);
+  const first = pane(page, 0);
+  await first.getByLabel('追加要求').fill('仅供首次尝试');
+  await group(page, 0).locator('[data-tab-close-button]').click();
+  await button(page, '收起并继续').click();
+  await button(page, '查看话题').click();
+  await button(page, '打开工作区对话').click();
+  await first.getByLabel('追加要求').waitFor();
+  assert.equal(await first.getByLabel('追加要求').inputValue(), '仅供首次尝试');
+  await button(first, '停止').click();
+  await button(first, '重试').click();
+  const retry = page.locator('[data-bot-pane="dispatch0-retry"]');
+  await retry.getByLabel('追加要求').waitFor();
+  assert.equal(await retry.getByLabel('追加要求').inputValue(), '');
+  assert.equal(await first.count(), 0);
+  assert.equal(await rail(page, 'messages').getAttribute('data-active'), 'true');
+  assert.equal(await page.locator('[data-tab-group-id]:visible').count(), 0);
+  await retry.getByLabel('追加要求').fill('第二次的要求');
+  await button(retry, '发送').click();
+  await retry.getByText('追加要求 · 第二次的要求').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.botTest.controls.map((c) => [c.action, c.ref.dispatchId, c.body])), [
+    ['stop', 'dispatch0', ''],
+    ['retry', 'dispatch0', ''],
+    ['send', 'dispatch0-retry', '第二次的要求'],
+  ]);
+  assert.equal(await page.evaluate(() => window.botTest.started.length), 2);
+});
+
+test('九格满员时任务在消息左侧打开，关闭和 Esc 返回并保留两侧草稿', async (t) => {
+  const page = await open(t);
+  await fill(page, 9);
+  const originalDrafts = await page.locator('[data-native-chat-prompt-editor]:visible').allInnerTexts();
+  const originalGroups = await page
+    .locator('[data-tab-group-id]:visible')
+    .evaluateAll((nodes) => nodes.map((node) => node.dataset.tabGroupId));
+  await sendPlan(page, 1);
+  const input = page.getByRole('textbox', { name: '输入消息', exact: true });
+  await input.fill('保留私信草稿');
+  await button(page, '查看派单话题').click();
+  const topic = page.locator('[data-bot-workspace-topic]');
+  const prompt = topic.locator('[data-native-chat-prompt-editor]');
+  await prompt.fill('保留话题草稿');
+  const openTask = button(topic, '打开工作区对话');
+  await openTask.click();
+  const task = page.getByRole('region', { name: '工作区对话', exact: true });
+  await task.getByText(/正在分析/).waitFor();
+  assert.equal(await rail(page, 'messages').getAttribute('data-active'), 'true');
+  const [left, right] = await Promise.all([task.boundingBox(), topic.boundingBox()]);
+  assert.ok(left.width > 0 && left.x + left.width <= right.x + 1);
+  await shot(page, 'messages-workspace-task');
+  await task.getByLabel('追加要求').fill('保留任务草稿');
+  await button(task, '关闭工作区对话').click();
+  await task.waitFor({ state: 'detached' });
+  assert.equal(await input.inputValue(), '保留私信草稿');
+  assert.equal(await prompt.innerText(), '保留话题草稿');
+  await openTask.click();
+  assert.equal(await task.getByLabel('追加要求').inputValue(), '保留任务草稿');
+  await page.keyboard.press('Escape');
+  await task.waitFor({ state: 'detached' });
+  assert.equal(await topic.isVisible(), true);
+  await button(topic, '展开话题').click();
+  await openTask.click();
+  await task.waitFor();
+  assert.equal(await topic.isVisible(), true);
+  await button(task, '关闭工作区对话').click();
+  await button(topic, '还原话题').click();
+  for (const width of [610, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    await openTask.click();
+    await task.waitFor();
+    const box = await task.boundingBox();
+    assert.ok(box.width > 0 && box.x >= 0 && box.x + box.width <= width + 1, JSON.stringify(box));
+    assert.equal(await topic.isVisible(), false);
+    if (width === 360) await shot(page, 'messages-workspace-task-360');
+    await button(task, '关闭工作区对话').click();
+    assert.equal(await topic.isVisible(), true);
+  }
+  assert.equal(await page.evaluate(() => window.botTest.started.length), 1);
+  await page.setViewportSize({ width: 1512, height: 980 });
+  await rail(page, 'workspaces').click();
+  assert.equal(await page.locator('[data-tab-group-id]:visible').count(), 9);
+  assert.deepEqual(await page.locator('[data-native-chat-prompt-editor]:visible').allInnerTexts(), originalDrafts);
+  assert.deepEqual(
+    await page.locator('[data-tab-group-id]:visible').evaluateAll((nodes) => nodes.map((node) => node.dataset.tabGroupId)),
+    originalGroups,
+  );
+});
+
+for (const theme of ['light', 'dark']) {
+  test('消息卡片内显示宽表格、长路径和代码块 · ' + theme, async (t) => {
+    const page = await open(t, theme);
+    await rail(page, 'messages').click();
+    const input = page.getByRole('textbox', { name: '输入消息', exact: true });
+    await input.waitFor();
+    const longPath = 'src/views/' + 'module_without_a_break_'.repeat(24) + '/index.vue';
+    const columns = Array.from({ length: 16 }, (_, i) => '字段 ' + (i + 1));
+    const table = [columns, columns.map(() => '---'), columns.map((_, i) => '内容 ' + (i + 1))]
+      .map((row) => '| ' + row.join(' | ') + ' |')
+      .join('\n');
+    const body = [
+      '## 模块清单',
+      '长路径：' + String.fromCharCode(96) + longPath + String.fromCharCode(96),
+      '| 模块 | 路径 | 职责 | 入口 |\n| --- | --- | --- | --- |\n| Web | ' +
+        longPath +
+        ' | ' +
+        '模块职责说明 '.repeat(12) +
+        ' | src/main.tsx |',
+      table,
+      '查看 [完整文档](https://example.com/' + 'long-path-'.repeat(40) + ')',
+      '~~~ts\nconst modules = "' + longPath + '";\n~~~',
+      '卡片末尾的正文仍然可读。',
+    ].join('\n\n');
+    await page.evaluate((body) => window.botTest.markdown(body), body);
+    const history = page.getByRole('region', { name: '消息记录', exact: true });
+    const card = history.locator('[data-slot=bubble]').filter({ hasText: '模块清单' });
+    await card.waitFor();
+    const expand = button(card, '展开全文');
+    if (await expand.isVisible()) await expand.click();
+    const inspect = async () => {
+      await frame(page);
+      const result = await card.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const tables = [...el.querySelectorAll('[data-native-chat-table-scroll]')];
+        const pre = el.querySelector('pre');
+        const viewport = el.closest('[data-message-viewport]');
+        return {
+          cardFits: el.scrollWidth <= el.clientWidth + 1,
+          viewportFits: viewport.scrollWidth <= viewport.clientWidth + 1,
+          tablesFit: tables.every((table) => {
+            const bounds = table.getBoundingClientRect();
+            return bounds.x >= box.x && bounds.right <= box.right + 1;
+          }),
+          scrollableTable: tables.some((table) => table.scrollWidth > table.clientWidth + 1),
+          codeFits: pre.getBoundingClientRect().right <= box.right + 1,
+          scrollableCode: pre.scrollWidth > pre.clientWidth + 1,
+          tableCells: el.querySelectorAll('tbody td').length,
+        };
+      });
+      assert.deepEqual(result, {
+        cardFits: true,
+        viewportFits: true,
+        tablesFit: true,
+        scrollableTable: true,
+        codeFits: true,
+        scrollableCode: true,
+        tableCells: 20,
+      });
+      const wide = card.locator('[data-native-chat-table-scroll]').last();
+      await wide.focus();
+      await wide.hover();
+      await page.mouse.wheel(180, 0);
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll('[data-native-chat-table-scroll]')].some((table) => table.scrollLeft > 0),
+      );
+    };
+    for (const width of [1512, 900, 360]) {
+      await page.setViewportSize({ width, height: 980 });
+      if (!(await input.isVisible())) await page.locator('[data-conversation=dm-work]').click();
+      await inspect();
+      await shot(page, 'message-card-' + theme + '-' + width);
+    }
+    await page.setViewportSize({ width: 1512, height: 980 });
+    await button(page, 'Work Bot 设置').click();
+    await page.locator('[data-bot-panel=settings]').waitFor();
+    await inspect();
+  });
+}
+
+test('任务正文持续增量更新，流式表格不撑开消息，完成后结束输出状态', async (t) => {
+  const page = await open(t);
+  await sendPlan(page, 1);
+  await waitStarts(page, 1);
+  await button(page, '查看派单话题').click();
+  await button(page, '打开工作区对话').click();
+  const task = page.getByRole('region', { name: '工作区对话', exact: true });
+  const output = task.locator('[data-task-output]');
+  const first = '## 增量报告\n\n第一批输出已经到达。\n\n';
+  await page.evaluate((text) => window.botTest.stream(0, text), first);
+  await output.getByText('第一批输出已经到达。').waitFor({ timeout: 2500 });
+  await task.getByRole('status').filter({ hasText: '正在输出' }).waitFor();
+  await task.getByLabel('追加要求').fill('增量更新期间保留草稿');
+  await output.locator('h2').evaluate((el) => {
+    window.streamHeading = el;
+  });
+  const partial = first + '| 模块 | 路径 |\n| --- | --- |\n| Web | src/main.tsx |\n| Admin |';
+  await page.evaluate((text) => window.botTest.stream(0, text), partial);
+  await output.getByRole('table').getByText('Web', { exact: true }).waitFor({ timeout: 2500 });
+  const complete = partial + ' src/admin.tsx |\n\n第二批输出也已经到达。';
+  await page.evaluate((text) => window.botTest.stream(0, text), complete);
+  await output.getByText('第二批输出也已经到达。').waitFor({ timeout: 2500 });
+  assert.equal(await output.locator('h2').evaluate((el) => el === window.streamHeading), true);
+  assert.equal(await output.getAttribute('aria-busy'), 'true');
+  assert.equal(await output.locator('tbody tr').count(), 2);
+  assert.equal(await output.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true);
+  assert.equal(await task.getByLabel('追加要求').inputValue(), '增量更新期间保留草稿');
+  await page.evaluate(() => window.botTest.finish(0));
+  await page.locator('[data-task-output][aria-busy=false]').waitFor();
+  assert.equal(await task.getByRole('status').filter({ hasText: '正在输出' }).count(), 0);
+  assert.equal(await output.getByText('第二批输出也已经到达。').count(), 1);
+  assert.equal(await page.evaluate(() => window.botTest.started.length), 1);
+});
+
+test('消息输入 @ 立即弹出分组面板，键盘选择不发送，点名 Work Bot 仍可普通问答', async (t) => {
+  const page = await open(t);
+  await rail(page, 'messages').click();
+  const input = page.getByRole('textbox', { name: '输入消息', exact: true });
+  await input.click();
+  await page.keyboard.type('@');
+  const list = page.getByRole('listbox', { name: '提及候选' });
+  const tabs = page.getByRole('tablist', { name: '提及分类' });
+  await list.waitFor();
+  assert.deepEqual(await tabs.getByRole('tab').allTextContents(), ['全部', '联系人', '事项', '对话']);
+  assert.equal(await list.getByRole('option', { selected: true }).getAttribute('aria-label'), 'Work Bot');
+  assert.equal(await input.evaluate((el) => document.activeElement === el), true);
+  const box = await page.locator('[data-bot-mentions]').boundingBox();
+  assert.ok(box.y >= 0 && box.y + box.height < (await input.boundingBox()).y);
+  await shot(page, 'mention-simple');
+  await input.press('ArrowDown');
+  assert.equal(await list.getByRole('option', { selected: true }).getAttribute('aria-label'), '前端助手');
+  await input.press('ArrowUp');
+  await input.press('ArrowRight');
+  assert.equal(await tabs.getByRole('tab', { selected: true }).innerText(), '联系人');
+  await input.press('ArrowLeft');
+  await input.press('Enter');
+  await list.waitFor({ state: 'detached' });
+  assert.equal(await input.inputValue(), '@Work Bot ');
+  assert.equal(await page.evaluate(() => window.botTest.lastPost), undefined);
+  assert.equal(await button(page, '生成计划').count(), 0);
+  await page.keyboard.insertText('你是什么模型');
+  await input.press('Enter');
+  await page.getByRole('region', { name: '消息记录' }).getByText('这是 /alpha 的普通回复', { exact: true }).waitFor();
+  const post = await page.evaluate(() => window.botTest.lastPost);
+  assert.equal(post.body, '@Work Bot 你是什么模型');
+  assert.equal(post.plan, undefined);
+  assert.deepEqual(post.mentions, [{ kind: 'profile', id: 'work', label: 'Work Bot', start: 0 }]);
+  assert.equal(await page.evaluate(() => window.botTest.confirmed), 0);
+});
+
+test('提及支持中文与拼音筛选、输入法、光标中间插入、取消及工具栏入口', async (t) => {
+  const page = await open(t, 'dark');
+  await rail(page, 'messages').click();
+  const input = page.getByRole('textbox', { name: '输入消息', exact: true });
+  const list = page.getByRole('listbox', { name: '提及候选' });
+  await input.fill('mail@example.org');
+  assert.equal(await list.count(), 0);
+  await input.fill('请核查');
+  await input.evaluate((el) => el.setSelectionRange(1, 1));
+  await page.keyboard.insertText('＠');
+  await page.keyboard.type('qianduan');
+  const front = list.getByRole('option', { name: '前端助手' });
+  await front.waitFor();
+  assert.equal(await list.getByRole('option').count(), 1);
+  // A real IME consumes the native Enter. Synthetic compositionstart alone
+  // would still let a hardware Enter insert a newline in a bare textarea.
+  await input.evaluate((el) => {
+    el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    for (const ime of [{ isComposing: true }, { keyCode: 229 }, {}]) {
+      const key = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...ime });
+      if (!el.dispatchEvent(key)) throw Error('输入法按键被提及列表拦截');
+    }
+    el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+  });
+  await shot(page, 'mention-dark');
+  assert.equal(await input.inputValue(), '请＠qianduan核查');
+  await front.click();
+  assert.equal(await input.inputValue(), '请@前端助手 核查');
+  assert.equal(await input.evaluate((el) => el.selectionStart), '请@前端助手 '.length);
+  await button(page, '添加内容').click();
+  await page.getByRole('menuitem', { name: /提及助手/ }).click();
+  await list.waitFor();
+  await page.keyboard.insertText('hdzs');
+  await list.getByRole('option', { name: '后端助手' }).waitFor();
+  await input.press('Tab');
+  assert.equal(await input.inputValue(), '请@前端助手 @后端助手 核查');
+  await input.fill('@不存在');
+  await page.getByText('没有匹配的内容', { exact: true }).waitFor();
+  await input.press('Escape');
+  await list.waitFor({ state: 'detached' });
+  assert.equal(await input.inputValue(), '@不存在');
+  await input.fill('@测试');
+  await list.getByRole('option', { name: '测试助手' }).click();
+  assert.equal(await input.inputValue(), '@测试助手 ');
+  await input.fill('@');
+  await list.waitFor();
+  await page.getByLabel('搜索消息', { exact: true }).click();
+  await list.waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => window.botTest.lastPost), undefined);
+});
+
+test('普通问答、创建角色、跨项目草稿和消息、搜索和自定义任务', async (t) => {
+  const page = await open(t);
+  await rail(page, 'messages').click();
+  const input = page.getByRole('textbox', { name: '输入消息', exact: true });
+  await input.fill('解释模块');
+  await input.press('Enter');
+  await page.getByRole('region', { name: '消息记录' }).getByText('这是 /alpha 的普通回复', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.botTest.confirmed), 0);
+  await input.fill('跨项目的草稿');
+  assert.equal(await page.getByRole('combobox', { name: '消息工作区' }).count(), 0);
+  await rail(page, 'workspaces').click();
+  await openWorkspace(page, 'beta');
+  await rail(page, 'messages').click();
+  await page.locator('[data-conversation="dm-work"]').waitFor();
+  await page.getByRole('region', { name: '消息记录' }).getByText('这是 /alpha 的普通回复', { exact: true }).waitFor();
+  assert.equal(await input.inputValue(), '跨项目的草稿');
+  await button(page, '新建助手').click();
+  await page.getByLabel('助手名称').fill('安全审查员');
+  await page.getByLabel('助手职责').fill('核对计划与需求是否一致');
+  await page.locator('[data-agent-launch-picker-trigger]').click();
+  await page.locator('[data-agent-launch-picker]').getByRole('button', { name: '高', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await shot(page, 'role');
+  await button(page, '保存助手').click();
+  await page.getByRole('heading', { name: '安全审查员', exact: true }).first().waitFor();
+  await page.getByLabel('搜索消息', { exact: true }).fill('安全审查员');
+  await page.waitForFunction(() => document.querySelectorAll('[data-conversation]').length === 1);
+  await page.getByLabel('搜索消息', { exact: true }).fill('');
+  await input.fill('检查项目');
+  await button(page, '添加内容').click();
+  await page.getByRole('menuitem', { name: '自定义任务' }).click();
+  await page.getByRole('combobox', { name: '执行工作区' }).click();
+  await page.getByRole('option', { name: /alpha/ }).click();
+  await page.getByRole('button', { name: /添加任务/ }).click();
+  await page.getByLabel('任务 2 要求').fill('排查风险');
+  await page.getByLabel('任务 2 依赖 1').click();
+  await page.getByRole('combobox', { name: '任务 2 权限' }).click();
+  await page.getByRole('option', { name: '允许编辑' }).click();
+  await shot(page, 'editor');
+  await page.getByLabel('任务 1 要求').fill('审查项目');
+  await button(page, '开始执行').click();
+  await waitStarts(page, 1);
+  assert.equal(await page.evaluate(() => window.botTest.customScope.workspacePath), '/alpha');
+  await button(page, '查看派单话题').click();
+  await page.locator('summary').filter({ hasText: '执行计划' }).click();
+  await page.locator('[data-bot-plan]').getByText('审查项目', { exact: true }).waitFor();
+  const plan = await page.evaluate(() => window.botTest.plans.at(-1));
+  assert.equal(plan.revision, 1);
+  assert.equal(plan.steps[0].profile.effort, 'high');
+  assert.equal(plan.steps[0].permission, 'read');
+  assert.equal(plan.steps[1].permission, 'edit');
+  assert.deepEqual(plan.steps[1].dependsOn, [0]);
+  assert.equal(await page.evaluate(() => window.botTest.started.length), 1);
+});
+
+test('简报按 2 → 1 → 1 执行、回传原话题，另行预览确认定时并可暂停', async (t) => {
+  const page = await open(t);
+  await dispatch(page, 0);
+  await waitStarts(page, 2);
+  await page.locator('[data-bot-pane]:visible').nth(1).waitFor();
+  assert.equal(await page.locator('[data-bot-pane]').count(), 2);
+  await page.evaluate(() => window.botTest.finish(0));
+  await page.locator('[data-bot-pane="dispatch0"][data-task-status=completed]').waitFor();
+  assert.equal(await pane(page, 2).count(), 0);
+  await page.evaluate(() => window.botTest.finish(1));
+  await waitStarts(page, 3);
+  await page.evaluate(() => window.botTest.finish(2));
+  await waitStarts(page, 4);
+  await page.evaluate(() => window.botTest.finish(3));
+  await page.locator('[data-bot-queue]').waitFor({ state: 'detached' });
+  await button(group(page, 3), '查看所属话题').click();
+  await page
+    .getByText(/已完成简报，包含 8 条资料/)
+    .first()
+    .waitFor();
+  await button(page, '预览定时计划').click();
+  await button(page, '确认创建').waitFor();
+  assert.equal(await page.evaluate(() => window.botTest.timed), 0);
+  await shot(page, 'schedule');
+  await button(page, '确认创建').click();
+  const receipt = page.getByRole('region', { name: '话题任务记录' }).locator('[data-bot-schedule-receipt]');
+  await receipt.waitFor();
+  assert.match(await receipt.innerText(), /定时任务已创建。/);
+  assert.match(await receipt.innerText(), /工作日|周一至周五/);
+  assert.match(await receipt.innerText(), /0 9 [*] [*] 1-5/);
+  assert.match(await receipt.innerText(), /下次执行/);
+  assert.match(await receipt.innerText(), /只读/);
+  await shot(page, 'schedule-success');
+  await button(receipt, '暂停定时').click();
+  await page.getByRole('region', { name: '话题任务记录' }).getByText('定时已暂停', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.botTest.timed), 1);
+});
+
+test('窄窗口只显示列表时不清除未读，展开会话后标为已读', async (t) => {
+  const page = await open(t);
+  await rail(page, 'messages').click();
+  await page.getByRole('textbox', { name: '输入消息', exact: true }).waitFor();
+  await page.setViewportSize({ width: 610, height: 780 });
+  const row = page.locator('[data-conversation="dm-work"]');
+  const badge = row.getByLabel('1 条未读');
+  await row.waitFor();
+  await page.getByRole('textbox', { name: '输入消息', exact: true }).waitFor({ state: 'hidden' });
+  await page.evaluate(() => window.botTest.incoming());
+  await badge.waitFor();
+  await page.locator('main[aria-label="消息"] [data-slot="message"]').waitFor({ state: 'attached' });
+  await frame(page);
+  assert.equal(await badge.count(), 1);
+  await page.setViewportSize({ width: 1280, height: 780 });
+  await page.getByRole('region', { name: '消息记录' }).getByText('等待查看的私信').waitFor();
+  await badge.waitFor({ state: 'detached', timeout: 2500 });
+});
+
+test('翻看定时历史时收到新结果，保留整组旧记录，查看原派发不会再次启动', async (t) => {
+  const page = await open(t);
+  await dispatch(page, 2);
+  await waitStarts(page, 2);
+  await page.evaluate(() => {
+    const state = window.botTest;
+    [0, 1].forEach(state.finish);
+    const run = (n) =>
+      state.tasks.map((task, i) => ({
+        ...task,
+        createdAt: task.createdAt + 1000 * n,
+        scheduled: n > 0,
+        prompt: '第 ' + n + ' 轮第 ' + (i + 1) + ' 项',
+        ref: { runId: 'older-' + n, taskId: 'task-' + n + '-' + i, dispatchId: 'dispatch-' + n + '-' + i },
+        owner: false,
+      }));
+    state.archive = [3, 2, 1, 0].flatMap(run);
+    state.runPage = { tasks: [...run(2), ...run(1)], moreTasks: true };
+    state.olderRuns = async (topic, before) => {
+      if (topic !== state.tasks[0].topicId || before !== 'older-1') throw Error('运行游标错误');
+      state.runPage = { tasks: [...run(3), ...run(2)], moreTasks: true };
+      state.notify();
+      return new Promise((resolve) => {
+        state.releasePage = () => resolve({ tasks: run(0), more: false });
+      });
+    };
+  });
+  // The queue strip disappears on completion and shifts this button up.
+  // Open history after both terminal updates have reached the workbench.
+  await page.locator('[data-bot-queue]').waitFor({ state: 'detached' });
+  await page.locator('[data-bot-pane][data-task-status=completed]').nth(1).waitFor();
+  await button(group(page, 0), '查看所属话题').click();
+  await button(page, '加载更早的运行记录').click();
+  await page
+    .getByText(/第 3 轮第 1 项/)
+    .first()
+    .waitFor();
+  await page.evaluate(() => window.botTest.releasePage());
+  const list = page.getByRole('region', { name: '话题任务记录' });
+  await list.locator('summary').filter({ hasText: '执行任务' }).click();
+  assert.equal(await list.locator('summary').filter({ hasText: '已完成 2/2' }).count(), 4);
+  assert.equal(await button(list, '加载更早的运行记录').count(), 0);
+  await button(list.locator('li').filter({ hasText: '第 0 轮第 2 项' }), '查看记录').click();
+  await page.locator('[data-bot-pane="dispatch-0-1"]').getByText('已完成 第 0 轮第 2 项').waitFor();
+  assert.equal(await page.evaluate(() => window.botTest.started.length), 2);
+});
+
+test('远程窗口没有消息入口且不读取本机私信', async (t) => {
+  const { page, url } = await previewPage(t);
+  await page.addInitScript({
+    content:
+      '(' +
+      desktop +
+      ")({theme:'light',agent:'codex'}); window.botReads=[]; const call=window.mygo.callWith;window.mygo.callWith=async(method,args,...options)=>{if(method.startsWith('BotService.'))window.botReads.push(method);if(method==='RemoteService.Call')return JSON.stringify(await call('AppService.'+args[0][0].toUpperCase()+args[0].slice(1),JSON.parse(args[1])));return call(method,args,...options)};",
+  });
+  await page.goto(url + '?remote=worker');
+  await rail(page, 'workspaces').waitFor();
+  assert.equal(await rail(page, 'messages').count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.botReads), []);
+});
+
+test('翻页后收到新消息保留完整历史，断线期间跨过一页仍可回溯', async (t) => {
+  const page = await open(t);
+  await rail(page, 'messages').click();
+  await page.getByRole('textbox', { name: '输入消息', exact: true }).waitFor();
+  const count = (n) => page.waitForFunction((total) => document.querySelectorAll('[data-slot=message]').length === total, n);
+  const previous = button(page, '加载更早的消息');
+  await page.evaluate(() => window.botTest.appendMessages(106));
+  await count(100);
+  await previous.click();
+  await count(106);
+  await page.evaluate(() => window.botTest.appendMessages(3));
+  await count(109);
+  await page.evaluate(() => window.botTest.appendMessages(101));
+  await count(100);
+  await previous.click();
+  await count(200);
+  await previous.click();
+  await count(210);
+  assert.deepEqual(
+    await page.locator('[data-slot=bubble-content]').allTextContents(),
+    Array.from({ length: 210 }, (_, i) => '私信记录 ' + (i + 1)),
+  );
+});
+
+const briefTitle =
+  '用全网数据拉今天 Hacker News 和 GitHub 上关于 AI 编程工具最热的内容，挑最值得看的 8 条，每条一句话说清是什么、附上链接，做成一份简报直接回复在这里。做完问我要不要每个工作日早上 9 点都给我一份。 —— From DM · 测试 [usr_fixture]';
+function botSessions(count = 5) {
+  const agents = ['codex', 'claude', 'pi', 'antigravity'];
+  return Array.from({ length: count }, (_, i) => {
+    const agent = agents[i % agents.length];
+    const title = i === 0 ? briefTitle : i === 1 || i === 3 ? '核对依赖' : '会话记录 ' + i;
+    const messages = Array.from({ length: 7 }, (_, j) => ({
+      role: j === 1 ? 'tool' : j % 2 ? 'user' : 'assistant',
+      text: '原会话摘要 ' + i + '-' + j + ' —— From DM · 测试用户 [usr_fixture]',
+    }));
+    return {
+      id: agent + ':' + i,
+      agent,
+      title,
+      firstPrompt: title,
+      preview: messages.at(-1).text,
+      previewRole: 'assistant',
+      messages,
+      messageCount: messages.length,
+      model: 'test',
+      projectPath: i === 1 ? '/alpha' : '/beta',
+      projectName: i === 1 ? 'alpha' : 'beta',
+      filePath: '',
+      createdAt: Date.now() - 5000 - i,
+      updatedAt: Date.now() - i * 1000,
+    };
+  });
+}
+async function archiveSession(page, id) {
+  await page.evaluate((id) => {
+    const key = 'work:session-archive:v1';
+    const newValue = JSON.stringify({ ...JSON.parse(localStorage.getItem(key) || '{}'), [id]: id });
+    localStorage.setItem(key, newValue);
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue }));
+  }, id);
+  await frame(page);
+}
+
+test('对话提及跨项目仅列未归档智能体，紧凑标签、处理详情和成功回复保持原会话', async (t) => {
+  const history = botSessions();
+  for (const [i, projectPath] of ['', '/removed', '/alpha-other', '/alpha/sub'].entries()) {
+    history.push({ ...history[0], projectPath, id: 'codex:outside-' + i, title: '外部记录 ' + i, updatedAt: Date.now() + 1000 });
+  }
+  const page = await open(t, 'light', history);
+  await archiveSession(page, 'codex:4');
+  await rail(page, 'messages').click();
+  const input = page.getByRole('textbox', { name: '输入消息', exact: true });
+  await input.fill('@');
+  const tabs = page.getByRole('tablist', { name: '提及分类' });
+  const list = page.getByRole('listbox', { name: '提及候选' });
+  const option = list.getByRole('option', { name: 'AI 编程工具热门简报', exact: true });
+  await option.waitFor();
+  assert.doesNotMatch(await list.innerText(), /外部记录/);
+  await tabs.getByRole('tab', { name: '对话' }).click();
+  assert.deepEqual(await list.locator('[data-mention-agent]').evaluateAll((rows) => rows.map((el) => el.dataset.mentionAgent)), [
+    'codex',
+    'claude',
+    'pi',
+    'antigravity',
+  ]);
+  assert.equal(await list.getByRole('option', { name: '核对依赖' }).count(), 2);
+  assert.doesNotMatch(await list.innerText(), /From DM|usr_fixture|Work Bot|会话记录 4|外部记录/);
+  await shot(page, 'mention-conversation');
+  await input.fill('@外部记录');
+  await list.getByText('没有匹配的内容').waitFor();
+  await input.fill('@');
+  await input.pressSequentially('github');
+  await option.waitFor();
+  assert.equal(await list.getByRole('option').count(), 1);
+  await input.press('Enter');
+  assert.equal(await input.inputValue(), '@对话「AI 编程工具热门简报」 ');
+  assert.equal(await page.locator('[data-bot-highlights] [data-mention=conversation]').count(), 1);
+  await page.evaluate(() => (window.botTest.delaySend = true));
+  await input.press('Enter');
+  const region = page.getByRole('region', { name: '消息记录' });
+  const chip = button(region, '打开对话「AI 编程工具热门简报」');
+  await chip.waitFor();
+  const progress = region.locator('[data-bot-activity=pending]');
+  await progress.waitFor();
+  await region.getByText('正在回复', { exact: true }).waitFor();
+  assert.match(await region.locator('[data-bot-quote]').innerText(), /@对话\[AI 编程工具热门简报\]/);
+  assert.doesNotMatch(await region.innerText(), /From DM|usr_fixture|Hacker News/);
+  assert.ok((await chip.boundingBox()).width < 230);
+  assert.match(await progress.innerText(), /步骤 5[\s\S]*命令 1[\s\S]*搜索 1/);
+  await shot(page, 'reply-active');
+  await progress.locator('summary').click();
+  assert.equal(await progress.getByRole('listitem').count(), 5);
+  const post = await page.evaluate(() => window.botTest.lastPost);
+  assert.equal(post.sessions.length, 1);
+  assert.equal(post.sessions[0].id, 'codex:0');
+  assert.equal(post.sessions[0].projectPath, '/beta');
+  assert.deepEqual(
+    post.sessions[0].messages.map((m) => m.text),
+    [3, 4, 5, 6].map((n) => '原会话摘要 0-' + n),
+  );
+  assert.doesNotMatch(JSON.stringify(post), /From DM|usr_fixture|filePath/);
+  await page.evaluate(() => {
+    window.botTest.delaySend = false;
+    window.botTest.releaseSend();
+  });
+  await region.getByText('这是 /alpha 的普通回复').waitFor();
+  await progress.waitFor({ state: 'detached' });
+  assert.equal(await region.locator('[data-slot=message]').count(), 2);
+  const completed = region.locator('[data-bot-activity=finished]');
+  await completed.locator('summary').click();
+  assert.equal(await completed.getByRole('listitem').count(), 5);
+  await shot(page, 'reply-complete');
+  assert.equal(await page.evaluate(() => window.botTest.started.length), 0);
+  await chip.click();
+  await page.locator('main[aria-label="消息"]').waitFor({ state: 'detached' });
+  await page
+    .getByText(/原会话摘要 0-6/)
+    .first()
+    .waitFor();
+});
+
+test('已添加项目的对话全部归档后，空列表不回退到其他目录、私信或话题', async (t) => {
+  const [only, outside] = botSessions(2);
+  const page = await open(t, 'light', [only, { ...outside, projectPath: '/not-added' }]);
+  await archiveSession(page, only.id);
+  await rail(page, 'messages').click();
+  const input = page.getByRole('textbox', { name: '输入消息', exact: true });
+  await input.fill('@');
+  await page.getByRole('tablist', { name: '提及分类' }).getByRole('tab', { name: '对话' }).click();
+  const list = page.getByRole('listbox', { name: '提及候选' });
+  await list.getByText('已添加的项目中暂无未归档对话').waitFor();
+  assert.equal(await list.getByRole('option').count(), 0);
+});
+
+test('对话候选支持长列表和同名定位，选中后归档不再向模型发送', async (t) => {
+  const page = await open(t, 'dark', botSessions(380));
+  await rail(page, 'messages').click();
+  const input = page.getByRole('textbox', { name: '输入消息', exact: true });
+  await input.fill('@');
+  const list = page.getByRole('listbox', { name: '提及候选' });
+  await input.press('ArrowLeft');
+  await list.getByRole('option', { name: 'AI 编程工具热门简报' }).waitFor();
+  assert.ok((await list.getByRole('option').count()) < 60);
+  await input.press('ArrowUp');
+  await list.getByRole('option', { name: '会话记录 379', selected: true }).waitFor();
+  await shot(page, 'mentions-virtual-dark');
+  await input.press('ArrowDown');
+  await list.getByRole('option', { name: 'AI 编程工具热门简报', selected: true }).waitFor();
+  await list.getByRole('option', { name: '核对依赖' }).last().click();
+  await archiveSession(page, 'antigravity:3');
+  await input.press('Enter');
+  await page.getByRole('alert').filter({ hasText: '已归档' }).waitFor();
+  assert.equal(await input.inputValue(), '@对话「核对依赖」 ');
+  assert.equal(await page.evaluate(() => window.botTest.lastPost), undefined);
+});
+
+test('消息分类与显式话题未读筛选不抢焦点，任务仅在收件箱显示并由助手指示执行状态', async (t) => {
+  const page = await open(t);
+  await rail(page, 'messages').click();
+  const tabs = page.getByRole('tablist', { name: '消息分类' });
+  await tabs.waitFor();
+  assert.deepEqual(await tabs.getByRole('tab').allTextContents(), ['全部', '私信', '话题']);
+  await tabs.getByRole('tab', { name: '话题' }).click();
+  await page.getByText('暂无话题', { exact: true }).waitFor();
+  await shot(page, 'topics-empty');
+  await tabs.getByRole('tab', { name: '私信' }).click();
+  const field = page.getByRole('textbox', { name: '输入消息', exact: true });
+  await page.evaluate(() => (window.botTest.delaySend = true));
+  await field.fill('1 个并行任务');
+  await field.press('Enter');
+  await page.getByText('正在回复', { exact: true }).waitFor();
+  await page.locator('[data-conversation=dm-role0]').click();
+  await field.fill('不抢焦点');
+  await page.evaluate(() => {
+    window.botTest.delaySend = false;
+    window.botTest.releaseSend();
+  });
+  await waitStarts(page, 1);
+  const front = page.locator('[data-conversation=dm-role0]');
+  await front.locator('[aria-label=工作中]').waitFor();
+  assert.equal(await page.locator('[data-conversation^=topic-]').count(), 0);
+  await page.evaluate(() => window.botTest.approval(0));
+  await front.locator('[aria-label=等待批准]').waitFor();
+  await page.evaluate(() => {
+    window.botTest.tasks[0].status = 'running';
+    window.botTest.notify();
+  });
+  await front.locator('[aria-label=工作中]').waitFor();
+  await page.evaluate(() => window.botTest.finish(0));
+  await front.locator('[aria-label=工作中]').waitFor({ state: 'detached' });
+  assert.equal(await field.inputValue(), '不抢焦点');
+  assert.equal(await page.locator('[data-conversation][aria-current=true]').getAttribute('data-conversation'), 'dm-role0');
+  const history = page.getByRole('region', { name: '消息记录', exact: true });
+  await field.fill('主动开启话题');
+  await field.press('Enter');
+  const reply = history.locator('[data-slot=message]').filter({ hasText: '这是 /alpha 的普通回复' });
+  await button(reply, '在话题中回复').click();
+  const workspace = page.locator('[data-bot-workspace-topic]');
+  await workspace.waitFor();
+  const id = await workspace.getAttribute('data-bot-workspace-topic');
+  await button(workspace, '关闭话题').click();
+  await page.evaluate((id) => window.botTest.incomingTopic(id), id);
+  await tabs.getByRole('tab', { name: '话题' }).click();
+  const sub = page.getByRole('radiogroup', { name: '话题筛选' });
+  await sub.getByText('未读').click();
+  const topic = page.locator('[data-conversation="' + id + '"]');
+  await topic.waitFor();
+  assert.equal(await topic.locator('time').count(), 1);
+  await topic.click();
+  await page.getByText('暂无未读话题', { exact: true }).waitFor();
+  await sub.getByText('全部').click();
+  await topic.waitFor();
+  await tabs.getByRole('tab', { name: '全部' }).click();
+  await page.locator('[data-conversation=dm-work]').click();
+  await page.locator('[data-bot-dispatch-update]').getByText('执行结果', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.botTest.started.length), 1);
+});
+
+test('迁移 · 粘贴同名对话时明确选择，允许仅发送文字', async (t) => {
+  const page = await open(t, 'light', botSessions(12));
+  await rail(page, 'messages').click();
+  const input = page.getByRole('textbox', { name: '输入消息', exact: true });
+  await input.fill('@对话「核对依赖」 请说明进度');
+  await input.press('Enter');
+  const picker = page.getByLabel('选择同名对话');
+  await picker.waitFor();
+  assert.equal(await page.evaluate(() => window.botTest.lastPost), undefined);
+  await shot(page, 'bot-ambiguous');
+  await picker.getByRole('button', { name: /antigravity/ }).click();
+  await input.press('Enter');
+  await page.waitForFunction(() => window.botTest.lastPost?.sessions?.length === 1);
+  assert.equal(await page.evaluate(() => window.botTest.lastPost.sessions[0].id), 'antigravity:3');
+  await input.fill('@对话「核对依赖」 只发送文字');
+  await button(page, '发送消息').click();
+  await button(picker, '未选引用按文字发送').click();
+  await page.waitForFunction(() => window.botTest.lastPost?.body.endsWith('只发送文字'));
+  assert.deepEqual(await page.evaluate(() => window.botTest.lastPost.sessions), []);
+});
+
+for (const { windows, autoHide, sidebarWidth } of [
+  { windows: false, autoHide: true, sidebarWidth: 200 },
+  { windows: false, autoHide: false, sidebarWidth: 420 },
+  { windows: true, autoHide: false, sidebarWidth: 420 },
+])
+  test('迁移 · 消息页保留窗口按钮和自定义工作区宽度 ' + (windows ? 'Windows' : 'Mac') + ' ' + sidebarWidth, async (t) => {
+    const { page, url } = await previewPage(t);
+    await page.addInitScript({ content: '(' + desktop + ")({theme:'light',agent:'codex'}); (" + host + ")('light');" });
+    await page.addInitScript(
+      ({ windows, autoHide, sidebarWidth }) => {
+        if (windows) Object.defineProperty(navigator, 'platform', { value: 'Win32', configurable: true });
+        localStorage.setItem('work:app-rail', JSON.stringify({ autoHide }));
+        const key = 'work-shell-preferences';
+        const prefs = JSON.parse(localStorage.getItem(key));
+        localStorage.setItem(key, JSON.stringify({ ...prefs, sidebarWidth }));
+      },
+      { windows, autoHide, sidebarWidth },
+    );
+    await page.setViewportSize({ width: 1512, height: 850 });
+    await page.goto(url);
+    const workspace = page.locator('[data-sidebar-content-shell]');
+    await workspace.waitFor();
+    if (windows) await page.evaluate(() => document.documentElement.style.setProperty('--mygo-titlebar-inset-right', '138px'));
+    const original = await workspace.boundingBox();
+    if (autoHide) await page.mouse.move(3, 140);
+    await rail(page, 'messages').click();
+    const main = page.getByRole('main', { name: '消息' });
+    const list = main.getByLabel('消息列表', { exact: true });
+    await main.getByLabel('输入消息', { exact: true }).waitFor();
+    await page.mouse.move(670, 500);
+    if (autoHide)
+      await page.waitForFunction(() => document.querySelector('nav[aria-label="应用导航"]').getBoundingClientRect().right <= 0);
+    const opened = await list.boundingBox();
+    const problems = [];
+    if (original.x !== opened.x || original.width !== opened.width || original.width !== sidebarWidth)
+      problems.push(['width', original.width, opened.width]);
+    const toggle = button(main, '切换消息右侧栏');
+    const check = async (width, state) => {
+      const misses = await page.evaluate(() => {
+        const controls = document.querySelectorAll(
+          '[data-titlebar-left] button, [data-rail-page-header]>span, [data-rail-page-header] h2, [data-rail-page-header] span[title], [data-rail-page-header] button, [data-bot-sidebar] .app-right-header button',
+        );
+        const result = [];
+        const right =
+          window.innerWidth -
+          parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--mygo-titlebar-inset-right') || '0');
+        for (const item of controls) {
+          if (!item.getClientRects().length) continue;
+          const r = item.getBoundingClientRect();
+          if (
+            r.width < 1 ||
+            (r.top < 36 && r.right > right + 0.1) ||
+            (!item.disabled && !item.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)))
+          )
+            result.push([item.ariaLabel || item.textContent || 'avatar', Math.round(r.x), Math.round(r.width)]);
+        }
+        return result;
+      });
+      if (misses.length) problems.push([width, state, misses]);
+    };
+    for (const width of [1512, 1170, 1030, 990, 820, 768, 740, 690, 560, 450, 390, 320]) {
+      await page.setViewportSize({ width, height: 720 });
+      await frame(page);
+      await check(width, 'collapsed');
+      await toggle.click();
+      await main.locator('[data-bot-panel]').waitFor();
+      await check(width, 'shown');
+      await toggle.click();
+    }
+    assert.deepEqual(problems, []);
+  });
+
+test('Work Bot 显示插件来源、范围和工单，插件内容按纯文本展示', async (t) => {
+  const page = await open(t);
+  await rail(page, 'messages').click();
+  await page.evaluate(() => {
+    window.botTest.pluginResult = {
+      source: 'ttt-white.tapd',
+      scope: '示例项目 · 插件全部迭代（不含待规划） · 与我相关的需求',
+      partial: false,
+      items: [
+        {
+          id: '1001',
+          title: '支持按迭代筛选需求',
+          status: '进行中',
+          priority: '高',
+          owner: '示例用户',
+          iterationName: '十二月迭代',
+        },
+        {
+          id: '1002',
+          title: '完善工作区的搜索体验',
+          status: '待评审',
+          priority: '中',
+          owner: '示例用户',
+          iterationName: '一月迭代',
+        },
+      ],
+    };
+  });
+  const field = page.getByRole('textbox', { name: '输入消息', exact: true });
+  await field.fill('tapd 有哪些需求和我有关');
+  await field.press('Enter');
+  const card = page.getByRole('region', { name: '插件查询结果' });
+  await card.getByText('ttt-white.tapd').waitFor();
+  await card.getByText(/与我相关的需求/).waitFor();
+  await card.getByText(/十二月迭代/).waitFor();
+  assert.equal(await card.getByRole('listitem').count(), 2);
+  await shot(page, 'work-plugin-tapd');
+  await page.evaluate(() => {
+    const result = window.botTest.pluginResult;
+    result.partial = true;
+    result.items[0].title = '[工单](https://example.org)' + 'x'.repeat(160);
+  });
+  await field.fill('再查一次');
+  await field.press('Enter');
+  await card
+    .last()
+    .getByText(/仅展示已读取/)
+    .waitFor();
+  await card
+    .last()
+    .getByText(/\[工单\]/)
+    .waitFor();
+  assert.equal(await card.locator('a').count(), 0);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.locator('[data-conversation="dm-work"]:visible').click();
+  await card.last().waitFor();
+  assert.ok(await card.last().evaluate((e) => e.scrollWidth <= e.clientWidth + 1));
+});
+
+test('Bot 长回复和处理步骤展开时保持阅读位置，收起时按钮留在原处', async (t) => {
+  const page = await open(t);
+  await rail(page, 'messages').click();
+  const field = page.getByRole('textbox', { name: '输入消息', exact: true });
+  await field.waitFor();
+  await page.evaluate(() => {
+    window.botTest.appendMessages(12);
+    window.botTest.answer = Array.from({ length: 80 }, (_, i) => '第 ' + i + ' 段测试正文').join('\n\n');
+  });
+  await field.fill('详细说明');
+  await field.press('Enter');
+  const view = page.getByRole('region', { name: '消息记录' });
+  const more = button(view, '展开全文');
+  await more.waitFor();
+  await frame(page);
+  const check = async (target) => {
+    const offsets = await target.evaluate(async (el) => {
+      const view = el.closest('[role="region"]');
+      const values = [view.scrollTop];
+      el.click();
+      for (let i = 0; i < 8; i++) {
+        await new Promise(requestAnimationFrame);
+        values.push(view.scrollTop);
+      }
+      return values;
+    });
+    assert.ok(Math.max(...offsets) - Math.min(...offsets) <= 1, JSON.stringify(offsets));
+  };
+  await check(more);
+  const less = button(view, '收起全文');
+  await less.scrollIntoViewIfNeeded();
+  const top = await less.evaluate((el) => el.getBoundingClientRect().top);
+  await less.click();
+  await frame(page);
+  assert.ok(Math.abs((await more.evaluate((el) => el.getBoundingClientRect().top)) - top) < 2);
+  const details = view.locator('[data-bot-activity] summary');
+  await check(details);
+  await check(details);
+  await check(more);
+  await button(page, '跳到最新消息').click();
+  await frame(page);
+  await page.evaluate(() => window.botTest.incoming());
+  await view.getByText('等待查看的私信').waitFor();
+  await frame(page);
+  assert.ok(await view.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop <= 1));
+  for (const target of [less, more, less]) await target.evaluate((el) => el.click());
+  await frame(page);
+  assert.equal(await more.getAttribute('aria-expanded'), 'false');
+});
+
+test('消息设置、引用回复、右侧工作区话题和助手管理', async (t) => {
+  const page = await open(t);
+  await rail(page, 'messages').click();
+  const input = page.getByRole('textbox', { name: '输入消息', exact: true });
+  await input.fill('第一条消息');
+  await button(page, '发送消息').click();
+  const history = page.getByRole('region', { name: '消息记录', exact: true });
+  await history.getByText('这是 /alpha 的普通回复', { exact: true }).waitFor();
+  const header = page.locator('[data-rail-page-header]');
+  assert.equal(await button(header, '关闭消息').count(), 0);
+  await button(header, '更多').click();
+  await page.getByRole('menuitem', { name: '聊天设置', exact: true }).hover();
+  const settings = page.locator('[data-native-chat-settings-menu]');
+  await settings.waitFor();
+  const initial = Number.parseInt(await settings.locator('[data-chat-font-size-value]').textContent());
+  await settings.getByRole('menuitem', { name: '增大字体大小' }).click();
+  assert.equal(
+    await page.locator('[data-bot-thread]').evaluate((el) => getComputedStyle(el).getPropertyValue('--chat-font-size').trim()),
+    initial + 1 + 'px',
+  );
+  await settings.getByRole('menuitemradio', { name: '全宽', exact: true }).click();
+  assert.equal(await page.locator('[data-bot-thread]').getAttribute('data-native-chat-width'), 'full');
+  await input.click();
+  await input.fill('保留的私信草稿');
+  const reply = history.locator('[data-slot=message]').filter({ hasText: '这是 /alpha 的普通回复' });
+  await reply.hover();
+  const bubbleBox = await reply.locator('[data-slot=bubble]').boundingBox();
+  const actionBox = await reply.locator('[data-bot-message-actions]').boundingBox();
+  assert.ok(actionBox.y >= bubbleBox.y + bubbleBox.height - 1);
+  assert.ok(Math.abs(actionBox.x - bubbleBox.x) <= 1);
+  await button(reply, '回复').click();
+  const strip = page.getByRole('group', { name: '正在回复的消息' });
+  await strip.waitFor();
+  assert.match(await strip.textContent(), /回复 Work Bot/);
+  assert.equal(await input.inputValue(), '保留的私信草稿');
+  await input.fill('针对这条补充');
+  await button(page, '发送消息').click();
+  await page.waitForFunction(() => !!window.botTest.lastPost.replyTo);
+  const replyTo = await page.evaluate(() => window.botTest.lastPost.replyTo);
+  await history
+    .locator('[data-bot-quote="' + replyTo + '"]')
+    .first()
+    .waitFor();
+  await input.fill('主对话仍未发送的草稿');
+  const firstReply = history.locator('[data-slot=message]').filter({ hasText: '这是 /alpha 的普通回复' }).first();
+  await firstReply.hover();
+  await button(firstReply, '在话题中回复').click();
+  // The workspace is a labelled section and exposes the normal ChatPane.
+  const workspacePanel = page.locator('[data-bot-workspace-topic]');
+  await workspacePanel.waitFor();
+  assert.equal(await input.inputValue(), '主对话仍未发送的草稿');
+  const topicId = await workspacePanel.getAttribute('data-bot-workspace-topic');
+  const prompt = workspacePanel.locator('[data-native-chat-prompt-editor]');
+  await prompt.fill('在智能体中继续追问');
+  await button(workspacePanel, '发送').click();
+  await page.waitForFunction(() => window.requests.length === 1);
+  const sent = await page.evaluate(() => window.requests[0]);
+  assert.ok(JSON.stringify(sent).includes('这是 /alpha 的普通回复'));
+  assert.ok(JSON.stringify(sent).includes('在智能体中继续追问'));
+  await prompt.fill('工作区草稿');
+  await prompt.evaluate((el) => {
+    window.botWorkspacePrompt = el;
+  });
+  for (const name of ['私信', '话题', '全部']) await page.getByRole('tab', { name, exact: true }).click();
+  assert.equal(await prompt.evaluate((el) => window.botWorkspacePrompt === el), true);
+  assert.equal(await prompt.innerText(), '工作区草稿');
+  await shot(page, 'messages-workspace-topic');
+  await button(workspacePanel, '关闭话题').click();
+  await firstReply.hover();
+  await button(firstReply, '在话题中回复').click();
+  await workspacePanel.waitFor();
+  assert.equal(await workspacePanel.getAttribute('data-bot-workspace-topic'), topicId);
+  assert.equal(await prompt.innerText(), '工作区草稿');
+  await button(workspacePanel, '关闭话题').click();
+  const topicRow = page.locator('[data-conversation="' + topicId + '"]');
+  await topicRow.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '重命名话题', exact: true }).click();
+  await page.getByLabel('话题名称', { exact: true }).fill('我的后续讨论');
+  const rename = page.locator('[data-action-popover][aria-label="重命名话题"]');
+  await rename.waitFor();
+  assert.equal(await page.locator('[data-slot=dialog-overlay]').count(), 0);
+  await button(rename, '保存').click();
+  await topicRow.getByText('我的后续讨论', { exact: true }).waitFor();
+  await topicRow.click();
+  await workspacePanel.waitFor();
+  assert.equal(await prompt.innerText(), '工作区草稿');
+  await button(workspacePanel, '关闭话题').click();
+  await topicRow.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '删除话题', exact: true }).click();
+  await button(page.getByRole('dialog'), '删除').click();
+  await topicRow.waitFor({ state: 'detached' });
+  await button(header, '更多').click();
+  await page.getByRole('menuitem', { name: '编辑助手', exact: true }).click();
+  const editor = page.getByRole('region', { name: '编辑助手', exact: true });
+  await editor.waitFor();
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  await shot(page, 'messages-profile-panel');
+  assert.equal(await input.inputValue(), '主对话仍未发送的草稿');
+  await button(editor, '取消').click();
+  await page.locator('[data-conversation=dm-role0]').click();
+  await button(header, '更多').click();
+  await page.getByRole('menuitem', { name: '删除助手', exact: true }).click();
+  await button(page.getByRole('dialog'), '删除').click();
+  await page.locator('[data-conversation=dm-role0]').waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => window.botTest.deletedBot), 'role0');
+});
+
+test('消息右侧面板适配深色和窄窗口，收起后保留主对话草稿', async (t) => {
+  const page = await open(t, 'dark');
+  await rail(page, 'messages').click();
+  const input = page.getByRole('textbox', { name: '输入消息', exact: true });
+  await input.fill('用于面板的原消息');
+  await button(page, '发送消息').click();
+  const reply = page
+    .getByRole('region', { name: '消息记录' })
+    .locator('[data-slot=message]')
+    .filter({ hasText: '这是 /alpha 的普通回复' });
+  await reply.waitFor();
+  await input.fill('保持这个草稿');
+  for (const width of [900, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    await frame(page);
+    if (!(await input.isVisible())) await page.locator('[data-conversation=dm-work]').click();
+    await reply.hover();
+    await button(reply, '在话题中回复').click();
+    const workspacePanel = page.locator('[data-bot-workspace-topic]');
+    await workspacePanel.locator('[data-native-chat-prompt-editor]').waitFor();
+    const box = await workspacePanel.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= width + 1);
+    assert.ok(box.height > 300);
+    await shot(page, 'messages-topic-dark-' + width);
+    await button(workspacePanel, '关闭话题').click();
+    assert.equal(await input.inputValue(), '保持这个草稿');
+    await button(page.locator('[data-rail-page-header]'), '更多').click();
+    await page.getByRole('menuitem', { name: '编辑助手', exact: true }).click();
+    const editor = page.getByRole('region', { name: '编辑助手', exact: true });
+    await editor.waitFor();
+    const saveBox = await button(editor, '保存助手').boundingBox();
+    assert.ok(saveBox.x >= 0 && saveBox.x + saveBox.width <= width + 1 && saveBox.y + saveBox.height <= 800);
+    await shot(page, 'messages-profile-dark-' + width);
+    await button(editor, '取消').click();
+    assert.equal(await input.inputValue(), '保持这个草稿');
+    assert.equal(await page.locator('main[aria-label=消息]').evaluate((el) => el.scrollWidth > el.clientWidth), false);
+  }
+});
+
+test('助手配置复用联动选择器，支持跨智能体搜索、推理强度和窄屏', async (t) => {
+  const page = await open(t);
+  await rail(page, 'messages').click();
+  await button(page, '新建助手').click();
+  const editor = page.getByRole('region', { name: '新建助手', exact: true });
+  await page.getByLabel('助手名称').fill('联动配置助手');
+  await page.getByLabel('助手职责').fill('验证选择器配置');
+  assert.equal(await editor.getByRole('combobox').count(), 0);
+  await editor.locator('[data-agent-launch-picker-trigger]').click();
+  const picker = page.locator('[data-agent-launch-picker]');
+  const search = picker.locator('[cmdk-input]');
+  await search.fill('claude');
+  await picker.locator('[cmdk-item]').filter({ hasText: 'claude' }).last().click();
+  await picker.getByRole('button', { name: '高', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await picker.waitFor({ state: 'hidden' });
+  await editor.getByText(/Claude · claude · high/).waitFor();
+  for (const width of [900, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    await editor.locator('[data-agent-launch-picker-trigger]').click();
+    await picker.waitFor();
+    const box = await picker.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= width + 1 && box.y >= 0 && box.y + box.height <= 801);
+    await shot(page, 'messages-agent-picker-' + width);
+    await page.keyboard.press('Escape');
+  }
+  await button(editor, '保存助手').click();
+  await page.setViewportSize({ width: 1512, height: 980 });
+  await button(page, '管理助手').click();
+  await button(page.locator('[data-slot=popover-content]'), '联动配置助手').click();
+  await page
+    .getByRole('region', { name: '编辑助手' })
+    .getByText(/Claude · claude · high/)
+    .waitFor();
+});
+
+test('仅引用事项的系统提示保留回复，隐藏创建话题入口', async (t) => {
+  const page = await open(t);
+  await rail(page, 'messages').click();
+  await page.getByRole('textbox', { name: '输入消息', exact: true }).waitFor();
+  await page.evaluate(() => window.botTest.referenceReceipt());
+  const receipt = page
+    .getByRole('region', { name: '消息记录', exact: true })
+    .locator('[data-slot=message]')
+    .filter({ hasText: '已引用事项，未启动新任务。' });
+  await receipt.waitFor();
+  assert.equal(await button(receipt, '在话题中回复').count(), 0);
+  await receipt.hover();
+  await button(receipt, '回复').click();
+  await page.getByRole('group', { name: '正在回复的消息' }).waitFor();
+  assert.equal(await page.locator('[data-conversation^=thread-]').count(), 0);
+});
+
+test('面板展开时切换分类和长对话及时响应', async (t) => {
+  const page = await open(t);
+  await rail(page, 'messages').click();
+  await page.getByRole('textbox', { name: '输入消息', exact: true }).waitFor();
+  await page.evaluate(() => {
+    for (const id of ['dm-work', 'dm-role0', 'dm-role1']) window.botTest.appendMessages(90, id, true);
+  });
+  await page.getByRole('region', { name: '消息记录', exact: true }).getByText('记录 90', { exact: true }).waitFor();
+  await button(page, 'Work Bot 设置').click();
+  await page.locator('[data-bot-panel=settings] [role=tablist]').waitFor();
+  const timings = { categories: [], conversations: [] };
+  for (const name of ['私信', '话题', '全部', '私信', '话题', '全部']) {
+    timings.categories.push(
+      await openingTime(page, page.getByRole('tab', { name, exact: true }), '[aria-label=消息分类] [data-state=active]'),
+    );
+  }
+  for (const [id, title] of [
+    ['dm-role0', '前端助手'],
+    ['dm-role1', '后端助手'],
+    ['dm-work', 'Work Bot'],
+    ['dm-role0', '前端助手'],
+    ['dm-role1', '后端助手'],
+    ['dm-work', 'Work Bot'],
+  ]) {
+    timings.conversations.push(
+      await openingTime(
+        page,
+        page.locator('[data-conversation=' + id + ']'),
+        'header:has(h2[title="' +
+          title +
+          '"]):not([style*="display: none"]) ~ [data-bot-thread]:not([style*="display: none"]) [data-message-viewport]',
+      ),
+    );
+    assert.ok(await page.locator('[data-bot-panel=settings]').isVisible());
+  }
+  t.diagnostic(JSON.stringify(timings));
+  for (const samples of [timings.categories, timings.conversations.slice(3)]) {
+    const median = [...samples].sort((a, b) => a - b)[Math.floor(samples.length / 2)];
+    assert.ok(median < 120, 'warm switch median: ' + median + 'ms');
+  }
+});
+
+test('切换保留最近对话的草稿和阅读位置，隐藏对话停止读取并在返回后刷新', async (t) => {
+  const page = await open(t);
+  await rail(page, 'messages').click();
+  const input = page.getByRole('textbox', { name: '输入消息', exact: true });
+  await input.waitFor();
+  await page.evaluate(() => window.botTest.appendMessages(90));
+  const history = page.getByRole('region', { name: '消息记录', exact: true });
+  await history.getByText('私信记录 90', { exact: true }).waitFor();
+  await input.fill('Work Bot 的未发送草稿');
+  await button(page, 'Work Bot 设置').click();
+  const settings = page.locator('[data-bot-panel=settings]');
+  await settings.getByRole('tab', { name: '收件箱', exact: true }).click();
+  await history.hover();
+  await page.mouse.wheel(0, -700);
+  await page.waitForFunction(() => {
+    const viewport = document.querySelector('[data-bot-conversation=dm-work] [data-message-viewport]');
+    return viewport.scrollTop < viewport.scrollHeight - viewport.clientHeight - 100;
+  });
+  await page.evaluate(() => {
+    window.botSwitch = {
+      input: document.querySelector('[data-bot-conversation=dm-work] textarea'),
+      history: document.querySelector('[data-bot-conversation=dm-work] [data-message-viewport]'),
+      settings: document.querySelector('[data-bot-panel=settings]'),
+      reads: window.botTest.reads.length,
+    };
+  });
+  for (const name of ['私信', '话题', '全部']) await page.getByRole('tab', { name, exact: true }).click();
+  assert.equal(await page.evaluate(() => window.botTest.reads.length === window.botSwitch.reads), true);
+  assert.equal(
+    await page.evaluate(
+      () => window.botSwitch.history === document.querySelector('[data-bot-conversation=dm-work] [data-message-viewport]'),
+    ),
+    true,
+  );
+  const position = await history.evaluate((el) => el.scrollTop);
+  await page.locator('[data-conversation=dm-role0]').click();
+  await input.fill('前端助手的未发送草稿');
+  const reads = await page.evaluate(() => window.botTest.reads.length);
+  await page.evaluate(() => window.botTest.appendMessages(1));
+  await page.locator('[data-conversation=dm-work]').getByText('私信记录 91', { exact: true }).waitFor();
+  assert.equal(await page.evaluate((start) => window.botTest.reads.slice(start).includes('dm-work'), reads), false);
+  await page.locator('[data-conversation=dm-work]').click();
+  await history.getByText('私信记录 91', { exact: true }).waitFor();
+  assert.equal(await input.inputValue(), 'Work Bot 的未发送草稿');
+  await frame(page);
+  const restoredPosition = await history.evaluate((el) => el.scrollTop);
+  assert.ok(Math.abs(restoredPosition - position) < 3, 'reading position changed from ' + position + ' to ' + restoredPosition);
+  assert.deepEqual(
+    await page.evaluate(() => ({
+      input: window.botSwitch.input === document.querySelector('[data-bot-conversation=dm-work] textarea'),
+      history: window.botSwitch.history === document.querySelector('[data-bot-conversation=dm-work] [data-message-viewport]'),
+      settings: window.botSwitch.settings === document.querySelector('[data-bot-panel=settings]'),
+    })),
+    { input: true, history: true, settings: true },
+  );
+  assert.equal(await settings.getByRole('tab', { name: '收件箱', exact: true }).getAttribute('data-state'), 'active');
+  await page.locator('[data-conversation=dm-role0]').click();
+  assert.equal(await input.inputValue(), '前端助手的未发送草稿');
+  for (const id of ['dm-role1', 'dm-role2', 'dm-role3']) await page.locator('[data-conversation=' + id + ']').click();
+  assert.equal(await page.locator('[data-bot-conversation]').count(), 3);
+  await button(settings, '关闭Work Bot 设置').click();
+  await page.setViewportSize({ width: 360, height: 800 });
+  await button(page, '返回消息列表').click();
+  await page.locator('[data-conversation=dm-work]').click();
+  assert.equal(await input.inputValue(), 'Work Bot 的未发送草稿');
+});
+
+test('话题工作区菜单和聊天设置在长对话下及时响应', async (t) => {
+  const page = await open(t);
+  await rail(page, 'messages').click();
+  await page.getByRole('textbox', { name: '输入消息', exact: true }).waitFor();
+  await page.evaluate(() => window.botTest.appendMessages(160, 'dm-work', true));
+  const history = page.getByRole('region', { name: '消息记录', exact: true });
+  const reply = history.locator('[data-slot=message]').last();
+  await reply.hover();
+  await button(reply, '在话题中回复').click();
+  const panel = page.locator('[data-bot-workspace-topic]');
+  const prompt = panel.locator('[data-native-chat-prompt-editor]');
+  await prompt.fill('保留的工作区草稿');
+  const trigger = button(panel, '话题更多');
+  const menuSelector = '[data-slot=dropdown-menu-content]';
+  const settingsSelector = '[data-native-chat-settings-menu]';
+  const menu = page.locator(menuSelector);
+  const settings = page.locator(settingsSelector);
+  const timings = { menu: [], settings: [] };
+  const locks = [];
+  for (let i = 0; i < 3; i++) {
+    timings.menu.push(await openingTime(page, trigger, menuSelector));
+    locks.push(
+      await page.evaluate(() => ({
+        pointer: document.body.style.pointerEvents === 'none',
+        scroll: document.body.hasAttribute('data-scroll-locked'),
+        hidden: document.getElementById('root').getAttribute('aria-hidden') === 'true',
+      })),
+    );
+    timings.settings.push(
+      await openingTime(
+        page,
+        menu.getByRole('menuitem', { name: '聊天设置', exact: true }),
+        settingsSelector,
+        undefined,
+        'hover',
+      ),
+    );
+    await settings.getByRole('menuitem', { name: '增大字体大小' }).click();
+    assert.equal(await settings.isVisible(), true);
+    await page.keyboard.press('Escape');
+    await settings.waitFor({ state: 'detached' });
+    await menu.waitFor({ state: 'detached' });
+    await page.waitForFunction((el) => document.activeElement === el, await trigger.elementHandle());
+  }
+  t.diagnostic(JSON.stringify({ timings, locks }));
+  assert.ok(
+    locks.every((lock) => !lock.pointer && !lock.scroll && !lock.hidden),
+    'menus must not lock or hide the chat',
+  );
+  for (const [name, samples] of Object.entries(timings)) {
+    const median = [...samples].sort((a, b) => a - b)[1];
+    assert.ok(median < 120, name + ' median opening time: ' + median + 'ms');
+  }
+  // Keyboard access and font/width settings retain the existing workspace behavior.
+  await trigger.press('ArrowDown');
+  const appearance = menu.getByRole('menuitem', { name: '聊天设置', exact: true });
+  await appearance.focus();
+  await page.keyboard.press('ArrowRight');
+  await settings.waitFor();
+  const initial = Number.parseInt(await settings.locator('[data-chat-font-size-value]').textContent());
+  await settings.getByRole('menuitem', { name: '增大字体大小' }).focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await settings.locator('[data-chat-font-size-value]').innerText(), initial + 1 + ' px');
+  await settings.getByRole('menuitemradio', { name: '全宽', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await menu.waitFor({ state: 'detached' });
+  assert.equal(await prompt.innerText(), '保留的工作区草稿');
+  assert.equal((await panel.locator('[data-native-chat-width=full]').count()) > 0, true);
+  await trigger.click();
+  await prompt.click();
+  await menu.waitFor({ state: 'detached' });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await trigger.click();
+  await menu.getByRole('menuitem', { name: '聊天设置', exact: true }).click();
+  await settings.waitFor();
+  await frame(page);
+  await shot(page, 'messages-topic-settings-menu-360');
+  for (const popup of [menu, settings]) {
+    const box = await popup.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= 361 && box.y >= 0 && box.y + box.height <= 801, JSON.stringify(box));
+  }
+  await settings.getByRole('menuitem', { name: '增大字体大小' }).focus();
+  await page.keyboard.press('ArrowLeft');
+  await settings.waitFor({ state: 'detached' });
+  assert.equal(await menu.getByRole('menuitem', { name: '在工作区中打开', exact: true }).count(), 0);
+  await page.keyboard.press('Escape');
+  await button(panel, '关闭话题').click();
+  assert.equal(await rail(page, 'messages').getAttribute('data-active'), 'true');
+  await page.setViewportSize({ width: 1512, height: 980 });
+  await page.getByRole('textbox', { name: '输入消息', exact: true }).waitFor();
+});
+
+test('消息面板和下拉首次及重复打开及时响应', async (t) => {
+  const page = await open(t);
+  await rail(page, 'messages').click();
+  await page.getByRole('textbox', { name: '输入消息', exact: true }).waitFor();
+  await page.evaluate(() => window.botTest.appendMessages(160));
+  await page.getByRole('region', { name: '消息记录', exact: true }).getByText('私信记录 160', { exact: true }).waitFor();
+  const timings = { create: [], model: [], settings: [], select: [], menu: [] };
+  for (let i = 0; i < 3; i++) {
+    timings.create.push(await openingTime(page, button(page, '新建助手'), 'section[aria-label=新建助手]'));
+    const editor = page.getByRole('region', { name: '新建助手', exact: true });
+    timings.model.push(
+      await openingTime(page, editor.locator('[data-agent-launch-picker-trigger]'), '[data-agent-launch-picker]'),
+    );
+    await page.keyboard.press('Escape');
+    await page.locator('[data-agent-launch-picker]').waitFor({ state: 'detached' });
+    await page.waitForFunction(
+      (el) => document.activeElement === el,
+      await editor.locator('[data-agent-launch-picker-trigger]').elementHandle(),
+    );
+    await button(editor, '取消').click();
+  }
+  const menuSelector = '[data-slot=dropdown-menu-content]';
+  async function measureChoice(panel, label) {
+    const trigger = panel.getByLabel(label, { exact: true });
+    timings.select.push(await openingTime(page, trigger, menuSelector));
+    assert.equal(
+      await page.evaluate(() => document.body.style.pointerEvents === 'none' || document.body.hasAttribute('data-scroll-locked')),
+      false,
+    );
+    assert.equal(await page.locator(menuSelector).evaluate((el) => getComputedStyle(el).backdropFilter), 'none');
+    await page.keyboard.press('Escape');
+    await page.locator(menuSelector).waitFor({ state: 'detached' });
+    await page.waitForFunction((el) => document.activeElement === el, await trigger.elementHandle());
+    assert.ok(await panel.isVisible());
+  }
+  for (let i = 0; i < 3; i++) {
+    timings.settings.push(await openingTime(page, button(page, 'Work Bot 设置'), '[data-bot-panel=settings] [role=tablist]'));
+    const panel = page.locator('[data-bot-panel=settings]');
+    await measureChoice(panel, '任务停顿');
+    await panel.getByRole('tab', { name: '收件箱', exact: true }).click();
+    await measureChoice(panel, '收件箱阅读方式');
+    await panel.getByLabel('收件箱阅读方式').press('ArrowDown');
+    await page.getByRole('menuitemradio', { name: '原话题', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await page.locator(menuSelector).waitFor({ state: 'detached' });
+    assert.equal(await panel.getByLabel('收件箱阅读方式').innerText(), '原话题');
+    await measureChoice(panel, '整理助手');
+    await button(panel, '关闭Work Bot 设置').click();
+    timings.menu.push(await openingTime(page, button(page.locator('[data-rail-page-header]'), '更多'), menuSelector));
+    await page.keyboard.press('Escape');
+    await page.locator(menuSelector).waitFor({ state: 'detached' });
+    timings.menu.push(await openingTime(page, button(page, '管理助手'), '[data-slot=popover-content]'));
+    await page.keyboard.press('Escape');
+    await page.locator('[data-slot=popover-content]').waitFor({ state: 'detached' });
+    timings.menu.push(
+      await openingTime(page, page.locator('[data-conversation=dm-work]'), '.tab-context-menu', { button: 'right' }),
+    );
+    await page.keyboard.press('Escape');
+    await page.locator('.tab-context-menu').waitFor({ state: 'detached' });
+  }
+  t.diagnostic(JSON.stringify(timings));
+  for (const [name, samples] of Object.entries(timings)) {
+    const median = [...samples].sort((a, b) => a - b)[Math.floor(samples.length / 2)];
+    assert.ok(median < 120, name + ' median opening time: ' + median + 'ms');
+  }
+  await page.setViewportSize({ width: 360, height: 800 });
+  await button(page, 'Work Bot 设置').click();
+  const panel = page.locator('[data-bot-panel=settings]');
+  await panel.getByLabel('任务停顿').click();
+  const box = await page.locator(menuSelector).boundingBox();
+  assert.ok(box.x >= 0 && box.x + box.width <= 361 && box.y >= 0 && box.y + box.height <= 801);
+  await shot(page, 'messages-settings-menu-360');
+  await page.keyboard.press('Escape');
+  await button(panel, '保存偏好').click();
+  await page.waitForFunction(() => !!window.botTest.preferences);
+});
+
+test('长消息记录下反复操作菜单不重读对话，系统助手删除后仍能新建助手', async (t) => {
+  const page = await open(t);
+  await rail(page, 'messages').click();
+  const input = page.getByRole('textbox', { name: '输入消息', exact: true });
+  await input.waitFor();
+  await page.evaluate(() => window.botTest.appendMessages(160));
+  const history = page.getByRole('region', { name: '消息记录', exact: true });
+  await history.getByText('私信记录 160', { exact: true }).waitFor();
+  await frame(page);
+  const calls = await page.evaluate(() => window.botTest.calls.filter((name) => /ListConversations|ReadTopic/.test(name)).length);
+  const row = page.locator('[data-conversation=dm-work]');
+  const header = page.locator('[data-rail-page-header]');
+  for (let i = 0; i < 5; i++) {
+    await row.click({ button: 'right' });
+    const context = page.getByRole('menu', { name: '助手菜单' });
+    await context.waitFor();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Escape');
+    await context.waitFor({ state: 'detached' });
+    await button(header, '更多').click();
+    await page.getByRole('menu', { name: '对话菜单' }).waitFor();
+    await page.keyboard.press('Escape');
+    await button(page, '管理助手').click();
+    await button(page.locator('[data-slot=popover-content]'), '前端助手').waitFor();
+    await page.keyboard.press('Escape');
+  }
+  assert.equal(
+    await page.evaluate(() => window.botTest.calls.filter((name) => /ListConversations|ReadTopic/.test(name)).length),
+    calls,
+  );
+  await input.fill('删除前的草稿');
+  for (const id of ['work', ...Array.from({ length: 6 }, (_, i) => 'role' + i)]) {
+    const target = page.locator('[data-conversation=dm-' + id + ']');
+    await target.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: '删除助手', exact: true }).click();
+    await button(page.getByRole('dialog'), '删除').click();
+    await target.waitFor({ state: 'detached' });
+  }
+  await page.getByText('暂无消息', { exact: true }).waitFor();
+  await button(page, '新建助手').click();
+  await page.getByLabel('助手名称').fill('重新创建的助手');
+  await page.getByLabel('助手职责').fill('继续工作');
+  await button(page, '保存助手').click();
+  await page.locator('[data-conversation=dm-new-role]').waitFor();
+  assert.equal(await page.locator('[data-conversation=dm-work]').count(), 0);
+});

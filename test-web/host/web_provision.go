@@ -9,21 +9,30 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // Filled from Work's reviewed release configuration. Nothing from an iframe
 // (including a URL or a destination path) is used to install native programs.
 type webArchive struct {
-	Name, Target, Pin, SHA, Node, Playwright, Midscene string
-	Size                                               int64
+	Name, Target, Pin, SHA, Node, Playwright, Midscene, URL string
+	Size                                                    int64
 }
 
-var webRelease = webArchive{/* release at build */}
+var webRelease = webArchive{ /* release at build */ }
 var errWebArchive = errors.New("运行包校验或安装失败，已保留原有版本。请检查文件与磁盘空间后重试")
+var webArchiveClient = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	if req.URL.Scheme != "https" || len(via) >= 10 {
+		return errWebArchive
+	}
+	return nil
+}}
 
 func (a webArchive) available() bool {
 	return a.Target == webTarget() && len(a.Pin) == 64 && len(a.SHA) == 64 && a.Size > 0 && a.Size <= 512<<20 && a.Name != "" && filepath.Base(a.Name) == a.Name
@@ -49,6 +58,48 @@ func (r *webRuntime) findArchive(a webArchive) string {
 		}
 	}
 	return ""
+}
+func (a webArchive) downloadable() bool {
+	u, err := url.Parse(a.URL)
+	return a.available() && err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && filepath.Base(u.Path) == a.Name
+}
+func (r *webRuntime) downloadArchive(ctx context.Context, a webArchive, valid func() bool) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if !a.downloadable() || !valid() || ctx.Err() != nil {
+		return errPluginChanged
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.URL, nil)
+	if err != nil {
+		return errWebArchive
+	}
+	response, err := webArchiveClient.Do(req)
+	if err != nil {
+		return errors.New("无法下载测试运行服务，请检查网络后重试")
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK || response.ContentLength > a.Size {
+		return errWebArchive
+	}
+	dest := r.offlineFiles(a)[0]
+	if err = os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
+		return errWebArchive
+	}
+	f, err := os.CreateTemp(filepath.Dir(dest), ".runtime-download-")
+	if err != nil {
+		return errWebArchive
+	}
+	defer os.Remove(f.Name())
+	sum := sha256.New()
+	n, readErr := io.Copy(io.MultiWriter(f, sum), io.LimitReader(response.Body, a.Size+1))
+	closeErr := f.Close()
+	if readErr != nil || closeErr != nil || n != a.Size || hex.EncodeToString(sum.Sum(nil)) != a.SHA {
+		return errWebArchive
+	}
+	if !valid() || ctx.Err() != nil {
+		return errPluginChanged
+	}
+	return os.Rename(f.Name(), dest)
 }
 func (a webArchive) description() string {
 	return fmt.Sprintf("准备本地共享运行环境，所有测试插件共用，只需安装一次。\n%s · %.1f MiB\n最低 Node.js 24 · Playwright %s · Midscene %s\n优先使用本机达到最低版本的组件，更高版本直接使用。缺失时使用共享组件，不修改全局 npm。\nSHA-256 %s", a.Target, float64(a.Size)/(1<<20), a.Playwright, a.Midscene, a.SHA)
@@ -170,6 +221,14 @@ func (r *webRuntime) request(ctx context.Context, p webEnvelope, valid func() bo
 		return raw, err
 	}
 	a := webRelease
+	// Load the trusted service before any first request, including asset reads.
+	// This never installs Node, npm packages or browsers.
+	if r.findArchive(a) != "" {
+		if err = r.provision(ctx, a, valid); err != nil {
+			return nil, err
+		}
+		return r.call(ctx, p, valid, true)
+	}
 	if p.Method == "testing.runtime.status" {
 		return json.Marshal(map[string]any{"tools": false, "nodeVersion": a.Node, "node": 24, "midscene": a.Midscene, "playwright": a.Playwright, "limit": 2, "ego": false})
 	}
@@ -180,16 +239,24 @@ func (r *webRuntime) request(ctx context.Context, p webEnvelope, valid func() bo
 
 	if !p.Approved {
 		if r.findArchive(a) == "" {
-			return nil, errors.New("请将 " + a.Name + " 放入 Work 配置目录的 plugins/testing-web/incoming 后重试")
+			if !a.downloadable() {
+				return nil, errors.New("测试运行服务尚未安装，且当前 Work 未配置下载来源，请更新 Work 后重试")
+			}
+			return json.Marshal(map[string]any{"approval": webReview{Title: "准备测试运行服务", Detail: a.description() + "\n将下载经过固定摘要校验的运行服务，然后优先检测并使用本机已有组件。", Form: "download"}})
 		}
 		return json.Marshal(map[string]any{"approval": webReview{Title: "准备共享运行环境", Detail: a.description(), Form: "offline"}})
 	}
 	// The source is bound to the trusted review and cannot change after approval.
-	if p.provision != "offline" {
+	if p.provision != "offline" && p.provision != "download" {
 		return nil, errPluginChanged
+	}
+	if p.provision == "download" && r.findArchive(a) == "" {
+		if err = r.downloadArchive(ctx, a, valid); err != nil {
+			return nil, err
+		}
 	}
 	if err = r.provision(ctx, a, valid); err != nil {
 		return nil, err
 	}
-	return r.call(ctx, webEnvelope{Scope: p.Scope, Frame: p.Frame, Method: "testing.runtime.status"}, valid, true)
+	return r.call(ctx, webEnvelope{Scope: p.Scope, Frame: p.Frame, Kind: p.Kind, Method: "testing.runtime.status"}, valid, true)
 }

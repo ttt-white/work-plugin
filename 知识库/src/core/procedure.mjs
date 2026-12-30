@@ -1,3 +1,4 @@
+import { narrativeLines } from './conclusions.mjs';
 import { isGuide } from './paths.mjs';
 import { canon } from './markdown.mjs';
 import { analyze, publicHit } from './search.mjs';
@@ -123,7 +124,7 @@ export function procedurePassages(rows) {
   let remaining = 51000;
   for (const [index, row] of rows.entries()) {
     const code = row.layer === 'code';
-    const raw = row.raw.split('\n');
+    const raw = code?row.raw.split('\n'):narrativeLines(row.raw);
     const divider = /^\s*\|[-\s|:]+\|\s*$/;
     const lines = raw
       .filter(

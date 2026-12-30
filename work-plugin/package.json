@@ -1,6 +1,6 @@
 {
   "name": "work-plugin",
-  "version": "1.14.0",
+  "version": "1.14.1",
   "description": "Work 插件开发公共包，含独立功能开关、多文档目录、MCP 工具示例、shadcn/ui 组件与 TypeScript 接口",
   "type": "module",
   "exports": "./src/sdk.ts",

@@ -1,3 +1,4 @@
+import { citedConclusion, narrativeLines, outlineConclusion, excerptConclusion } from './conclusions.mjs';
 import { answerProof, evidence, insufficient, staticNote } from './answers.mjs';
 import { hash } from './paths.mjs';
 import { Retriever } from './search.mjs';
@@ -12,7 +13,7 @@ function passages(rows, question) {
     return {
       id: index + 1,
       title: proof.出处,
-      lines: proof.片段.split('\n').map(line => row.layer==='code'?line.replace(/\[(\d+)\]/g, '［$1］'):line.trim().replace(/^\|\s*|\s*\|$/g, '').replace(/\s+\|\s+/g, ' · ')
+      lines: (row.layer==='code'?proof.片段.split('\n'):narrativeLines(proof.片段)).map(line => row.layer==='code'?line.replace(/\[(\d+)\]/g, '［$1］'):line.trim().replace(/^\|\s*|\s*\|$/g, '').replace(/\s+\|\s+/g, ' · ')
         .replace(/\[(\d+)\]/g, '［$1］').trim()).filter(Boolean),
     };
   });
@@ -67,10 +68,20 @@ export async function hostSearch(db, config, request, { reply, signal, first, pr
       prepared.set(snapshot,{initial,key});
       while(prepared.size>16)prepared.delete(prepared.keys().next().value);
     }
-    const fallback=request.procedure&&initial.supported?structuredAnswer(rows,candidates):undefined;
+    const guide=request.procedure&&initial.supported?structuredAnswer(rows,candidates):undefined;
+    const fallback=request.synthesis?{answer:outlineConclusion(guide)||excerptConclusion(candidates),supported:!!candidates.length}:guide;
     return { result, snapshot, question: request.query, candidates, procedure:request.procedure, fallback };
   }
   if (reply.snapshot !== snapshot) throw Error('检索范围或原文已变化，请重新检索。');
+  if(request.synthesis&&!request.searchOnly){
+    const selected=selection(reply.text,candidates);
+    const legacy=selected?.matches.flatMap(({id,line})=>candidates[id-1]?.lines[line-1]?[candidates[id-1].lines[line-1]+' ['+id+']']:[]).join('\n');
+    const answer=citedConclusion(legacy||reply.text,candidates,{partial:reply.partial===true});
+    if(answer)return {...result,hits:initial.hits.slice(0,candidates.length),answer,engine:'work',supported:true};
+    if(reply.partial)return {...result,hits:initial.hits.slice(0,candidates.length)};
+    const guide=request.procedure?structuredAnswer(rows,candidates):undefined;
+    return {...result,hits:initial.hits.slice(0,candidates.length),answer:outlineConclusion(guide)||excerptConclusion(candidates),supported:!!candidates.length};
+  }
   if(request.procedure && initial.supported){
     const guide=structuredAnswer(rows,candidates,{text:reply.text,partial:reply.partial===true});
     if(guide)return {...result,...guide,engine:guide.fromModel?'work':result.engine,

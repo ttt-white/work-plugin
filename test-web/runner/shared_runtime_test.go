@@ -123,3 +123,85 @@ func TestSharedInstallAcrossProjects(t *testing.T) {
 		t.Fatal("duplicate install lease granted")
 	}
 }
+
+func TestSharedWorkbenchComponents(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("APPDATA", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	homes := localRuntimeHomes()
+	if len(homes) != 1 {
+		t.Fatal("missing native config directory")
+	}
+	local := homes[0]
+	oldRoots := sharedModuleRoots
+	sharedModuleRoots = func(string, string) []string { return nil }
+	t.Cleanup(func() { sharedModuleRoots = oldRoots })
+	w := &Workbench{root: t.TempDir(), home: t.TempDir()}
+	w.work = &workSession{server: &workServer{home: t.TempDir()}}
+	for _, component := range []string{"base", "midscene", "playwright"} {
+		dir := filepath.Join(local, "runtime", component, "99.0.0")
+		install := filepath.Join(dir, "install-existing")
+		if err := os.MkdirAll(install, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "active"), []byte(filepath.Base(install)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if component == "base" {
+			sharedFixture(t, install, "js-yaml", "99.0.0")
+			sharedFixture(t, install, "dotenv", "99.0.0")
+		} else if component == "midscene" {
+			for _, name := range []string{"core", "shared", "web"} {
+				sharedFixture(t, install, "@midscene/"+name, "99.0.0")
+			}
+		} else {
+			sharedFixture(t, install, "playwright", "99.0.0")
+			_ = os.WriteFile(filepath.Join(install, "node_modules/playwright/cli.js"), nil, 0600)
+		}
+		if component != "playwright" {
+			if actual := w.sharedComponent(component); actual != install {
+				t.Fatalf("%s: got %s, want existing %s", component, actual, install)
+			}
+		} else {
+			p := w.paths("/missing/node")
+			p.locateNPM(context.Background(), w.home)
+			if p.playwright != filepath.Join(install, "node_modules/playwright") {
+				t.Fatal("existing Playwright ignored", p.playwright)
+			}
+		}
+	}
+	// Ignore an incomplete higher-version install and retain the bundled fallback.
+	sharedFixture(t, filepath.Join(local, "runtime/midscene/99.0.0/install-existing"), "@midscene/web", "1.0.0")
+	if got := w.sharedComponent("midscene"); got != filepath.Join(w.root, "tools/midscene") {
+		t.Fatal("incomplete existing SDK accepted", got)
+	}
+}
+
+func TestSharedModulesAcrossNodePrefixes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix version-manager layout")
+	}
+	home := t.TempDir()
+	oldNodes := sharedNodeCandidates
+	t.Cleanup(func() { sharedNodeCandidates = oldNodes })
+	selected := filepath.Join(home, "system/bin/node")
+	other := filepath.Join(home, "nvm/versions/node/v26.0.0/bin/node")
+	if err := os.MkdirAll(filepath.Dir(other), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(other, []byte("#!/bin/sh\necho v26.0.0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	sharedNodeCandidates = func() []string { return []string{selected, other, other} }
+	want := filepath.Join(home, "nvm/versions/node/v26.0.0/lib")
+	count := 0
+	for _, root := range moduleRoots(selected, home) {
+		if root == want {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatal("other Node prefix missing or duplicated", count)
+	}
+}
