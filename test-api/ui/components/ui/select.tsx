@@ -1,3 +1,4 @@
+// Generated from packages/work-ui. Edit the source, then run pnpm ui:sync.
 'use client';
 
 import * as React from 'react';
@@ -5,7 +6,8 @@ import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from 'lucide-react';
 import * as SelectPrimitive from 'radix-ui/select';
 import { cva, type VariantProps } from 'class-variance-authority';
 
-import { cn } from '@/lib/class-names';
+import { cn } from './class-names';
+import { FloatingLayerContext, useFloatingLayer } from './floating-layer';
 
 function Select({ ...props }: React.ComponentProps<typeof SelectPrimitive.Root>) {
   return <SelectPrimitive.Root data-slot="select" {...props} />;
@@ -54,9 +56,8 @@ function SelectTrigger({
       data-slot="select-trigger"
       data-size={size}
       className={cn(
-        "border-input focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 data-[placeholder]:text-muted-foreground dark:bg-input/30 dark:hover:bg-input/50 dark:aria-invalid:ring-destructive/40 [&_svg:not([class*='text-'])]:text-muted-foreground flex w-fit min-w-0 items-center justify-between gap-2 rounded-md border bg-transparent px-3 py-2 pointer-fine:py-1 text-sm whitespace-nowrap shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        size === 'xs' ? 'h-7 gap-1 px-2 py-0 text-xs' : size === 'sm' ? 'h-8' : 'h-9 pointer-fine:h-8',
-        size !== 'xs' && density !== 'compact' && 'pointer-fine:text-[13px]',
+        "border-input focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 data-[placeholder]:text-muted-foreground dark:bg-input/30 dark:hover:bg-input/50 dark:aria-invalid:ring-destructive/40 [&_svg:not([class*='text-'])]:text-muted-foreground text-form flex w-fit min-w-0 items-center justify-between gap-2 rounded-md border bg-transparent px-2.5 py-1 whitespace-nowrap shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        size === 'xs' ? 'h-7 gap-1 px-2 py-0 text-xs' : size === 'sm' ? 'h-7 px-2' : 'h-8',
         selectTriggerVariants({ density }),
         className,
       )}
@@ -71,43 +72,44 @@ function SelectTrigger({
 }
 
 function SelectContent({
+  ref,
   className,
   children,
-  position = 'item-aligned',
-  align = 'center',
+  position = 'popper',
+  align = 'start',
+  sideOffset = 4,
+  collisionPadding = 8,
   portalContainer,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content> & {
   portalContainer?: HTMLElement | null;
 }) {
+  const layer = useFloatingLayer(ref);
   return (
-    <SelectPrimitive.Portal container={portalContainer}>
-      <SelectPrimitive.Content
-        data-slot="select-content"
-        // Match dropdown surface/border/shadow tokens so options remain distinct from the dark canvas.
-        className={cn(
-          'scrollbar-sleek border-floating-border bg-floating-surface text-popover-foreground data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 relative z-[70] max-h-(--radix-select-content-available-height) max-w-[min(95vw,var(--radix-select-content-available-width))] min-w-[8rem] origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-md border shadow-[0_16px_36px_rgba(0,0,0,0.24),inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-2xl dark:shadow-[0_20px_44px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.04)]',
-          position === 'popper' &&
-            'data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1',
-          className,
-        )}
-        position={position}
-        align={align}
-        {...props}
-      >
-        <SelectScrollUpButton />
-        <SelectPrimitive.Viewport
+    <FloatingLayerContext value={layer.owner}>
+      <SelectPrimitive.Portal container={portalContainer}>
+        <SelectPrimitive.Content
+          ref={layer.ref}
+          data-slot="select-content"
           className={cn(
-            'p-1',
-            position === 'popper' &&
-              'h-[var(--radix-select-trigger-height)] w-full min-w-[var(--radix-select-trigger-width)] scroll-my-1',
+            'border-floating-border bg-floating-surface text-popover-foreground shadow-floating relative z-[70] flex max-h-[min(240px,var(--radix-select-content-available-height))] max-w-(--radix-select-content-available-width) min-w-0 origin-(--radix-select-content-transform-origin) flex-col overflow-hidden rounded-md border',
+            position === 'popper' && 'w-(--radix-select-trigger-width)',
+            className,
           )}
+          position={position}
+          align={align}
+          sideOffset={sideOffset}
+          collisionPadding={collisionPadding}
+          {...props}
         >
-          {children}
-        </SelectPrimitive.Viewport>
-        <SelectScrollDownButton />
-      </SelectPrimitive.Content>
-    </SelectPrimitive.Portal>
+          <SelectScrollUpButton />
+          <SelectPrimitive.Viewport className="scrollbar-sleek min-h-0 w-full scroll-my-1 overscroll-contain p-1">
+            {children}
+          </SelectPrimitive.Viewport>
+          <SelectScrollDownButton />
+        </SelectPrimitive.Content>
+      </SelectPrimitive.Portal>
+    </FloatingLayerContext>
   );
 }
 
@@ -124,7 +126,7 @@ function SelectItem({
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "focus:bg-accent focus:text-accent-foreground [&_svg:not([class*='text-'])]:text-muted-foreground relative flex w-full cursor-default items-center gap-2 rounded-sm py-1.5 pr-8 pl-2 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
+        "focus:bg-accent focus:text-accent-foreground [&_svg:not([class*='text-'])]:text-muted-foreground relative flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-sm py-1.5 pr-8 pl-2 text-left text-xs outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
         className,
       )}
       {...props}
@@ -135,12 +137,16 @@ function SelectItem({
         </SelectPrimitive.ItemIndicator>
       </span>
       {description ? (
-        <div className="flex min-w-0 flex-col">
-          <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <SelectPrimitive.ItemText asChild>
+            <span className="flex min-w-0 items-center gap-2">{children}</span>
+          </SelectPrimitive.ItemText>
           <span className="text-muted-foreground text-xs">{description}</span>
         </div>
       ) : (
-        <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+        <SelectPrimitive.ItemText asChild>
+          <span className="flex min-w-0 flex-1 items-center gap-2">{children}</span>
+        </SelectPrimitive.ItemText>
       )}
     </SelectPrimitive.Item>
   );
@@ -228,19 +234,14 @@ export function SelectField({
       <SelectTrigger {...props} className={cn('w-full', props.className)} aria-label={label}>
         <SelectValue placeholder={placeholder ?? value} />
       </SelectTrigger>
-      <SelectContent
-        portalContainer={portalContainer ?? null}
-        align="start"
-        position="popper"
-        sideOffset={0}
-        collisionPadding={8}
-      >
+      <SelectContent portalContainer={portalContainer ?? null} align="start" position="popper" collisionPadding={8}>
         <SelectGroup>
           {entries.map((entry) => (
             <SelectItem
               key={entry.value}
               value={'v:' + entry.value}
               textValue={entry.label}
+              title={entry.label}
               disabled={entry.disabled ?? false}
               description={entry.description}
             >

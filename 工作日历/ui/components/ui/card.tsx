@@ -1,5 +1,6 @@
+// Generated from packages/work-ui. Edit the source, then run pnpm ui:sync.
 import * as React from 'react';
-import { cn } from '@/lib/class-names';
+import { cn } from './class-names';
 
 function Card({ className, size = 'default', ...props }: React.ComponentProps<'div'> & { size?: 'default' | 'sm' }) {
   return (

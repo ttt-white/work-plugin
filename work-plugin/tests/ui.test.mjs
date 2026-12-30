@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { whilePanelVisible } from '../src/sdk.ts';
 import { checkSource, checkUI, fingerprint, hasDeclarativeView, reactEntries, uiEntries } from '../check-ui.mjs';
@@ -128,6 +128,11 @@ function sandbox(t) {
   // Plugin authors may rename or remove both sample views. Exercise the
   // tooling with a separate fixture, independent of the actual plugin ID.
   for (const folder of ['ui/views', 'src/views']) mkdirSync(join(dir, folder), { recursive: true });
+  const snapshot = JSON.parse(readFileSync(join(root, 'work-ui.json'), 'utf8'));
+  for (const name of ['check-work-ui.mjs', 'work-ui.json', ...Object.keys(snapshot.files)]) {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    copyFileSync(join(root, name), join(dir, name));
+  }
   for (const name of ['ui/theme.css', 'build.mjs', 'styles.mjs', 'check-ui.mjs', 'tsconfig.json', 'pnpm-lock.yaml']) {
     copyFileSync(join(root, name), join(dir, name));
   }

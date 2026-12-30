@@ -81,7 +81,7 @@ export function WorkPage() {
   const [d] = useState(() => new Workspace(new Client(desktop())));
   const s = useSyncExternalStore(d.subscribe, d.snapshot);
   useEffect(d.start, [d]);
-  const blocked = !!s.jobId || !!s.modal || s.busy || Object.keys(s.drafts).some((id) => dirty(s, id));
+  const blocked = s.switching || !!s.jobId || !!s.modal || s.busy || Object.keys(s.drafts).some((id) => dirty(s, id));
   useEffect(() => {
     const host = d.client.work?.host;
     if (s.visible && host?.has('work.setProjectSwitchBlocked'))
@@ -129,7 +129,7 @@ export function WorkPage() {
     );
   }
   return (
-    <main className="work-web flex h-dvh min-h-0 flex-col overflow-hidden" data-zone={s.zone}>
+    <main className="work-web flex h-dvh min-h-0 flex-col overflow-hidden" data-zone={s.zone} aria-busy={s.switching}>
       <Topbar d={d} s={s} />
       <Recording s={s} d={d} />
       {s.notice && (
@@ -181,7 +181,7 @@ export function WorkPage() {
               change={(zone) => d.patch({ zone })}
             />
           </div>
-          <section className="desk min-h-0 flex-1">
+          <section className="desk min-h-0 flex-1" inert={s.switching}>
             <Tree d={d} s={s} />
             <Editor d={d} s={s} />
             <Inspector d={d} s={s} />
@@ -189,7 +189,7 @@ export function WorkPage() {
           </section>
         </>
       ) : (
-        <div className="min-h-0 flex-1">
+        <div className="min-h-0 flex-1" inert={s.switching}>
           {s.view === 'assets' ? (
             <AssetsPage d={d} s={s} />
           ) : s.view === 'history' ? (

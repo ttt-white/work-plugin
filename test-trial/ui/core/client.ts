@@ -39,15 +39,40 @@ export type Preview = {
     modelIssue?: string;
     environment?: string;
     replanningLimit?: number;
-    cases: { url: string; mode: 'ai' | 'script'; version: string; usesAI: boolean; login?: boolean; issue?: string }[];
+    cases: {
+      url: string;
+      mode: 'ai' | 'script';
+      version: string;
+      usesAI: boolean;
+      login?: boolean;
+      issue?: string;
+    }[];
   };
 };
 export type ModelChoice = { id: string; label: string };
-export const videoOptions = { off: '关闭', all: '全部保留', failed: '仅保留失败' };
+export const videoOptions = {
+  off: '关闭',
+  all: '全部保留',
+  failed: '仅保留失败',
+};
 export type VideoPolicy = keyof typeof videoOptions;
 export const isVideoPolicy = (v: unknown): v is VideoPolicy => typeof v === 'string' && Object.hasOwn(videoOptions, v);
-export type Library = { revision: string; cases: Asset[]; models: ModelChoice[]; selected: string; video?: VideoPolicy };
+export type Library = {
+  revision: string;
+  cases: Asset[];
+  models: ModelChoice[];
+  selected: string;
+  video?: VideoPolicy;
+};
 export type Runtime = {
+  shared?: boolean;
+  components?: {
+    id: string;
+    minimumVersion: string;
+    version: string;
+    source: string;
+    status: string;
+  }[];
   tools: boolean;
   node?: number | string;
   nodeVersion?: string;
@@ -55,13 +80,24 @@ export type Runtime = {
   midscene?: string;
   browsers?: Record<string, boolean>;
 };
-export type Job = { id: string; component: string; stage?: string; status: string; progress?: number; error?: string };
-export const defaultLibrary = (): Library => ({ revision: '', cases: [], models: [], selected: '' });
+export type Job = {
+  id: string;
+  component: string;
+  stage?: string;
+  status: string;
+  progress?: number;
+  error?: string;
+};
+export const defaultLibrary = (): Library => ({
+  revision: '',
+  cases: [],
+  models: [],
+  selected: '',
+});
 export const modelName = (library: Library) =>
   library.models.find((m) => m.id === library.selected)?.label ||
   (library.selected && library.selected !== 'env' ? library.selected : '未配置');
-export const id = () =>
-  Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) => v.toString(16).padStart(2, '0')).join('');
+export const id = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) => v.toString(16).padStart(2, '0')).join('');
 export const bytes = (text: string) => new TextEncoder().encode(text).byteLength;
 export const upgrade = '当前 Work 没有提供网页试跑接口，只能本地预览。请使用支持网页试跑的 Work 版本。';
 export const grantTrial =
@@ -81,7 +117,8 @@ export function nextComponent(runtime: Runtime | undefined, browser: Browser, vi
   if (!runtime?.tools) return 'tools';
   const key = getComponent(browser);
   const available = runtime.browsers;
-  if (!available?.[key] && !(browser === 'headed' && (available?.chrome || available?.msedge))) return key;
+  if (!available?.[key] && !(available?.chrome || available?.msedge || (browser === 'headless' && available?.chromium)))
+    return key;
   return video && video !== 'off' && !available.ffmpeg ? 'ffmpeg' : '';
 }
 export function failureSummary(run: Run, step?: number) {
@@ -166,8 +203,7 @@ export function checkRun(run: Run, expected?: string) {
     !Array.isArray(run.rows) ||
     run.rows.length > 1 ||
     (run.total != null && run.total > 1) ||
-    (run.rows.length &&
-      (!run.rows[0]?.rowId || !['ai', 'script'].includes(run.rows[0].mode) || (run.rows[0].index ?? 0) !== 0))
+    (run.rows.length && (!run.rows[0]?.rowId || !['ai', 'script'].includes(run.rows[0].mode) || (run.rows[0].index ?? 0) !== 0))
   )
     throw Error('批次信息不完整或不符，请重新同步。');
   // Keep the project cache small. A report can include unrelated captures,
@@ -203,8 +239,7 @@ export function trialClient(work: PanelAPI, visible = () => true, blocked = () =
     work.host.has(name) && (name === 'testing.trial.status' || !name.startsWith('testing.') || !blocked());
   const call = async <T>(method: string, args?: unknown): Promise<T> => {
     if (!visible()) throw Error('页面已隐藏，返回后请重新核对。');
-    if (!has(method))
-      throw Error(method.startsWith('testing.') ? blocked() || upgrade : '请在插件详情中启用相关功能并授权。');
+    if (!has(method)) throw Error(method.startsWith('testing.') ? blocked() || upgrade : '请在插件详情中启用相关功能并授权。');
     if (args && bytes(JSON.stringify(args)) > 128 * 1024) throw Error('内容超过 Work 单次请求上限，请缩短后再试。');
     const result = await work.host.call(method, args as JSONValue);
     if (result && typeof result === 'object' && 'approval' in result) throw Error('请先在 Work 中确认操作。');
@@ -257,9 +292,7 @@ export function trialClient(work: PanelAPI, visible = () => true, blocked = () =
       return {
         revision: value.revision,
         cases: (value.cases ?? []).map(parseAsset).filter((a): a is Asset => !!a),
-        models: (value.providers ?? []).flatMap((p) =>
-          (p.models ?? []).map((m) => ({ id: p.id + ':' + m.id, label: m.id })),
-        ),
+        models: (value.providers ?? []).flatMap((p) => (p.models ?? []).map((m) => ({ id: p.id + ':' + m.id, label: m.id }))),
         selected: value.selected ?? '',
         video: isVideoPolicy(value.video) ? value.video : undefined,
       };
@@ -268,7 +301,10 @@ export function trialClient(work: PanelAPI, visible = () => true, blocked = () =
       return checkPreview(await call<Preview>('testing.runs.preview', { kind: 'trial', request }), request);
     },
     async start(previewId: string, requestId: string) {
-      const result = await call<{ runId: string }>('testing.runs.start', { previewId, requestId });
+      const result = await call<{ runId: string }>('testing.runs.start', {
+        previewId,
+        requestId,
+      });
       if (!result?.runId) throw Error('尚未收到批次号，请查询原请求。');
       return result.runId;
     },
@@ -276,12 +312,13 @@ export function trialClient(work: PanelAPI, visible = () => true, blocked = () =
       return checkRun(await call<Run>('testing.runs.get', query), 'runId' in query ? query.runId : undefined);
     },
     stop: (runId: string) => call('testing.runs.stop', { runId }),
-    reports: (cursor = 0) => call<{ items: RunSummary[]; total: number }>('testing.reports.list', { cursor, size: 50 }),
+    reports: (cursor = 0) =>
+      call<{ items: RunSummary[]; total: number }>('testing.reports.list', {
+        cursor,
+        size: 50,
+      }),
     async generated(ref: RowRef) {
-      const result = await call<string | { script: string; runId?: string; rowId?: string }>(
-        'testing.drafts.generated',
-        ref,
-      );
+      const result = await call<string | { script: string; runId?: string; rowId?: string }>('testing.drafts.generated', ref);
       if (
         typeof result === 'object' &&
         ((result.runId && ref.runId !== result.runId) || (result.rowId && ref.rowId !== result.rowId))
@@ -292,7 +329,10 @@ export function trialClient(work: PanelAPI, visible = () => true, blocked = () =
       return text;
     },
     save: (revision: string, asset: Asset) =>
-      call<Asset>('testing.assets.save', { revision, case: { ...asset, id: '' } }),
+      call<Asset>('testing.assets.save', {
+        revision,
+        case: { ...asset, id: '' },
+      }),
     export: (file: { name: string; kind: string; text: string }) =>
       call<{ saved: boolean } | boolean>('testing.assets.export', file),
     async selection(project: string) {
@@ -308,7 +348,11 @@ export function trialClient(work: PanelAPI, visible = () => true, blocked = () =
     canOpenTask: () => has('work.openTask') || has('task.openDraft'),
     task: (input: string) =>
       has('work.openTask')
-        ? call('work.openTask', { command: 'diagnose', input, destination: 'workbench' })
+        ? call('work.openTask', {
+            command: 'diagnose',
+            input,
+            destination: 'workbench',
+          })
         : call('task.openDraft', { taskId: 'diagnose', input }),
     openPage: () => call('work.openPage'),
   };

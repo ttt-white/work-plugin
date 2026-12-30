@@ -36,7 +36,7 @@ func TestLocalKnowledgeBaseLoad(t *testing.T) {
     execFileSync('go',['test','-overlay',overlay,'-mod=readonly','-run','^TestLocalKnowledgeBaseLoad$','-count=1','-v','./internal/plugins'],{cwd:host,env:{...process.env,KB_PLUGIN_TEST_DIR:dir,GOPROXY:'off'},stdio:'inherit'});
   } finally {rmSync(tmp,{recursive:true,force:true});}
 }
-export async function workWorker({dir=plugin,env=process.env,post=()=>{},storage=new Map()}={}){
+export async function workWorker({dir=plugin,env=process.env,post=()=>{},storage=new Map(),hostMethods={}}={}){
   const child=spawn(process.execPath,[runtime],{cwd:dir,env,stdio:['pipe','pipe','pipe']});
   const manifest=JSON.parse(readFileSync(join(dir,'work-plugin.json'),'utf8'));
   let seq=0;const queue=new Map();
@@ -52,7 +52,8 @@ export async function workWorker({dir=plugin,env=process.env,post=()=>{},storage
       if(method==='storage.get')response={value:{value:storage.get(params.key)??null}};
       else if(method==='storage.set'){
         storage.set(params.key,params.value);response={value:{ok:true}};
-      }else response={error:'Unexpected Worker host method '+method};
+      }else if(Object.hasOwn(hostMethods,method))response={value:hostMethods[method]};
+      else response={error:'Unexpected Worker host method '+method};
       child.stdin.write(JSON.stringify({type:'answer',id,...response})+'\n');
     }
     if(msg.type!=='reply')return;
@@ -72,7 +73,7 @@ export async function workWorker({dir=plugin,env=process.env,post=()=>{},storage
     return result.finally(()=>{signal?.removeEventListener('abort',abort);timeout.onabort=null;queue.delete(id);});
   }
   const close=async()=>{child.stdin.end();await exit;};
-  try {await call('activate',{entry:manifest.main,capabilities:manifest.capabilities,methods:['storage.get','storage.set']});}
+  try {await call('activate',{entry:manifest.main,capabilities:manifest.capabilities,methods:['storage.get','storage.set',...Object.keys(hostMethods)]});}
   catch(e){await close();throw e;}
   return {pid:child.pid,close,async request(name,input={},view='page',signal){
     const reply=await call('panel.request',{name,input,panel:{id:'knowledge',surface:'panels',view}},signal);

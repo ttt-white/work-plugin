@@ -20,7 +20,7 @@ export async function prepare({real=false,setup}={}){
   const contents=view=>frameHTML(readFileSync(join(html,view+'.html'),'utf8'),['storage.get','storage.set','plugin.request'],'kb-demo',view,['work.openTask',...(view==='panel'?['work.openPage']:[])]);
   const listeners=new Set(),calls=[],storage=new Map();
   const env={...process.env,...(real?{}:{KB_HOME:fixtureDir.home}),NODE_OPTIONS:'--import='+guard,KB_NETWORK_AUDIT:audit};
-  const worker=await workWorker({env,storage,post:msg=>{for(const cb of listeners)cb(msg);}});
+  const worker=await workWorker({env,storage,hostMethods:real?{}:{'project.roots':[{id:'docs',path:fixtureDir.docs}],'project.linked':[]},post:msg=>{for(const cb of listeners)cb(msg);}});
   async function connect(browser,view,width=1280,height=850,scheme='light',methods={}){
     const context=await browser.newContext({viewport:{width,height},colorScheme:scheme,locale:'zh-CN',offline:true});
     const failures=[];

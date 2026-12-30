@@ -154,6 +154,8 @@ function developmentFiles(runtime) {
     'build.mjs',
     'styles.mjs',
     'check-ui.mjs',
+    'check-work-ui.mjs',
+    'work-ui.json',
     'ui-build.json',
     skill + '/SKILL.md',
     skill + '/agents/openai.yaml',

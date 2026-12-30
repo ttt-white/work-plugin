@@ -24,17 +24,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/class-names';
 import { active } from './shared/replay/timeline.ts';
-import {
-  asAsset,
-  browserText,
-  exportFile,
-  importText,
-  limitText,
-  nameOf,
-  newDraft,
-  plan,
-  type Form,
-} from './core/trial.ts';
+import { asAsset, browserText, exportFile, importText, limitText, nameOf, newDraft, plan, type Form } from './core/trial.ts';
 import {
   failureSummary,
   isVideoPolicy,
@@ -71,15 +61,35 @@ export function Environment({ state, session, close }: Props) {
       </Modal>
     );
   const components: [string, string, boolean][] = [
-    ['Node.js', runtime?.nodeVersion || String(runtime?.node || ''), hasTools],
-    ['基础组件', '', hasTools],
-    ['Playwright', runtime?.playwright || '', hasTools],
-    ['Midscene', runtime?.midscene || '', hasTools],
+    ...(['node', 'base', 'playwright', 'midscene'] as const).map((id): [string, string, boolean] => {
+      const component = runtime?.components?.find((item) => item.id === id);
+      const name = {
+        node: 'Node.js',
+        base: '基础组件',
+        playwright: 'Playwright',
+        midscene: 'Midscene',
+      }[id];
+      const version = component
+        ? (component.version || '未安装') +
+          ' · 最低 ' +
+          component.minimumVersion +
+          (component.status === 'ready' ? (component.source === 'local' ? ' · 使用本机' : ' · 共享组件') : '')
+        : id === 'node'
+          ? runtime?.nodeVersion || String(runtime?.node || '')
+          : id === 'base'
+            ? ''
+            : runtime?.[id] || '';
+      return [name, version, component ? component.status === 'ready' : hasTools];
+    }),
     ['Chromium', browserText(browser), !nextComponent(runtime, browser)],
   ];
   if (library.video && library.video !== 'off') components.push(['FFmpeg', '连续录屏', !!runtime?.browsers?.ffmpeg]);
   return (
-    <Modal title="运行环境" description="Work 管理组件和测试模型。准备环境不会启动试跑。" close={close}>
+    <Modal
+      title="运行环境"
+      description="本地运行环境只需准备一次，所有测试插件共用。本机版本达到最低要求时直接使用，缺失或过低时再安装。"
+      close={close}
+    >
       {state.error && <AlertText danger>{state.error}</AlertText>}
       <div className="flex min-w-0 flex-col gap-2.5">
         <div className="flex items-center justify-between">
@@ -93,11 +103,7 @@ export function Environment({ state, session, close }: Props) {
               else void session.refresh();
             }}
           >
-            {busy === 'checkEnvironment' ? (
-              <Spinner data-icon="inline-start" />
-            ) : (
-              <RefreshCw data-icon="inline-start" />
-            )}
+            {busy === 'checkEnvironment' ? <Spinner data-icon="inline-start" /> : <RefreshCw data-icon="inline-start" />}
             刷新状态
           </Button>
         </div>
@@ -137,7 +143,8 @@ export function Environment({ state, session, close }: Props) {
           needed &&
           session.api.has('testing.runtime.ensure') && (
             <Button size="sm" variant="outline" disabled={disabled} onClick={() => void session.ensure(needed)}>
-              {busy === 'ensure' ? <Spinner data-icon="inline-start" /> : <Download data-icon="inline-start" />}准备
+              {busy === 'ensure' ? <Spinner data-icon="inline-start" /> : <Download data-icon="inline-start" />}
+              准备
               {needed === 'tools' ? '运行组件' : needed === 'ffmpeg' ? ' FFmpeg' : ' Chromium'}
             </Button>
           )
@@ -200,7 +207,8 @@ export function Environment({ state, session, close }: Props) {
               disabled={disabled || !hasTools || !library.revision}
               onClick={() => void session.configure()}
             >
-              {busy === 'model' ? <Spinner data-icon="inline-start" /> : <Settings2 data-icon="inline-start" />}配置模型
+              {busy === 'model' ? <Spinner data-icon="inline-start" /> : <Settings2 data-icon="inline-start" />}
+              配置模型
             </Button>
           )}
         </div>
@@ -227,9 +235,7 @@ export function ReviewDialog({ session, state, close }: Props) {
       title={script ? '核对脚本复跑' : preview ? '核对 AI 试跑' : '预览试跑'}
       wide={!!script}
       description={
-        preview
-          ? '确认后交由 Work 审阅。单条 Chromium 任务，最长 180 秒。'
-          : '当前为本地解析结果。尚未访问网页或调用模型。'
+        preview ? '确认后交由 Work 审阅。单条 Chromium 任务，最长 180 秒。' : '当前为本地解析结果。尚未访问网页或调用模型。'
       }
       close={close}
     >
@@ -271,9 +277,7 @@ export function ReviewDialog({ session, state, close }: Props) {
             : state.accessIssue || upgrade}
         </AlertText>
       )}
-      {!script && draft.script.text && preview && (
-        <p className="trial-help">新批次将替换当前脚本草稿。未另存的修改请先保存。</p>
-      )}
+      {!script && draft.script.text && preview && <p className="trial-help">新批次将替换当前脚本草稿。未另存的修改请先保存。</p>}
       <DialogFooter>
         <Button size="sm" variant="outline" onClick={close}>
           {preview ? '取消' : '返回编辑'}
@@ -333,7 +337,8 @@ export function ImportDialog({ session, state, close }: Props) {
     >
       {selection && (
         <Button variant="outline" size="sm" disabled={waiting || changed} onClick={() => void bring()}>
-          {waiting ? <Spinner data-icon="inline-start" /> : <ExternalLink data-icon="inline-start" />}读取所选消息
+          {waiting ? <Spinner data-icon="inline-start" /> : <ExternalLink data-icon="inline-start" />}
+          读取所选消息
         </Button>
       )}
       <Textarea
@@ -401,9 +406,7 @@ export function SaveDialog({ session, state, close }: Props) {
     <Modal
       lightweight
       title="另存为新用例"
-      description={
-        host ? '在当前项目创建一份新用例，保存前由 Work 确认。' : '保存在当前项目的插件私有存储中。卸载前请导出备份。'
-      }
+      description={host ? '在当前项目创建一份新用例，保存前由 Work 确认。' : '保存在当前项目的插件私有存储中。卸载前请导出备份。'}
       close={close}
       locked={!!state.busy}
     >
@@ -453,9 +456,7 @@ export function ExportDialog({ session, state, close }: Props) {
   return (
     <Modal
       title="导出测试文件"
-      description={
-        host ? '核对完整内容，保存位置由 Work 选择。' : '当前 Work 未开放文件导出。请复制完整内容，按下方文件名保存。'
-      }
+      description={host ? '核对完整内容，保存位置由 Work 选择。' : '当前 Work 未开放文件导出。请复制完整内容，按下方文件名保存。'}
       close={close}
       wide
     >
@@ -518,11 +519,7 @@ export function UtilityDialog({
   if (kind === 'summary' && current) {
     const text = failureSummary(current, step);
     return (
-      <Modal
-        title="预览失败摘要"
-        description="只包含下方信息。不会附加网址、脚本、截图、页面内容或原始错误。"
-        close={close}
-      >
+      <Modal title="预览失败摘要" description="只包含下方信息。不会附加网址、脚本、截图、页面内容或原始错误。" close={close}>
         <Textarea variant="code" aria-label="脱敏失败摘要" value={text} readOnly rows={6} />
         <DialogFooter>
           <Button size="sm" variant="outline" onClick={close}>

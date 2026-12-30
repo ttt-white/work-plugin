@@ -11,13 +11,23 @@ export function Settings({ d, s, revision }: Props & { revision: string }) {
     [budget, setBudget] = useState(a.monthlyTokens);
   const [model, setModel] = useState(a.selected === 'env' ? '' : a.selected);
   const providers = a.providers.flatMap((p) =>
-    (p.models ?? []).map((m) => ({ value: p.id + ':' + m.id, label: p.name + ' · ' + m.id })),
+    (p.models ?? []).map((m) => ({
+      value: p.id + ':' + m.id,
+      label: p.name + ' · ' + m.id,
+    })),
   );
   function apply() {
     if (!Number.isSafeInteger(budget) || budget < 0) return d.problem('每月提醒额度需要是非负整数');
     d.submit(
       'assets.settings',
-      { settings: { video, monthlyTokens: budget, workers: a.limit, replanningLimit: a.replanningLimit } },
+      {
+        settings: {
+          video,
+          monthlyTokens: budget,
+          workers: a.limit,
+          replanningLimit: a.replanningLimit,
+        },
+      },
       revision,
     );
   }
@@ -143,15 +153,29 @@ export function Components({ s, d }: Props) {
   }
   const lines: [string, string, boolean][] = [
     ['tools', '执行组件', !!runtime?.tools],
-    ['chromium-headless-shell', 'Chromium 无头', !!runtime?.browsers?.['chromium-headless-shell']],
-    ['chromium', 'Chromium 可视化', !!runtime?.browsers?.chromium],
+    [
+      'chromium-headless-shell',
+      'Chromium 无头',
+      !!(
+        runtime?.browsers?.['chromium-headless-shell'] ||
+        runtime?.browsers?.chromium ||
+        runtime?.browsers?.chrome ||
+        runtime?.browsers?.msedge
+      ),
+    ],
+    ['chromium', 'Chromium 可视化', !!(runtime?.browsers?.chromium || runtime?.browsers?.chrome || runtime?.browsers?.msedge)],
     ['firefox', 'Firefox', !!runtime?.browsers?.firefox],
     ['webkit', 'WebKit', !!runtime?.browsers?.webkit],
     ['ffmpeg', 'FFmpeg 录屏', !!runtime?.browsers?.ffmpeg],
     ['ego', 'ego lite', !!runtime?.ego],
   ];
   return (
-    <Popup d={d} s={s} title="运行组件" description="组件由 Work 独立准备。只有提交审阅并确认后才会安装。">
+    <Popup
+      d={d}
+      s={s}
+      title="运行组件"
+      description="本地运行环境只需准备一次，所有测试插件共用。优先使用本机达到最低版本的组件，缺失或过低时再安装。"
+    >
       {!can ? (
         <Blank
           title="暂未接入运行服务"
@@ -191,9 +215,31 @@ export function Components({ s, d }: Props) {
               <>
                 <div className="hint flex items-center gap-1.5">
                   <ShieldCheck className="size-4" />
-                  Node {runtime.nodeVersion || runtime.node + '+'} · Playwright {runtime.playwright} · Midscene {runtime.midscene}
+                  {runtime.shared
+                    ? '共享运行环境'
+                    : `Node ${runtime.nodeVersion || runtime.node + '+'} · Playwright ${runtime.playwright} · Midscene ${runtime.midscene}`}
                   <IconButton label="重新检查" icon={RefreshCw} className="ml-auto" onClick={() => refresh(tick + 1)} />
                 </div>
+                {runtime.components?.map((component) => (
+                  <div key={component.id} className="flex flex-wrap items-center gap-2 border-b py-2 text-[13px]">
+                    <span>
+                      {(
+                        {
+                          node: 'Node.js',
+                          base: '基础组件',
+                          playwright: 'Playwright',
+                          midscene: 'Midscene',
+                        } as Record<string, string>
+                      )[component.id] || component.name}
+                    </span>
+                    <span className="hint">
+                      {component.version || '未安装'} · 最低 {component.minimumVersion}
+                    </span>
+                    <span className="hint ml-auto">
+                      {component.status === 'ready' ? (component.source === 'local' ? '使用本机' : '共享组件') : '待准备'}
+                    </span>
+                  </div>
+                ))}
                 <div className="grid divide-y">
                   {lines.map(([id, name, ready]) => (
                     <div key={id} className="flex flex-wrap items-center gap-2 py-2 text-[13px]">

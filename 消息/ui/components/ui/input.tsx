@@ -1,8 +1,9 @@
+// Generated from packages/work-ui. Edit the source, then run pnpm ui:sync.
 import { useImeTextField } from './use-ime-text-field';
 import * as React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 
-import { cn } from '@/lib/class-names';
+import { cn } from './class-names';
 
 const inputVariants = cva('', {
   variants: {
@@ -20,7 +21,7 @@ const inputVariants = cva('', {
       sidebarSearch: 'bg-background/60 text-[13px] not-focus:text-ellipsis md:text-[13px]',
     },
     surface: {
-      plain: 'appearance-none outline-none',
+      plain: 'appearance-none outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
       default: '',
       background: 'bg-background text-foreground placeholder:text-muted-foreground dark:bg-background',
       // A bare text run inside a field that draws its own fill and border.
@@ -53,6 +54,11 @@ const inputVariants = cva('', {
       shortcutStatic: 'pr-16',
       shortcutAndClear: 'pr-16 @max-[40rem]/rail-page:pr-8',
     },
+    focusFeedback: {
+      default: 'focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]',
+      border: 'focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+      quiet: 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+    },
   },
   compoundVariants: [{ density: 'compact', surface: 'default', className: 'bg-input/50' }],
   defaultVariants: {
@@ -61,11 +67,12 @@ const inputVariants = cva('', {
     density: 'default',
     inset: 'default',
     adornment: 'none',
+    focusFeedback: 'default',
   },
 });
 
 const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<'input'> & VariantProps<typeof inputVariants>>(
-  ({ className, type, variant, surface, density, inset, adornment, ...props }, ref) => {
+  ({ className, type, variant, surface, density, inset, adornment, focusFeedback, ...props }, ref) => {
     const ime = useImeTextField<HTMLInputElement>(props);
     return (
       <input
@@ -78,7 +85,7 @@ const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<'input'> &
           surface === 'plain'
             ? cn(inputVariants({ surface }), className)
             : cn(
-                'border-input selection:bg-primary selection:text-primary-foreground file:text-foreground placeholder:text-muted-foreground dark:bg-input/30 h-8 w-full min-w-0 appearance-none rounded-md border bg-transparent px-2.5 py-1 text-base shadow-xs transition-[color,box-shadow] outline-none file:inline-flex file:h-7 file:border-0 file:bg-transparent file:text-form file:font-medium disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 md:text-form',
+                'border-input selection:bg-primary selection:text-primary-foreground file:text-foreground placeholder:text-muted-foreground dark:bg-input/30 file:text-form md:text-form h-8 w-full min-w-0 appearance-none rounded-md border bg-transparent px-2.5 py-1 text-base shadow-xs transition-[color,box-shadow] outline-none file:inline-flex file:h-7 file:border-0 file:bg-transparent file:font-medium disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50',
                 'aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40',
                 inputVariants({
                   variant,
@@ -86,6 +93,7 @@ const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<'input'> &
                   density,
                   inset,
                   adornment,
+                  focusFeedback,
                 }),
                 className,
               )

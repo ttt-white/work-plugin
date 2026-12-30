@@ -1,3 +1,4 @@
+// Generated from packages/work-ui. Edit the source, then run pnpm ui:sync.
 import { createContext, useCallback, useContext, useRef, type Ref, type RefObject } from 'react';
 import { useComposedRefs } from 'radix-ui/internal';
 
@@ -14,7 +15,8 @@ export function useFloatingLayer(forwardedRef?: Ref<HTMLDivElement>) {
   const position = useCallback(
     (node: HTMLDivElement | null) => {
       if (!node) return;
-      const active = node.ownerDocument.activeElement;
+      let active = node.ownerDocument.activeElement;
+      while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
       // Direct Radix dialogs outside our wrappers can still own a picker.
       let parent: Element | null = owner?.current ?? active?.closest(floatingSurface) ?? null;
       if (!parent || parent === node || node.contains(parent)) return;

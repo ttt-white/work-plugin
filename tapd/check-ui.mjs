@@ -1,3 +1,4 @@
+import { checkWorkUI } from './check-work-ui.mjs';
 // This is a development check, independent of the host's permission checks.
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
@@ -72,6 +73,8 @@ export function fingerprint() {
   const hash = createHash('sha256');
   const paths = [
     'check-ui.mjs',
+    'check-work-ui.mjs',
+    'work-ui.json',
     'styles.mjs',
     'tsconfig.json',
     'pnpm-lock.yaml',
@@ -191,10 +194,11 @@ export async function checkSource(path, source) {
 }
 
 export async function checkUI() {
+  checkWorkUI(root);
   const errors = [];
   const compiled = new Set(uiEntries().flatMap((name) => ['src/' + name + '.js', 'src/' + name + '.css']));
   for (const path of [...filesIn('ui'), ...filesIn('src')]) {
-    if (compiled.has(path) || !(script.test(path) || /\.(?:css|html?)$/i.test(path))) continue;
+    if (path === 'ui/work-ui.css' || compiled.has(path) || !(script.test(path) || /\.(?:css|html?)$/i.test(path))) continue;
     errors.push(...(await checkSource(path, readFileSync(join(root, path), 'utf8'))));
   }
   if (errors.length) throw new Error(errors.join('\n'));

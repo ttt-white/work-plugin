@@ -409,8 +409,14 @@ export type WorkChatProps = {
 };
 /** Host-owned workspace conversations are created as drafts, never sent on open. */
 export type WorkWorkspaceChatInput = {
-  id: string; title: string; path: string; branch?: string;
-  agent?: string; model?: string; effort?: string; messages?: WorkChatMessage[];
+  id: string;
+  title: string;
+  path: string;
+  branch?: string;
+  agent?: string;
+  model?: string;
+  effort?: string;
+  messages?: WorkChatMessage[];
 };
 export type WorkWorkspaceChatTarget = { groupId: string; tabId: string };
 export type WorkUI = {

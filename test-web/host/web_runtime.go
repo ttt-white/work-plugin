@@ -19,7 +19,6 @@ import (
 // Only Work pins runtime digests. A plugin can never supply a program or path.
 const webTestingProtocol = "work.testing/1"
 
-var webTestingPins = []string{ /* pinned at build */ }
 var errWebRuntime = errors.New("尚未准备匹配的网页测试运行包，或组件校验失败。请在 Work 中检查运行环境")
 var errWebRestart = errors.New("网页测试服务已中断，请刷新并核对历史，不会自动重提")
 
@@ -127,7 +126,7 @@ type webRuntime struct {
 }
 
 func newWebRuntime(root string) *webRuntime {
-	return &webRuntime{bins: filepath.Join(root, "runtime"), home: filepath.Join(root, "state"), pins: webTestingPins}
+	return &webRuntime{bins: filepath.Join(root, "runtime"), home: filepath.Join(root, "state"), pins: []string{/* pinned at build */}}
 }
 func (r *webRuntime) stopLocked() {
 	if r.cmd == nil {
@@ -158,12 +157,12 @@ func (r *webRuntime) launch(ctx context.Context) error {
 		cmd := exec.Command(path, r.home)
 		cmd.Dir = filepath.Dir(path)
 		// Do not inherit provider keys or command-line injection environment variables.
-		for _, key := range []string{"HOME", "USER", "LOGNAME", "TMPDIR", "TMP", "TEMP", "PATH", "LANG", "LC_ALL", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "SystemRoot", "WINDIR", "PROGRAMFILES", "PROGRAMFILES(X86)", "DISPLAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"} {
+		for _, key := range []string{"HOME", "USER", "LOGNAME", "TMPDIR", "TMP", "TEMP", "PATH", "LANG", "LC_ALL", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "SystemRoot", "WINDIR", "PROGRAMFILES", "PROGRAMFILES(X86)", "DISPLAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "PLAYWRIGHT_BROWSERS_PATH"} {
 			if v, ok := os.LookupEnv(key); ok && v != "" {
 				cmd.Env = append(cmd.Env, key+"="+v)
 			}
 		}
-		cmd.Env = append(cmd.Env, "PLAYWRIGHT_BROWSERS_PATH="+filepath.Join(r.home, "browsers"), "PLAYWRIGHT_SKIP_BROWSER_GC=1")
+		cmd.Env = append(cmd.Env, "PLAYWRIGHT_SKIP_BROWSER_GC=1")
 		in, err := cmd.StdinPipe()
 		if err != nil {
 			continue
@@ -291,14 +290,16 @@ func (p *webPipe) roundTrip(ctx context.Context, packet webEnvelope, valid func(
 func (r *webRuntime) nextLocked(p webEnvelope) webEnvelope {
 	r.seq++
 	p.Seq = r.seq
-	p.Kind = "web"
+	if p.Kind == "" {
+		p.Kind = "trial"
+	}
 	return p
 }
 func (r *webRuntime) exchange(ctx context.Context, p webEnvelope) (json.RawMessage, error) {
 	return r.pipe.roundTrip(ctx, r.nextLocked(p), nil)
 }
-func (r *webRuntime) call(p webEnvelope, valid func() bool, start bool) (json.RawMessage, error) {
-	ctx, stop := context.WithTimeout(context.Background(), 120*time.Second)
+func (r *webRuntime) call(parent context.Context, p webEnvelope, valid func() bool, start bool) (json.RawMessage, error) {
+	ctx, stop := context.WithTimeout(parent, 120*time.Second)
 	defer stop()
 	req, err := r.prepare(ctx, p, valid, start)
 	if err != nil || req == nil {

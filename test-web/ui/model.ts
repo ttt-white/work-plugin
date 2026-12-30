@@ -61,7 +61,12 @@ export interface Checks {
   evidence?: boolean;
   accessibility?: boolean;
   mocks?: Mock[];
-  visual?: { masks?: string[]; pixels: number; percent: number; tolerance: number };
+  visual?: {
+    masks?: string[];
+    pixels: number;
+    percent: number;
+    tolerance: number;
+  };
 }
 export interface Suite extends Named {
   caseIDs: string[];
@@ -218,12 +223,23 @@ export interface Replay {
   screenshot: boolean;
   failedStep?: number;
   videoStarted?: number;
-  evidence?: { console: number; exceptions: number; network: number; mockHits: number };
+  evidence?: {
+    console: number;
+    exceptions: number;
+    network: number;
+    mockHits: number;
+  };
   capture?: {
     unavailable?: boolean;
     count: number;
     truncated?: boolean;
-    calls?: { method: string; path: string; status: number; step: number; elapsed: number }[];
+    calls?: {
+      method: string;
+      path: string;
+      status: number;
+      step: number;
+      elapsed: number;
+    }[];
   };
 }
 export interface Finding {
@@ -264,6 +280,16 @@ export interface Quality {
   limit: number;
 }
 export interface Runtime {
+  shared?: boolean;
+  components?: {
+    id: string;
+    name: string;
+    minimumVersion: string;
+    version: string;
+    path: string;
+    source: 'local' | 'shared';
+    status: string;
+  }[];
   tools: boolean;
   node: number;
   nodeVersion?: string;
@@ -286,11 +312,23 @@ export interface Job {
   result?: string;
 }
 export type RowRef = { runId: string; rowId: string };
-export const browsers = { headless: 'Playwright · 无头', headed: 'Playwright · 可视化', ego: 'ego lite' };
-export const engines = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit' };
+export const browsers = {
+  headless: 'Playwright · 无头',
+  headed: 'Playwright · 可视化',
+  ego: 'ego lite',
+};
+export const engines = {
+  chromium: 'Chromium',
+  firefox: 'Firefox',
+  webkit: 'WebKit',
+};
 export const modes = { script: '脚本', ai: 'AI 操作', yaml: 'YAML' };
 export const videos = { off: '不录屏', failed: '只保留失败', all: '全部保留' };
-export const frequencies = { daily: '每天', weekdays: '工作日', hourly: '每小时' };
+export const frequencies = {
+  daily: '每天',
+  weekdays: '工作日',
+  hourly: '每小时',
+};
 export const states: Record<string, string> = {
   passed: '通过',
   failed: '失败',
@@ -432,6 +470,11 @@ export function matrixPreset(): Profile[] {
       [390, 844],
     ] as const
   ).flatMap(([width, height]) =>
-    (['light', 'dark'] as const).map((color) => ({ width, height, color, engine: 'chromium' as const })),
+    (['light', 'dark'] as const).map((color) => ({
+      width,
+      height,
+      color,
+      engine: 'chromium' as const,
+    })),
   );
 }

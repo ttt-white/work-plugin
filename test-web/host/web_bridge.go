@@ -13,6 +13,38 @@ import (
 	"time"
 )
 
+const trialCapability = "testing:trial"
+
+var trialMethods = []string{
+	"testing.trial.status", "testing.assets.list", "testing.assets.save", "testing.models.select",
+	"testing.reports.list", "testing.runs.preview", "testing.runs.start", "testing.runs.get", "testing.runs.stop",
+	"testing.replay.list", "testing.replay.image", "testing.replay.openVideo", "testing.drafts.generated", "testing.drafts.importSelection",
+	"testing.runtime.status", "testing.runtime.ensure", "testing.runtime.progress", "testing.runtime.cancel",
+}
+
+func trialMethodsFor(surface string, i PluginInstall) []string {
+	if !i.has(trialCapability) || i.has(desktopTestCapability) || i.Current.Manifest.Execution != "sandboxed-ui" {
+		return nil
+	}
+	if surface == "panels" {
+		return []string{"testing.trial.status", "testing.runs.get", "testing.runs.stop"}
+	}
+	if surface != "leftSidebar" {
+		return nil
+	}
+	if !i.has("chat:read") {
+		return slices.DeleteFunc(slices.Clone(trialMethods), func(m string) bool { return m == "testing.drafts.importSelection" })
+	}
+	return slices.Clone(trialMethods)
+}
+
+func webCapability(i PluginInstall) string {
+	if i.has("testing:web") {
+		return "testing:web"
+	}
+	return trialCapability
+}
+
 const webTestingCapability = "testing:web"
 
 var webMethods = []string{
@@ -24,6 +56,9 @@ var webMethods = []string{
 }
 
 func webMethodsFor(surface string, i PluginInstall) []string {
+	if !i.has(webTestingCapability) {
+		return trialMethodsFor(surface, i)
+	}
 	if !i.has(webTestingCapability) || i.has(desktopTestCapability) || i.Current.Manifest.Execution != "sandboxed-ui" {
 		return nil
 	}
@@ -40,9 +75,9 @@ func webMethodsFor(surface string, i PluginInstall) []string {
 }
 
 type webOwner struct {
-	key, hash, area, entry, frame, scope string
-	project                              pluginScope
-	version                              uint64
+	key, hash, area, entry, frame, scope, kind string
+	project                                    pluginScope
+	version                                    uint64
 }
 
 func webScope(key string, i PluginInstall, project pluginScope) string {
@@ -52,10 +87,10 @@ func webScope(key string, i PluginInstall, project pluginScope) string {
 	return webDigest(data)
 }
 func (s *PluginService) webOwnerLocked(instance string, f pluginFrame, i PluginInstall) (webOwner, error) {
-	if s.webTests == nil || s.closed || f.react || f.storageField != "" || !isPanelSurface(f.surface) || !i.featureEnabled(f.surface, f.entry) || s.scope(f.scope.window) != f.scope || !i.granted(f.scope, webTestingCapability) {
+	if s.webTests == nil || s.closed || f.react || f.storageField != "" || !isPanelSurface(f.surface) || !i.featureEnabled(f.surface, f.entry) || s.scope(f.scope.window) != f.scope || !i.granted(f.scope, webCapability(i)) {
 		return webOwner{}, errors.New("请在插件详情中统一授权网页自动化测试")
 	}
-	return webOwner{f.key, f.hash, f.surface, f.entry, instance, webScope(f.key, i, f.scope), f.scope, s.revisions[f.key]}, nil
+	return webOwner{f.key, f.hash, f.surface, f.entry, instance, webScope(f.key, i, f.scope), strings.TrimPrefix(webCapability(i), "testing:"), f.scope, s.revisions[f.key]}, nil
 }
 func (s *PluginService) webValidLocked(o webOwner) bool {
 	f, ok := s.frames[o.frame]
@@ -83,6 +118,7 @@ type webTicket struct {
 }
 
 func (s *PluginService) webDispatch(ctx context.Context, o webOwner, p webEnvelope) (any, error) {
+	p.Kind = o.kind
 	valid := func() bool { s.mu.Lock(); defer s.mu.Unlock(); return ctx.Err() == nil && s.webValidLocked(o) }
 	raw, err := s.webTests.request(ctx, p, valid)
 	if err != nil {
@@ -97,7 +133,7 @@ func (s *PluginService) webDispatch(ctx context.Context, o webOwner, p webEnvelo
 		Approval *webReview `json:"approval"`
 	}
 	if json.Unmarshal(raw, &value) == nil && value.Approval != nil {
-		if p.Approved || o.area != "leftSidebar" || !slices.Contains([]string{"", "model", "login", "offline", "download"}, value.Approval.Form) {
+		if p.Approved || o.area != "leftSidebar" || (value.Approval.Form == "model" && p.Method != "testing.models.select") || (value.Approval.Form == "login" && p.Method != "testing.assets.login") || !slices.Contains([]string{"", "model", "login", "offline", "download"}, value.Approval.Form) {
 			return nil, errPluginChanged
 		}
 		// One outstanding one-use review per frame. Neither the request body nor
@@ -131,6 +167,31 @@ func (s *PluginService) webDispatch(ctx context.Context, o webOwner, p webEnvelo
 			return nil, errors.New("录屏附件无效")
 		}
 		return map[string]any{"webMedia": link, "offsetMs": min(max(options.OffsetMS, 0), int64(24*time.Hour/time.Millisecond))}, nil
+	}
+	if o.kind == "trial" {
+		if p.Method == "testing.assets.list" {
+			// Return only the fields consumed by the test assistant. Secrets, endpoint
+			// addresses and all unrelated project settings stay in the Work service.
+			var library struct {
+				Revision  string          `json:"revision"`
+				Selected  string          `json:"selected"`
+				Cases     json.RawMessage `json:"cases"`
+				Providers []struct {
+					ID     string `json:"id"`
+					Models []struct {
+						ID string `json:"id"`
+					} `json:"models"`
+				} `json:"providers"`
+			}
+			if json.Unmarshal(raw, &library) != nil || library.Revision == "" {
+				return nil, errPluginChanged
+			}
+			return library, nil
+		}
+		if p.Method == "testing.models.select" {
+			return true, nil
+		}
+
 	}
 	if p.Method == "testing.assets.list" {
 		var data map[string]json.RawMessage
@@ -241,7 +302,7 @@ func (s *PluginService) webDetachLocked(id string) {
 	if o, ok := s.webOwners[id]; ok {
 		delete(s.webOwners, id)
 		s.wg.Go(func() {
-			_, _ = s.webTests.call(webEnvelope{Scope: o.scope, Frame: id, Method: "internal.detach"}, func() bool { return true }, false)
+			_, _ = s.webTests.call(s.ctx, webEnvelope{Kind: o.kind, Scope: o.scope, Frame: id, Method: "internal.detach"}, func() bool { return true }, false)
 		})
 	}
 }
@@ -254,16 +315,16 @@ func (s *PluginService) webRevokeLocked(key string) {
 		if o.key != key {
 			continue
 		}
-		if exists && i.Enabled && i.Current.Manifest.Hash == o.hash && i.granted(o.project, webTestingCapability) {
+		if exists && i.Enabled && i.Current.Manifest.Hash == o.hash && i.granted(o.project, webCapability(i)) {
 			continue
 		}
 		delete(s.webTimed, scope)
-		if !exists || !i.granted(o.project, webTestingCapability) {
+		if !exists || !i.granted(o.project, webCapability(i)) {
 			_ = os.Remove(s.webScheduleFile(o))
 		}
 		delete(s.webProjects, scope)
 		s.wg.Go(func() {
-			_, _ = s.webTests.call(webEnvelope{Scope: scope, Frame: o.frame, Method: "internal.revoke"}, func() bool { return true }, false)
+			_, _ = s.webTests.call(s.ctx, webEnvelope{Kind: o.kind, Scope: scope, Frame: o.frame, Method: "internal.revoke"}, func() bool { return true }, false)
 		})
 	}
 	for k, ticket := range s.webReviews {
@@ -292,7 +353,7 @@ func (s *PluginService) webScheduleValidLocked(o webOwner) bool {
 		return false
 	}
 	i, ok := s.db.Installed[o.key]
-	if !ok || !i.Enabled || len(i.Current.Manifest.Problems) > 0 || i.Current.Manifest.Hash != o.hash || !i.featureEnabled("leftSidebar", o.entry) || !i.granted(o.project, webTestingCapability) {
+	if !ok || !i.Enabled || len(i.Current.Manifest.Problems) > 0 || i.Current.Manifest.Hash != o.hash || !i.featureEnabled("leftSidebar", o.entry) || !i.granted(o.project, webCapability(i)) {
 		return false
 	}
 	p := s.app.Projects
@@ -327,7 +388,7 @@ func (s *PluginService) webScheduleTargetsLocked() []webOwner {
 				if item.Kind != "panels" || item.LeftSidebarTitle == "" {
 					continue
 				}
-				o := webOwner{key: key, hash: i.Current.Manifest.Hash, area: "leftSidebar", entry: item.ID, frame: "work-schedule-v1", scope: scope, project: project, version: s.revisions[key]}
+				o := webOwner{kind: "web", key: key, hash: i.Current.Manifest.Hash, area: "leftSidebar", entry: item.ID, frame: "work-schedule-v1", scope: scope, project: project, version: s.revisions[key]}
 				if s.webScheduleValidLocked(o) {
 					targets[scope] = o
 					s.webProjects[scope] = o
@@ -352,7 +413,7 @@ func (s *PluginService) webCheckSchedules() {
 		if !valid() {
 			continue
 		}
-		_, err := s.webTests.call(webEnvelope{Scope: o.scope, Frame: o.frame, Method: "internal.tick"}, valid, true)
+		_, err := s.webTests.call(s.ctx, webEnvelope{Kind: o.kind, Scope: o.scope, Frame: o.frame, Method: "internal.tick"}, valid, true)
 		if err != nil {
 			continue
 		}

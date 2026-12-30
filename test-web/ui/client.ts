@@ -100,12 +100,20 @@ export class Client {
   source: Source = 'memory';
   display = '';
   needsProject = false;
-  readonly local = new LocalLibrary();
+  local = new LocalLibrary();
   visible = true;
   generation = 0;
   private ready = false;
   constructor(work?: PanelAPI) {
     this.work = work;
+  }
+  resetProject() {
+    this.generation++;
+    this.ready = false;
+    this.source = 'memory';
+    this.display = '';
+    this.needsProject = false;
+    this.local = new LocalLibrary();
   }
   has(method: Operation) {
     return !!this.work?.host.has('testing.' + method);
@@ -128,7 +136,7 @@ export class Client {
   }
   get unavailable() {
     if (!this.work) return '在 Work 中打开此插件后可连接测试服务。此处仅临时编辑，请及时导出。';
-    if (this.source === 'local') return '当前为编辑版。工作区授权用于保存用例，录制和执行还需要运行版插件及配套的 Work 网页测试服务。';
+    if (this.source === 'local') return '请在插件权限中允许网页自动化测试。若仍无法连接，请更新 Work 后重新检查共享运行环境。已保存的用例仍保留在当前项目。';
     if (this.work.api.minor < 7) return '录制和执行需要支持测试服务的 Work 版本。请先导出本地用例，升级后可重新导入。';
     return '请在 Work 中检查测试组件和当前项目的网页测试权限。';
   }
@@ -147,10 +155,10 @@ export class Client {
   }
   async open(panel = false) {
     if (!this.visible) throw Error('请在可见页面中刷新');
+    const generation = this.generation;
     // Only the host can select a different project. Never use its display
     // name as a storage key or as a replacement for the workspace identity.
     if (!panel && this.work?.host.has('work.currentProject')) {
-      const generation = this.generation;
       const project = await this.work.host.call('work.currentProject');
       if (generation !== this.generation || !this.visible) throw Error('工作区权限已变化，请刷新后核对');
       this.display = project?.displayName ?? '';
@@ -165,6 +173,7 @@ export class Client {
         this.work.host.has('storage.set')
       ) {
         const name = await this.local.connect(this.work);
+        if (generation !== this.generation) throw Error('工作区项目已切换');
         this.display ||= name;
         this.source = 'local';
       }

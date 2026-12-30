@@ -94,8 +94,10 @@ function stage(dir) {
   writeFileSync(info, go);
   const patches = ['work-web.patch'];
   if (process.argv.includes('--desktop-slot')) patches.push('work-desktop-slot.patch');
-  for (const file of patches)
-    execFileSync('git', ['apply', '--whitespace=nowarn', join(dist, 'integration', file)], { cwd: dir, stdio: 'inherit' });
+  for (const file of patches) {
+    const path = join(dist, 'integration', file);
+    if (read(path).trim()) execFileSync('git', ['apply', '--whitespace=nowarn', path], { cwd: dir, stdio: 'inherit' });
+  }
 }
 function publish(src, dest, check) {
   mkdirSync(dirname(dest), { recursive: true });

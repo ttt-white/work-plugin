@@ -19,6 +19,7 @@ import { runtimeArchive } from '../runner/archive.mjs';
 import { testRoot } from '../runner/build.mjs';
 import { goTest } from './go-test.mjs';
 import { buildWebVariant } from './variant.mjs';
+import { prepareSharedHost } from './shared.mjs';
 export { buildWebVariant };
 const root = resolve(import.meta.dirname, '..');
 const source = resolve(process.env.WORK_ROOT || join(root, '../../应用/chat'));
@@ -35,6 +36,9 @@ function put(file, content) {
   writeFileSync(file, content);
 }
 export function prepareHost({ check = true } = {}) {
+  if (readFileSync(join(workRoot, 'internal/backend/plugin_web_bridge.go'), 'utf8').includes('func trialMethodsFor')) {
+    return prepareSharedHost(workRoot, { check, install: process.argv.includes('--install') });
+  }
   const marker = json(join(outDir, 'current.json'));
   if (marker.target !== target) throw Error('请先构建当前平台的运行包');
   const pins = [marker.active, marker.previous].filter(Boolean);
@@ -66,7 +70,6 @@ export function prepareHost({ check = true } = {}) {
       Pin: archive.pin,
       SHA: archive.sha256,
       Size: archive.size,
-      URL: location,
       Node: archive.versions.node,
       Playwright: archive.versions.playwright,
       Midscene: archive.versions.midscene,
@@ -110,7 +113,7 @@ export function prepareHost({ check = true } = {}) {
         's.desktopTests = desktoptest.New(',
         `s.webTests = newWebRuntime(filepath.Join(s.root,"testing-web"))
         s.webReviews=map[string]webTicket{};s.webTimed=map[string]webOwner{};s.webProjects=map[string]webOwner{};s.webOwners=map[string]webOwner{}
-        s.wg.Go(s.webClock)
+        go s.webClock()
         s.desktopTests = desktoptest.New(`,
       );
       s = replace(s, 's.desktopTests.Close()', 's.desktopTests.Close()\n if s.webTests!=nil{s.webTests.close()}');

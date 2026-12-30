@@ -1,0 +1,1285 @@
+diff --git a/internal/backend/plugin_host.go b/internal/backend/plugin_host.go
+index dd01127..5cb56d4 100644
+--- a/internal/backend/plugin_host.go
++++ b/internal/backend/plugin_host.go
+@@ -120,6 +120,11 @@ func (s *PluginService) host(ctx context.Context, scope pluginScope, key, hash,
+ 		Value, Input, Expected                         json.RawMessage
+ 	}
+ 	limit := 128 << 10
++	if method == "testing.assets.import" {
++		limit = 16 << 20
++	} else if strings.HasPrefix(method, "testing.assets.") {
++		limit = 2 << 20
++	}
+ 	if method == "plugin.request" || method == "storage.set" {
+ 		limit = pluginStorageValueBytes + 1024 // key and envelope
+ 	}
+@@ -183,7 +188,7 @@ func (s *PluginService) host(ctx context.Context, scope pluginScope, key, hash,
+ 			s.mu.Unlock()
+ 			return v, e
+ 		}
+-		if i.has(trialCapability) && strings.HasPrefix(method, "testing.") {
++		if (i.has(trialCapability) || i.has(webTestingCapability)) && slices.Contains(webMethodsFor(surface, i), method) {
+ 			if method == "testing.trial.status" {
+ 				defer s.mu.Unlock()
+ 				return map[string]bool{"granted": i.granted(scope, trialCapability), "supported": s.webTests != nil && webRelease.available()}, nil
+diff --git a/internal/backend/plugin_permissions.go b/internal/backend/plugin_permissions.go
+index bbab63f..b932518 100644
+--- a/internal/backend/plugin_permissions.go
++++ b/internal/backend/plugin_permissions.go
+@@ -96,7 +96,7 @@ func (s *PluginService) grantLocked(id int, ref PluginRef, capability, project s
+ 		db.Installed[ref.Key] = i
+ 		return s.commitLocked(db, ref.Key, message, !allow)
+ 	}
+-	if !slices.Contains([]string{"chat:read", "workspace:read", "agent:read", desktopTestCapability, trialCapability}, capability) || !i.has(capability) {
++	if !slices.Contains([]string{"chat:read", "workspace:read", "agent:read", desktopTestCapability, trialCapability, webTestingCapability}, capability) || !i.has(capability) {
+ 		return errors.New("不能永久授予此权限")
+ 	}
+ 	if allow && project != "" {
+diff --git a/internal/backend/plugin_service.go b/internal/backend/plugin_service.go
+index aa78c91..726bc9c 100644
+--- a/internal/backend/plugin_service.go
++++ b/internal/backend/plugin_service.go
+@@ -147,6 +147,8 @@ type pluginStaging struct {
+ type PluginService struct {
+ 	backgroundWorkers        map[*pluginWorker]bool
+ 	actionReviews            map[string]actionReview
++	webTimed                 map[string]webOwner
++	webClockDone             chan struct{}
+ 	webTests                 *webRuntime
+ 	webReviews               map[string]webTicket
+ 	webProjects              map[string]webOwner
+@@ -186,6 +188,9 @@ func NewPluginService(app *AppService) *PluginService {
+ 		s.root = filepath.Join(filepath.Dir(app.Projects.File), "plugins")
+ 		s.versions = filepath.Join(s.root, "versions")
+ 		s.webTests = newWebRuntime(filepath.Join(s.root, "testing-web"))
++		s.webTimed = map[string]webOwner{}
++		s.webClockDone = make(chan struct{})
++		go func() { defer close(s.webClockDone); s.webClock() }()
+ 		s.webReviews = map[string]webTicket{}
+ 		s.webProjects = map[string]webOwner{}
+ 		s.webOwners = map[string]webOwner{}
+@@ -270,6 +275,9 @@ func (s *PluginService) shutdown() {
+ 	s.flushLogsLocked()
+ 	clear(s.staged)
+ 	s.mu.Unlock()
++	if s.webClockDone != nil {
++		<-s.webClockDone
++	}
+ 	if s.desktopTests != nil {
+ 		s.desktopTests.Close()
+ 	}
+diff --git a/internal/backend/plugin_web_bridge.go b/internal/backend/plugin_web_bridge.go
+index d2b1c86..c9f3635 100644
+--- a/internal/backend/plugin_web_bridge.go
++++ b/internal/backend/plugin_web_bridge.go
+@@ -6,6 +6,8 @@ import (
+ 	"encoding/json"
+ 	"errors"
+ 	"net/url"
++	"os"
++	"path/filepath"
+ 	"slices"
+ 	"strings"
+ 	"time"
+@@ -13,16 +15,14 @@ import (
+ 
+ const trialCapability = "testing:trial"
+ 
+-// The runner domain is fixed by Work. Trial plugins have no recorder,
+-// schedule, account, arbitrary file, or desktop control methods.
+-var webMethods = []string{
++var trialMethods = []string{
+ 	"testing.trial.status", "testing.assets.list", "testing.assets.save", "testing.models.select",
+ 	"testing.reports.list", "testing.runs.preview", "testing.runs.start", "testing.runs.get", "testing.runs.stop",
+ 	"testing.replay.list", "testing.replay.image", "testing.replay.openVideo", "testing.drafts.generated", "testing.drafts.importSelection",
+ 	"testing.runtime.status", "testing.runtime.ensure", "testing.runtime.progress", "testing.runtime.cancel",
+ }
+ 
+-func webMethodsFor(surface string, i PluginInstall) []string {
++func trialMethodsFor(surface string, i PluginInstall) []string {
+ 	if !i.has(trialCapability) || i.has(desktopTestCapability) || i.Current.Manifest.Execution != "sandboxed-ui" {
+ 		return nil
+ 	}
+@@ -32,6 +32,42 @@ func webMethodsFor(surface string, i PluginInstall) []string {
+ 	if surface != "leftSidebar" {
+ 		return nil
+ 	}
++	if !i.has("chat:read") {
++		return slices.DeleteFunc(slices.Clone(trialMethods), func(m string) bool { return m == "testing.drafts.importSelection" })
++	}
++	return slices.Clone(trialMethods)
++}
++
++func webCapability(i PluginInstall) string {
++	if i.has("testing:web") {
++		return "testing:web"
++	}
++	return trialCapability
++}
++
++const webTestingCapability = "testing:web"
++
++var webMethods = []string{
++	"testing.assets.list", "testing.assets.save", "testing.assets.versions", "testing.assets.group", "testing.assets.move", "testing.assets.dataset", "testing.assets.shared", "testing.assets.environment", "testing.assets.suite", "testing.assets.delete", "testing.assets.login", "testing.assets.import", "testing.assets.settings",
++	"testing.schedule.set", "testing.models.select", "testing.models.remove", "testing.capture.start", "testing.capture.finish", "testing.jobs.get", "testing.jobs.cancel",
++	"testing.reports.list", "testing.reports.diagnose", "testing.reports.quality", "testing.runs.preview", "testing.runs.start", "testing.runs.get", "testing.runs.stop",
++	"testing.replay.list", "testing.replay.image", "testing.replay.openVideo", "testing.visual.image", "testing.visual.approve", "testing.drafts.generated", "testing.drafts.importSelection",
++	"testing.runtime.status", "testing.runtime.ensure", "testing.runtime.progress", "testing.runtime.cancel",
++}
++
++func webMethodsFor(surface string, i PluginInstall) []string {
++	if !i.has(webTestingCapability) {
++		return trialMethodsFor(surface, i)
++	}
++	if !i.has(webTestingCapability) || i.has(desktopTestCapability) || i.Current.Manifest.Execution != "sandboxed-ui" {
++		return nil
++	}
++	if surface == "panels" {
++		return []string{"testing.reports.list", "testing.runs.get", "testing.runs.stop"}
++	}
++	if surface != "leftSidebar" {
++		return nil
++	}
+ 	if !i.has("chat:read") {
+ 		return slices.DeleteFunc(slices.Clone(webMethods), func(m string) bool { return m == "testing.drafts.importSelection" })
+ 	}
+@@ -39,9 +75,9 @@ func webMethodsFor(surface string, i PluginInstall) []string {
+ }
+ 
+ type webOwner struct {
+-	key, hash, area, entry, frame, scope string
+-	project                              pluginScope
+-	version                              uint64
++	key, hash, area, entry, frame, scope, kind string
++	project                                    pluginScope
++	version                                    uint64
+ }
+ 
+ func webScope(key string, i PluginInstall, project pluginScope) string {
+@@ -51,10 +87,10 @@ func webScope(key string, i PluginInstall, project pluginScope) string {
+ 	return webDigest(data)
+ }
+ func (s *PluginService) webOwnerLocked(instance string, f pluginFrame, i PluginInstall) (webOwner, error) {
+-	if s.webTests == nil || s.closed || f.react || f.storageField != "" || !isPanelSurface(f.surface) || !i.featureEnabled(f.surface, f.entry) || s.scope(f.scope.window) != f.scope || !i.granted(f.scope, trialCapability) {
+-		return webOwner{}, errors.New("请在页面顶部统一允许全部 Work 项目使用网页试跑。")
++	if s.webTests == nil || s.closed || f.react || f.storageField != "" || !isPanelSurface(f.surface) || !i.featureEnabled(f.surface, f.entry) || s.scope(f.scope.window) != f.scope || !i.granted(f.scope, webCapability(i)) {
++		return webOwner{}, errors.New("请在插件详情中统一授权网页自动化测试")
+ 	}
+-	return webOwner{f.key, f.hash, f.surface, f.entry, instance, webScope(f.key, i, f.scope), f.scope, s.revisions[f.key]}, nil
++	return webOwner{f.key, f.hash, f.surface, f.entry, instance, webScope(f.key, i, f.scope), strings.TrimPrefix(webCapability(i), "testing:"), f.scope, s.revisions[f.key]}, nil
+ }
+ func (s *PluginService) webValidLocked(o webOwner) bool {
+ 	f, ok := s.frames[o.frame]
+@@ -82,6 +118,7 @@ type webTicket struct {
+ }
+ 
+ func (s *PluginService) webDispatch(ctx context.Context, o webOwner, p webEnvelope) (any, error) {
++	p.Kind = o.kind
+ 	valid := func() bool { s.mu.Lock(); defer s.mu.Unlock(); return ctx.Err() == nil && s.webValidLocked(o) }
+ 	raw, err := s.webTests.request(ctx, p, valid)
+ 	if err != nil {
+@@ -96,7 +133,7 @@ func (s *PluginService) webDispatch(ctx context.Context, o webOwner, p webEnvelo
+ 		Approval *webReview `json:"approval"`
+ 	}
+ 	if json.Unmarshal(raw, &value) == nil && value.Approval != nil {
+-		if p.Approved || o.area != "leftSidebar" || (value.Approval.Form == "model" && p.Method != "testing.models.select") || !slices.Contains([]string{"", "model", "offline"}, value.Approval.Form) {
++		if p.Approved || o.area != "leftSidebar" || (value.Approval.Form == "model" && p.Method != "testing.models.select") || (value.Approval.Form == "login" && p.Method != "testing.assets.login") || !slices.Contains([]string{"", "model", "login", "offline", "download"}, value.Approval.Form) {
+ 			return nil, errPluginChanged
+ 		}
+ 		// One outstanding one-use review per frame. Neither the request body nor
+@@ -108,7 +145,7 @@ func (s *PluginService) webDispatch(ctx context.Context, o webOwner, p webEnvelo
+ 		}
+ 		id := rand.Text()
+ 		form := value.Approval.Form
+-		if form == "offline" {
++		if form == "offline" || form == "download" {
+ 			if p.Method != "testing.runtime.ensure" {
+ 				return nil, errPluginChanged
+ 			}
+@@ -131,32 +168,85 @@ func (s *PluginService) webDispatch(ctx context.Context, o webOwner, p webEnvelo
+ 		}
+ 		return map[string]any{"webMedia": link, "offsetMs": min(max(options.OffsetMS, 0), int64(24*time.Hour/time.Millisecond))}, nil
+ 	}
++	if o.kind == "trial" {
++		if p.Method == "testing.assets.list" {
++			// Return only the fields consumed by the test assistant. Secrets, endpoint
++			// addresses and all unrelated project settings stay in the Work service.
++			var library struct {
++				Revision  string          `json:"revision"`
++				Selected  string          `json:"selected"`
++				Cases     json.RawMessage `json:"cases"`
++				Providers []struct {
++					ID     string `json:"id"`
++					Models []struct {
++						ID string `json:"id"`
++					} `json:"models"`
++				} `json:"providers"`
++			}
++			if json.Unmarshal(raw, &library) != nil || library.Revision == "" {
++				return nil, errPluginChanged
++			}
++			return library, nil
++		}
++		if p.Method == "testing.models.select" {
++			return true, nil
++		}
++
++	}
+ 	if p.Method == "testing.assets.list" {
+-		// Return only the fields consumed by the test assistant. Secrets, endpoint
+-		// addresses and all unrelated project settings stay in the Work service.
+-		var library struct {
+-			Revision  string          `json:"revision"`
+-			Selected  string          `json:"selected"`
+-			Cases     json.RawMessage `json:"cases"`
+-			Providers []struct {
+-				ID     string `json:"id"`
+-				Models []struct {
+-					ID string `json:"id"`
+-				} `json:"models"`
+-			} `json:"providers"`
+-		}
+-		if json.Unmarshal(raw, &library) != nil || library.Revision == "" {
++		var data map[string]json.RawMessage
++		if json.Unmarshal(raw, &data) != nil {
+ 			return nil, errPluginChanged
+ 		}
+-		return library, nil
++		delete(data, "flowSites")
++		var providers []map[string]json.RawMessage
++		if json.Unmarshal(data["providers"], &providers) == nil {
++			for _, provider := range providers {
++				delete(provider, "keyName")
++				delete(provider, "baseURL")
++				delete(provider, "icon")
++			}
++			data["providers"], _ = json.Marshal(providers)
++		}
++		var schedules []json.RawMessage
++		_ = json.Unmarshal(data["timed"], &schedules)
++		// Preview keys belong to the service. Timed settings may be displayed,
++		// but the iframe must never receive a reusable native preview key.
++		var rows []map[string]json.RawMessage
++		if json.Unmarshal(data["timed"], &rows) == nil {
++			for _, row := range rows {
++				delete(row, "previewKey")
++			}
++			data["timed"], _ = json.Marshal(rows)
++		}
++		if len(schedules) == 0 {
++			delete(s.webTimed, o.scope)
++			_ = os.Remove(s.webScheduleFile(o))
++		}
++		return data, nil
+ 	}
+-	if p.Method == "testing.models.select" {
+-		return true, nil
++	if p.Method == "testing.schedule.set" && p.Approved {
++		var opts struct{ Enabled bool }
++		if json.Unmarshal(p.Params, &opts) == nil && opts.Enabled {
++			if err := s.registerWebScheduleLocked(o); err != nil {
++				return nil, err
++			}
++		}
++	}
++	var event string
++	switch p.Method {
++	case "testing.runs.start", "testing.runs.stop":
++		event = "testing.runs.changed"
++	case "testing.assets.versions", "testing.assets.backup":
++	default:
++		if strings.HasPrefix(p.Method, "testing.assets.") || strings.HasPrefix(p.Method, "testing.models.") || p.Method == "testing.schedule.set" {
++			event = "testing.assets.changed"
++		}
+ 	}
+-	if p.Method == "testing.runs.start" || p.Method == "testing.runs.stop" {
++	if event != "" {
+ 		for id, f := range s.frames {
+ 			if id != o.frame && f.key == o.key && f.hash == o.hash && f.scope.path == o.project.path && f.scope.identity == o.project.identity && isPanelSurface(f.surface) {
+-				s.sendFrameLocked(id, "testing.runs.changed", struct{}{})
++				s.sendFrameLocked(id, event, struct{}{})
+ 			}
+ 		}
+ 	}
+@@ -212,7 +302,7 @@ func (s *PluginService) webDetachLocked(id string) {
+ 	if o, ok := s.webOwners[id]; ok {
+ 		delete(s.webOwners, id)
+ 		s.wg.Go(func() {
+-			_, _ = s.webTests.call(s.ctx, webEnvelope{Scope: o.scope, Frame: id, Method: "internal.detach"}, func() bool { return true }, false)
++			_, _ = s.webTests.call(s.ctx, webEnvelope{Kind: o.kind, Scope: o.scope, Frame: id, Method: "internal.detach"}, func() bool { return true }, false)
+ 		})
+ 	}
+ }
+@@ -225,12 +315,16 @@ func (s *PluginService) webRevokeLocked(key string) {
+ 		if o.key != key {
+ 			continue
+ 		}
+-		if exists && i.Enabled && i.Current.Manifest.Hash == o.hash && i.granted(o.project, trialCapability) {
++		if exists && i.Enabled && i.Current.Manifest.Hash == o.hash && i.granted(o.project, webCapability(i)) {
+ 			continue
+ 		}
++		delete(s.webTimed, scope)
++		if !exists || !i.granted(o.project, webCapability(i)) {
++			_ = os.Remove(s.webScheduleFile(o))
++		}
+ 		delete(s.webProjects, scope)
+ 		s.wg.Go(func() {
+-			_, _ = s.webTests.call(s.ctx, webEnvelope{Scope: scope, Frame: o.frame, Method: "internal.revoke"}, func() bool { return true }, false)
++			_, _ = s.webTests.call(s.ctx, webEnvelope{Kind: o.kind, Scope: scope, Frame: o.frame, Method: "internal.revoke"}, func() bool { return true }, false)
+ 		})
+ 	}
+ 	for k, ticket := range s.webReviews {
+@@ -239,3 +333,108 @@ func (s *PluginService) webRevokeLocked(key string) {
+ 		}
+ 	}
+ }
++
++// Remember only a hash of the already-approved plugin, scope and menu. The
++// runner owns the actual schedule, preview, duplicate check and local times.
++func (s *PluginService) webScheduleFile(o webOwner) string {
++	key := webDigest([]byte(o.scope + "\x00" + o.hash + "\x00" + o.entry))
++	return filepath.Join(filepath.Dir(s.webTests.home), "scheduled", key)
++}
++func (s *PluginService) registerWebScheduleLocked(o webOwner) error {
++	path := s.webScheduleFile(o)
++	if os.MkdirAll(filepath.Dir(path), 0700) != nil || writeAppSettings(path, []byte("{}")) != nil {
++		return errors.New("定时设置已提交，但 Work 无法保存关联，请检查存储权限，重新确认此套件")
++	}
++	s.webTimed[o.scope] = o
++	return nil
++}
++func (s *PluginService) webScheduleValidLocked(o webOwner) bool {
++	if s.closed || s.webTests == nil {
++		return false
++	}
++	i, ok := s.db.Installed[o.key]
++	if !ok || !i.Enabled || len(i.Current.Manifest.Problems) > 0 || i.Current.Manifest.Hash != o.hash || !i.featureEnabled("leftSidebar", o.entry) || !i.granted(o.project, webCapability(i)) {
++		return false
++	}
++	p := s.app.Projects
++	p.Mu.Lock()
++	listed := p.remotePath == "" && slices.Contains(p.Paths, o.project.path)
++	p.Mu.Unlock()
++	if !listed {
++		return false
++	}
++	identity, err := automationIdentity(o.project.path, o.project.path)
++	if err != nil || identity != o.project.identity {
++		return false
++	}
++	info, err := os.Lstat(s.webScheduleFile(o))
++	return err == nil && info.Mode().IsRegular()
++}
++func (s *PluginService) webScheduleTargetsLocked() []webOwner {
++	if s.closed || s.webTests == nil || !s.loaded {
++		return nil
++	}
++	// Rebuild from current grants, so neither a stale window nor the absence of
++	// a cached iframe can keep or duplicate a timer. No regular plugin is opened.
++	targets := map[string]webOwner{}
++	for key, i := range s.db.Installed {
++		if !i.Enabled || !i.authorized(webTestingCapability) || i.Current.Manifest.Execution != "sandboxed-ui" {
++			continue
++		}
++		for _, root := range s.linkedProjectsLocked(i, false) {
++			project := pluginScope{path: root.Path, identity: root.ID}
++			scope := webScope(key, i, project)
++			for _, item := range i.Current.Manifest.Items {
++				if item.Kind != "panels" || item.LeftSidebarTitle == "" {
++					continue
++				}
++				o := webOwner{kind: "web", key: key, hash: i.Current.Manifest.Hash, area: "leftSidebar", entry: item.ID, frame: "work-schedule-v1", scope: scope, project: project, version: s.revisions[key]}
++				if s.webScheduleValidLocked(o) {
++					targets[scope] = o
++					s.webProjects[scope] = o
++					break
++				}
++			}
++		}
++	}
++	s.webTimed = targets
++	result := make([]webOwner, 0, len(targets))
++	for _, o := range targets {
++		result = append(result, o)
++	}
++	return result
++}
++func (s *PluginService) webCheckSchedules() {
++	s.mu.Lock()
++	active := s.webScheduleTargetsLocked()
++	s.mu.Unlock()
++	for _, o := range active {
++		valid := func() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.webScheduleValidLocked(o) }
++		if !valid() {
++			continue
++		}
++		_, err := s.webTests.call(s.ctx, webEnvelope{Kind: o.kind, Scope: o.scope, Frame: o.frame, Method: "internal.tick"}, valid, true)
++		if err != nil {
++			continue
++		}
++		s.mu.Lock()
++		for id, f := range s.frames {
++			if f.key == o.key && f.hash == o.hash && f.scope.path == o.project.path && f.scope.identity == o.project.identity && isPanelSurface(f.surface) {
++				s.sendFrameLocked(id, "testing.assets.changed", struct{}{})
++			}
++		}
++		s.mu.Unlock()
++	}
++}
++func (s *PluginService) webClock() {
++	timer := time.NewTicker(20 * time.Second)
++	defer timer.Stop()
++	for {
++		select {
++		case <-s.ctx.Done():
++			return
++		case <-timer.C:
++			s.webCheckSchedules()
++		}
++	}
++}
+diff --git a/internal/backend/plugin_web_provision.go b/internal/backend/plugin_web_provision.go
+index 0e356f3..9fd60b2 100644
+--- a/internal/backend/plugin_web_provision.go
++++ b/internal/backend/plugin_web_provision.go
+@@ -22,7 +22,7 @@ type webArchive struct {
+ 	Size                                               int64
+ }
+ 
+-var webRelease = webArchive{Name: "work-testing-darwin-arm64-fd67b7cbc2fd.zip", Target: "darwin-arm64", Pin: "fd67b7cbc2fdecaef617f0edffd043d7bb7f98e088751ae8ff0f6f0d44e353e3", SHA: "3453c412a040ffd62f709a020bff720919a3bf1e3b2dc6681661d38351faf05c", Size: 104045750, Node: "24.2.0", Playwright: "1.66.1", Midscene: "1.21.2"}
++var webRelease = webArchive{Name: "work-testing-darwin-arm64-2329217af1f0.zip", Target: "darwin-arm64", Pin: "2329217af1f045817fd2b1c853d805dc07a5681af344577f21c78236e563a367", SHA: "c89faf279297ebcea0b93b5de78cbb22f113c74231df714b25592928969878c7", Size: 100467939, Node: "24.2.0", Playwright: "1.66.1", Midscene: "1.21.2"}
+ var errWebArchive = errors.New("运行包校验或安装失败，已保留原有版本。请检查文件与磁盘空间后重试")
+ 
+ func (a webArchive) available() bool {
+@@ -30,6 +30,9 @@ func (a webArchive) available() bool {
+ }
+ func (r *webRuntime) offlineFiles(a webArchive) []string {
+ 	files := []string{filepath.Join(filepath.Dir(r.bins), "incoming", a.Name)}
++	if cwd, err := os.Getwd(); err == nil {
++		files = append(files, filepath.Join(cwd, "resources", webTarget(), "work-testing", a.Name))
++	}
+ 	if exe, err := os.Executable(); err == nil {
+ 		dir := filepath.Dir(exe)
+ 		if runtime.GOOS == "darwin" {
+@@ -48,7 +51,7 @@ func (r *webRuntime) findArchive(a webArchive) string {
+ 	return ""
+ }
+ func (a webArchive) description() string {
+-	return fmt.Sprintf("从 Work 离线包准备网页试跑组件。\n%s · %.1f MiB\nNode.js %s · Playwright %s · Midscene %s\nSHA-256 %s\n仅安装至 Work 的测试目录，不会修改全局环境。浏览器可另行准备。", a.Target, float64(a.Size)/(1<<20), a.Node, a.Playwright, a.Midscene, a.SHA)
++	return fmt.Sprintf("准备本地共享运行环境，所有测试插件共用，只需安装一次。\n%s · %.1f MiB\n最低 Node.js 24 · Playwright %s · Midscene %s\n优先使用本机达到最低版本的组件，更高版本直接使用。缺失时使用共享组件，不修改全局 npm。\nSHA-256 %s", a.Target, float64(a.Size)/(1<<20), a.Playwright, a.Midscene, a.SHA)
+ }
+ func unpackWebArchive(ctx context.Context, source io.ReaderAt, size int64, dir string) error {
+ 	zr, err := zip.NewReader(source, size)
+@@ -179,7 +182,7 @@ func (r *webRuntime) request(ctx context.Context, p webEnvelope, valid func() bo
+ 		if r.findArchive(a) == "" {
+ 			return nil, errors.New("请将 " + a.Name + " 放入 Work 配置目录的 plugins/testing-web/incoming 后重试")
+ 		}
+-		return json.Marshal(map[string]any{"approval": webReview{Title: "安装网页测试运行包", Detail: a.description(), Form: "offline"}})
++		return json.Marshal(map[string]any{"approval": webReview{Title: "准备共享运行环境", Detail: a.description(), Form: "offline"}})
+ 	}
+ 	// The source is bound to the trusted review and cannot change after approval.
+ 	if p.provision != "offline" {
+diff --git a/internal/backend/plugin_web_runtime.go b/internal/backend/plugin_web_runtime.go
+index f614fea..23d69b3 100644
+--- a/internal/backend/plugin_web_runtime.go
++++ b/internal/backend/plugin_web_runtime.go
+@@ -126,7 +126,7 @@ type webRuntime struct {
+ }
+ 
+ func newWebRuntime(root string) *webRuntime {
+-	return &webRuntime{bins: filepath.Join(root, "runtime"), home: filepath.Join(root, "state"), pins: []string{webRelease.Pin}}
++	return &webRuntime{bins: filepath.Join(root, "runtime"), home: filepath.Join(root, "state"), pins: []string{"2329217af1f045817fd2b1c853d805dc07a5681af344577f21c78236e563a367"}}
+ }
+ func (r *webRuntime) stopLocked() {
+ 	if r.cmd == nil {
+@@ -157,12 +157,12 @@ func (r *webRuntime) launch(ctx context.Context) error {
+ 		cmd := exec.Command(path, r.home)
+ 		cmd.Dir = filepath.Dir(path)
+ 		// Do not inherit provider keys or command-line injection environment variables.
+-		for _, key := range []string{"HOME", "USER", "LOGNAME", "TMPDIR", "TMP", "TEMP", "PATH", "LANG", "LC_ALL", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "SystemRoot", "WINDIR", "PROGRAMFILES", "PROGRAMFILES(X86)", "DISPLAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"} {
++		for _, key := range []string{"HOME", "USER", "LOGNAME", "TMPDIR", "TMP", "TEMP", "PATH", "LANG", "LC_ALL", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "SystemRoot", "WINDIR", "PROGRAMFILES", "PROGRAMFILES(X86)", "DISPLAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "PLAYWRIGHT_BROWSERS_PATH"} {
+ 			if v, ok := os.LookupEnv(key); ok && v != "" {
+ 				cmd.Env = append(cmd.Env, key+"="+v)
+ 			}
+ 		}
+-		cmd.Env = append(cmd.Env, "PLAYWRIGHT_BROWSERS_PATH="+filepath.Join(r.home, "browsers"), "PLAYWRIGHT_SKIP_BROWSER_GC=1")
++		cmd.Env = append(cmd.Env, "PLAYWRIGHT_SKIP_BROWSER_GC=1")
+ 		in, err := cmd.StdinPipe()
+ 		if err != nil {
+ 			continue
+@@ -290,7 +290,9 @@ func (p *webPipe) roundTrip(ctx context.Context, packet webEnvelope, valid func(
+ func (r *webRuntime) nextLocked(p webEnvelope) webEnvelope {
+ 	r.seq++
+ 	p.Seq = r.seq
+-	p.Kind = "trial"
++	if p.Kind == "" {
++		p.Kind = "trial"
++	}
+ 	return p
+ }
+ func (r *webRuntime) exchange(ctx context.Context, p webEnvelope) (json.RawMessage, error) {
+diff --git a/internal/plugins/manifest.go b/internal/plugins/manifest.go
+index 83ca29b..b33327b 100644
+--- a/internal/plugins/manifest.go
++++ b/internal/plugins/manifest.go
+@@ -318,7 +318,7 @@ func Parse(t *Tree, owner string) (Manifest, error) {
+ 			if semver.Compare("v"+strings.TrimPrefix(m.Engine, ">="), "v1.8.0") < 0 || m.Execution != "trusted-worker" || m.Main == "" || !slices.Contains(m.Capabilities, "storage:own") {
+ 				return m, errors.New("流水线自动化需要 Work 插件接口 >=1.8.0、原生 Worker 和插件私有存储")
+ 			}
+-		case "testing:trial":
++		case "testing:web", "testing:trial":
+ 			if semver.Compare("v"+strings.TrimPrefix(m.Engine, ">="), "v1.7.0") < 0 || m.Execution != "sandboxed-ui" || slices.Contains(m.Capabilities, "testing:desktop") {
+ 				return m, errors.New("网页试跑需要 Work 插件接口 >=1.7.0、独立沙箱面板，且不能同时申请本机应用测试权限")
+ 			}
+diff --git a/mygo.config.ts b/mygo.config.ts
+index 1ff662d..f51a134 100644
+--- a/mygo.config.ts
++++ b/mygo.config.ts
+@@ -33,8 +33,6 @@ export default defineConfig(({ command }) => ({
+   // The native updater reads icon.png from the deployed resources.
+   resourcesExclude: [
+     ...(command === 'build' && !embed ? [] : ['*/frontend.zip']),
+-    // Keep optional web testing runtimes separate from application packages.
+-    '**/work-testing',
+     // Older checkouts can still have generated CLI binaries under resources/.
+     '*/bin/chat',
+     '*/bin/chat.exe',
+diff --git a/src/chat/components/app-shell.tsx b/src/chat/components/app-shell.tsx
+index 04c9b16..c2905ec 100644
+--- a/src/chat/components/app-shell.tsx
++++ b/src/chat/components/app-shell.tsx
+@@ -670,7 +670,7 @@ function AppFrame() {
+                   <div className="app-shell-main">
+                     <div className="app-shell-row">
+                       <AppLeftColumn catalog={catalog} pageOpen={pageOpen} />
+-                      {localPlugins() && <PluginPages key={shell.workspace.path} target={shell.pluginPage} />}
++                      {localPlugins() && <PluginPages target={shell.pluginPage} />}
+                       {!shell.pluginPage && pageOpen && <RailPage catalog={catalog} />}
+                       <Activity mode={pageOpen ? 'hidden' : 'visible'}>
+                         <WorkspaceContent catalog={catalog} />
+diff --git a/src/chat/plugins/desktop-draft.ts b/src/chat/plugins/desktop-draft.ts
+index 0cb7189..efb6387 100644
+--- a/src/chat/plugins/desktop-draft.ts
++++ b/src/chat/plugins/desktop-draft.ts
+@@ -8,7 +8,11 @@ export function desktopDraftTargets(snapshot: PluginSnapshot | null) {
+   return contributions(snapshot, 'leftSidebar').flatMap(({ manifest, item }) => {
+     const scope = pluginRef(snapshot, manifest);
+     const install = activePlugins(snapshot).find((i) => i.current.manifest === manifest);
+-    const capability = manifest.capabilities.includes('testing:trial') ? 'testing:trial' : 'testing:desktop';
++    const capability = manifest.capabilities.includes('testing:web')
++      ? 'testing:web'
++      : manifest.capabilities.includes('testing:trial')
++        ? 'testing:trial'
++        : 'testing:desktop';
+     if (
+       !install ||
+       manifest.execution !== 'sandboxed-ui' ||
+diff --git a/src/chat/plugins/frame-shell.ts b/src/chat/plugins/frame-shell.ts
+index 2f9ddfe..b39c83d 100644
+--- a/src/chat/plugins/frame-shell.ts
++++ b/src/chat/plugins/frame-shell.ts
+@@ -28,7 +28,7 @@ const bridge = String.raw`
+     return Object.freeze({dispose:()=>rows.delete(fn)});
+   }
+   async function emit(name,payload){await Promise.all(Array.from(listeners.get(name)||[],fn=>fn(payload)))}
+-  function post(message){port.postMessage(message)}
++  function post(message){port.postMessage({...message,context:C.nonce})}
+   function has(method){return C.methods.includes(method)||C.panelMethods.includes(method)}
+   // A linked model can start once during the actual submit gesture. Do not
+   // carry the browser's activation window over to timers or background work.
+@@ -142,6 +142,21 @@ const bridge = String.raw`
+     void emit('theme',{colorScheme:data.colorScheme});
+   }
+   port.onmessage=async({data:m})=>{
++    if(m.kind==='projectChanging'){
++      clearTimeout(stateTimer);stateTimer=0;changed=false;
++      C.methods=[];
++      for(const done of Array.from(pending.values()))done({error:'工作区项目已切换'});
++      await emit('work.projectChanging');
++      return;
++    }
++    if(m.kind==='projectChanged'){
++      C.nonce=m.nonce;C.methods=m.methods;savedState=m.state;scroll=0;
++      for(const name of subscriptions){
++        void call('events.subscribe',{event:name}).catch(()=>{});
++      }
++      await emit('work.projectChanged');
++      return;
++    }
+     if(m.kind==='evt'&&m.event==='visibility.changed'){
+       visible=m.payload.visible;
+       if(!visible)flushState();
+diff --git a/src/chat/plugins/frame.tsx b/src/chat/plugins/frame.tsx
+index 14a5f0f..46b6810 100644
+--- a/src/chat/plugins/frame.tsx
++++ b/src/chat/plugins/frame.tsx
+@@ -174,6 +174,11 @@ export default function PluginFrame({
+     channel.current?.postMessage({ kind: 'evt', event: 'theme', payload: designTokens(previewTheme) });
+   }, [shell.theme, theme, previewTheme]);
+   const { key, hash, project, epoch, identity } = scope;
++  const nextScope = useRef(scope);
++  const projectUpdates = useRef(false);
++  useLayoutEffect(() => {
++    nextScope.current = scope;
++  }, [scope]);
+   const { kind, id } = item;
+   const surface = page ? 'leftSidebar' : kind;
+   const extensions = JSON.stringify(item.extensions);
+@@ -190,6 +195,11 @@ export default function PluginFrame({
+     if (!projectPage || projects?.key !== pageKey(target) || !resolvePluginPage(getPlugins(), target))
+       throw new Error('当前项目已变化，请重新打开插件');
+     if (method === 'work.currentProject') return projects.displayName ? { displayName: projects.displayName } : null;
++    if (method === 'work.enableProjectUpdates') {
++      projects.enableUpdates();
++      projectUpdates.current = true;
++      return;
++    }
+     if (method === 'work.setProjectSwitchBlocked') {
+       const blocked = (params as { blocked?: unknown } | null)?.blocked;
+       if (typeof blocked !== 'boolean') throw new Error('无效的项目切换状态');
+@@ -204,18 +214,22 @@ export default function PluginFrame({
+   });
+   const panelMethods = useEffectEvent(() => extraMethods);
+   const emit = usePanelEvents(visible, (event, payload) => channel.current?.postMessage({ kind: 'evt', event, payload }));
+-  const lastProjectName = useRef(projects?.displayName);
++  const projectBinding = JSON.stringify([project, epoch, identity]);
++  const lastProjectName = useRef({ name: projects?.displayName, binding: projectBinding });
+   useLayoutEffect(() => {
+-    if (!visible || !projects || projects.displayName === lastProjectName.current) return;
+-    lastProjectName.current = projects.displayName;
+-    if (ready && projectReader) emit('host.methodsChanged', {});
+-  }, [ready, visible, projectReader, projects, emit]);
++    if (!visible || !projects) return;
++    const previous = lastProjectName.current;
++    lastProjectName.current = { name: projects.displayName, binding: projectBinding };
++    if (ready && projectReader && previous.binding === projectBinding && previous.name !== projects.displayName)
++      emit('host.methodsChanged', {});
++  }, [ready, visible, projectReader, projects, projectBinding, emit]);
+   const desktopGranted = useDesktopGrant(scope);
+   const previousAccess = useRef(trialAccess);
+   useLayoutEffect(() => {
+     if (previousAccess.current === trialAccess) return;
+     previousAccess.current = trialAccess;
+-    if (ready && manifest.capabilities.includes('testing:trial')) emit('host.methodsChanged', {});
++    if (ready && manifest.capabilities.some((value) => ['testing:trial', 'testing:web'].includes(value)))
++      emit('host.methodsChanged', {});
+   }, [trialAccess, ready, manifest, emit]);
+   const previousDesktopGrant = useRef(desktopGranted);
+   useLayoutEffect(() => {
+@@ -232,6 +246,7 @@ export default function PluginFrame({
+     const began = performance.now();
+     const node = frame.current;
+     if (!node) return;
++    const reused = channel.current;
+     const ctrl = new AbortController(),
+       opts = { signal: ctrl.signal };
+     const nonce = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+@@ -240,7 +255,7 @@ export default function PluginFrame({
+       windowStart = 0,
+       inflight = 0;
+     const watchdog = window.setTimeout(() => stop('插件页面未在规定时间内连接'), 15000);
+-    function stop(message?: string) {
++    function stop(message?: string, keep = false) {
+       if (ctrl.signal.aborted) return;
+       dismissWeb();
+       clearTimeout(watchdog);
+@@ -253,8 +268,11 @@ export default function PluginFrame({
+         desktopInstance.current = '';
+         dismissDesktop();
+       }
+-      channel.current?.close();
+-      channel.current = null;
++      if (keep) channel.current?.postMessage({ kind: 'projectChanging' });
++      else {
++        channel.current?.close();
++        channel.current = null;
++      }
+       flushing.current?.finish('插件页面已关闭');
+       void PluginService.detachFrame(nonce).catch(() => {});
+       if (message) {
+@@ -264,7 +282,7 @@ export default function PluginFrame({
+       }
+     }
+     async function receive(port: MessagePort, { data }: MessageEvent) {
+-      if (ctrl.signal.aborted || port !== channel.current || !data || typeof data !== 'object') return;
++      if (ctrl.signal.aborted || port !== channel.current || !data || typeof data !== 'object' || data.context !== nonce) return;
+       const now = performance.now();
+       if (now - windowStart > 10000) {
+         windowStart = now;
+@@ -331,7 +349,9 @@ export default function PluginFrame({
+           )
+             throw new Error('请在可见的工作日志面板中操作');
+           const desktop = desktopInstance.current === nonce;
+-          const web = methods.includes('testing.trial.status') && method.startsWith('testing.');
++          const web =
++            (methods.includes('testing.trial.status') || methods.includes('testing.runtime.status')) &&
++            method.startsWith('testing.');
+           if (web && (!node || previewTheme || document.hidden || !node.getClientRects().length))
+             throw Error('请在可见的网页试跑页面操作');
+           if (
+@@ -480,10 +500,11 @@ export default function PluginFrame({
+           }
+         }
+         tracePlugin(debug, '调用', method, performance.now() - now);
+-        if (channel.current === port) port.postMessage({ kind: 'res', id: data.id, result });
++        if (!ctrl.signal.aborted && channel.current === port) port.postMessage({ kind: 'res', id: data.id, result });
+       } catch (e) {
+         tracePlugin(debug, '错误', method, performance.now() - now);
+-        if (channel.current === port) port.postMessage({ kind: 'res', id: data.id, error: pluginError(e) });
++        if (!ctrl.signal.aborted && channel.current === port)
++          port.postMessage({ kind: 'res', id: data.id, error: pluginError(e) });
+       } finally {
+         inflight--;
+       }
+@@ -513,11 +534,12 @@ export default function PluginFrame({
+       mark(true);
+     }
+     window.addEventListener('message', connect, opts);
++    if (reused) reused.onmessage = (event) => void receive(reused, event);
+     const off = subscribePanel(current, id, nonce, (event, payload) => {
+       if (!ctrl.signal.aborted && channel.current) emit(event, payload);
+     });
+     void Promise.all([
+-      panelAsset(current, surface, id, ctrl.signal),
++      reused ? Promise.resolve('') : panelAsset(current, surface, id, ctrl.signal),
+       PluginService.methods.with(opts)(current, surface, id, nonce),
+     ])
+       .then(([html, list]) => {
+@@ -527,12 +549,23 @@ export default function PluginFrame({
+         }
+         methods = list.some((m) => m === 'model.list' || m === 'worklog.models') ? [...list, 'model.pick'] : list;
+         if (page && list.includes('testing.desktop.select')) desktopInstance.current = nonce;
+-        node.srcdoc = frameHTML(html, methods, nonce, doc ? 'editor' : page ? 'page' : 'panel', panelMethods(), pageState());
++        if (reused) {
++          clearTimeout(watchdog);
++          reused.postMessage({ kind: 'projectChanged', nonce, methods, state: pageState()?.getSerialized() ?? 'null' });
++        } else
++          node.srcdoc = frameHTML(html, methods, nonce, doc ? 'editor' : page ? 'page' : 'panel', panelMethods(), pageState());
+       })
+       .catch((e) => stop(pluginError(e)));
+     return () => {
+       off();
+-      stop();
++      const next = nextScope.current;
++      stop(
++        undefined,
++        projectUpdates.current &&
++          (next.project !== project || next.epoch !== epoch || next.identity !== identity) &&
++          next.key === key &&
++          next.hash === hash,
++      );
+     };
+   }, [
+     key,
+diff --git a/src/chat/plugins/model.ts b/src/chat/plugins/model.ts
+index a4d15ba..fcf6c6f 100644
+--- a/src/chat/plugins/model.ts
++++ b/src/chat/plugins/model.ts
+@@ -35,6 +35,7 @@ export const pluginKinds: Record<string, string> = {
+   vmRecipes: '虚拟机配方',
+ };
+ export const permissions: Record<string, string> = {
++  'testing:web': '网页自动化测试 · 管理用例、录制、执行和回放，共用本地运行环境',
+   'testing:trial': '网页试跑 · 管理测试用例和回放，逐次确认后操作网页、调用测试模型或运行本机脚本',
+   'testing:desktop': '管理 Work 项目的本机测试方案和脱敏记录，读取选定窗口，经逐次确认后控制该窗口',
+   'worklog:manage': '记录本机所有现有和新增项目的工作，读写该插件的工作日志',
+@@ -52,7 +53,7 @@ export const permissions: Record<string, string> = {
+   'workspace:write': '操作工作区',
+ };
+ export const isRead = (name: string) =>
+-  ['chat:read', 'workspace:read', 'agent:read', 'testing:desktop', 'testing:trial'].includes(name);
++  ['chat:read', 'workspace:read', 'agent:read', 'testing:desktop', 'testing:trial', 'testing:web'].includes(name);
+ export const sourceName = (s: Source) => {
+   if (s.kind === 'builtin') return '内置';
+   if (s.kind === 'folder') return '本地目录';
+@@ -249,6 +250,9 @@ export function leftSidebarPanels(snapshot: PluginSnapshot | null): RailPanel[]
+ export type PluginPageTarget = {
+   panel: string;
+   scope: PluginRef;
++  session?: string;
++  projectUpdates?: boolean;
++  switching?: boolean;
+   route?: import('../../../packages/plugin-sdk/src/sdk').JSONValue;
+ };
+ 
+diff --git a/src/chat/plugins/page-lifecycle.ts b/src/chat/plugins/page-lifecycle.ts
+index 3613318..e47dd25 100644
+--- a/src/chat/plugins/page-lifecycle.ts
++++ b/src/chat/plugins/page-lifecycle.ts
+@@ -3,6 +3,8 @@ import { trackPage } from './page-assets';
+ import type { PageState } from './page-memory';
+ 
+ export type PageLifecycle = {
++  instance?: string | undefined;
++  scope?: import('../../mygo').PluginRef | undefined;
+   route?: import('../../../packages/plugin-sdk/src/sdk').JSONValue | undefined;
+   state: PageState;
+   visible: boolean;
+@@ -18,7 +20,7 @@ export function usePageRetention(page: PageLifecycle | undefined, connected: boo
+   const retain = useEffectEvent((keep: boolean) => page?.retain(keep));
+   useLayoutEffect(() => {
+     if (connected && visible) retain(true);
+-  }, [connected, visible]);
++  }, [connected, visible, key]);
+   useLayoutEffect(() => {
+     if (!connected) return;
+     return () => retain(false);
+diff --git a/src/chat/plugins/pages.tsx b/src/chat/plugins/pages.tsx
+index b9c7931..64b6443 100644
+--- a/src/chat/plugins/pages.tsx
++++ b/src/chat/plugins/pages.tsx
+@@ -1,4 +1,4 @@
+-import { memo, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
++import { memo, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+ import { cn } from '@/lib/class-names';
+ import { ClosePageButton, pageSurface } from '../components/page-layout';
+ import { useShellActions } from '../store';
+@@ -11,6 +11,7 @@ import { ProjectAccess, ProjectPicker } from './project-picker';
+ import { ProjectPickerContext, usePluginProjects } from './use-plugin-projects';
+ 
+ const maxPages = 4;
++const viewKey = (target: PluginPageTarget) => target.session ?? pageKey(target);
+ 
+ type PageProps = Extension & {
+   entry: PluginPageTarget;
+@@ -22,12 +23,12 @@ type PageProps = Extension & {
+ // Reordering the LRU shouldn't render every background panel. Pass the stable
+ // manifest and contribution separately, and bind the state once per keyed page.
+ const PageContent = memo(function PageContent({ manifest, item, entry, memory, visible, setRecent }: PageProps) {
+-  const [state] = useState(() => memory.forPage(entry));
++  const state = useMemo(() => memory.forPage(entry), [memory, entry]);
+   function retain(connected: boolean) {
+     if (connected) state.touch();
+     setRecent((previous) => {
+-      if (connected && previous[0] && pageKey(previous[0]) === state.key) return previous;
+-      const others = previous.filter((row) => pageKey(row) !== state.key);
++      if (connected && previous[0] === entry) return previous;
++      const others = previous.filter((row) => viewKey(row) !== viewKey(entry));
+       if (connected) return [entry, ...others].slice(0, maxPages);
+       return others.length === previous.length ? previous : others;
+     });
+@@ -35,7 +36,14 @@ const PageContent = memo(function PageContent({ manifest, item, entry, memory, v
+   return (
+     <PluginPanel
+       panel={{ manifest, item }}
+-      page={{ visible, retain, state, ...(entry.route === undefined ? {} : { route: entry.route }) }}
++      page={{
++        visible,
++        retain,
++        state,
++        scope: entry.scope,
++        instance: entry.session,
++        ...(entry.route === undefined ? {} : { route: entry.route }),
++      }}
+     />
+   );
+ });
+@@ -50,13 +58,16 @@ export const PluginPages = memo(function PluginPages({ target }: { target: Plugi
+   const [memory] = useState(() => new PageMemory());
+   useLayoutEffect(() => memory.prune(snapshot), [snapshot, memory]);
+   const root = useRef<HTMLElement>(null);
++  const [previous, setPrevious] = useState<{ target: PluginPageTarget; page: Extension } | null>(null);
++  const resolved = target && resolvePluginPage(snapshot, target);
++  if (resolved && target && previous?.target !== target) setPrevious({ target, page: resolved });
+   useLayoutEffect(() => {
+     root.current?.focus({ preventScroll: true });
+   }, [target]);
+   if (!target && !recent.length) return null;
+-  const pages = new Map(recent.map((entry) => [pageKey(entry), entry]));
+-  if (target) pages.set(pageKey(target), target);
+-  const current = target && resolvePluginPage(snapshot, target);
++  const pages = new Map(recent.map((entry) => [viewKey(entry), entry]));
++  if (target) pages.set(viewKey(target), target);
++  const current = resolved || (target?.switching && previous?.target === target ? previous.page : undefined);
+   const label = current?.item.leftSidebarTitle;
+   return (
+     <div
+diff --git a/src/chat/plugins/panel-host.ts b/src/chat/plugins/panel-host.ts
+index 3c9c74a..46d5b4a 100644
+--- a/src/chat/plugins/panel-host.ts
++++ b/src/chat/plugins/panel-host.ts
+@@ -80,7 +80,17 @@ export async function callPanel(
+   signal: AbortSignal,
+ ) {
+   const raw = JSON.stringify(params ?? {});
+-  if (!raw || raw.length > (method === 'plugin.request' || method === 'storage.set' ? (256 << 10) + 1024 : 128 << 10))
++  if (
++    !raw ||
++    raw.length >
++      (method === 'testing.assets.import'
++        ? 16 << 20
++        : method.startsWith('testing.assets.')
++          ? 2 << 20
++          : method === 'plugin.request' || method === 'storage.set'
++            ? (256 << 10) + 1024
++            : 128 << 10)
++  )
+     throw new Error('插件请求过大');
+   // Let a focused editor's submitted write finish through immediate navigation.
+   // The backend still checks the instance, grant, hash and revision before saving.
+@@ -152,6 +162,7 @@ export function subscribePanel(scope: PluginRef, id: string, nonce: string, emit
+         'worklog.changed',
+         'project.linksChanged',
+         'testing.runs.changed',
++        'testing.assets.changed',
+         'workspace.changed',
+         'agent.status.changed',
+         'editor.typography.changed',
+@@ -208,6 +219,14 @@ export function designTokens(preview?: string) {
+   }
+   const radius = styles.getPropertyValue('--radius').trim();
+   if (radius && CSS.supports('border-radius', radius)) tokens['--work-radius'] = radius;
++  for (const [source, target, property] of [
++    ['--work-ui-form-font-size', '--work-form-font-size', 'font-size'],
++    ['--work-ui-shadow-floating', '--work-shadow-floating', 'box-shadow'],
++    ['--work-ui-duration-fast', '--work-duration-fast', 'transition-duration'],
++  ]) {
++    const value = styles.getPropertyValue(source!).trim();
++    if (value && CSS.supports(property!, value)) tokens[target!] = value;
++  }
+   if (preview) {
+     const dark = preview === 'dark';
+     for (const k of ['background', 'card', 'popover', 'panel-surface', 'floating-surface'])
+diff --git a/src/chat/plugins/panel.tsx b/src/chat/plugins/panel.tsx
+index 51a696d..61697b9 100644
+--- a/src/chat/plugins/panel.tsx
++++ b/src/chat/plugins/panel.tsx
+@@ -105,7 +105,7 @@ export function PanelButton({
+ }
+ export function PluginPanel({ panel, page }: { panel: Extension; page?: PageLifecycle }) {
+   const { snapshot } = usePlugins();
+-  const ref = snapshot && pluginRef(snapshot, panel.manifest);
++  const ref = page?.scope ?? (snapshot && pluginRef(snapshot, panel.manifest));
+   const starting = useWorkerStarting(ref);
+   if (!snapshot || !ref) return null;
+   const title = (page && panel.item.leftSidebarTitle) || panel.item.title;
+@@ -131,7 +131,7 @@ export function PluginPanel({ panel, page }: { panel: Extension; page?: PageLife
+ }
+ 
+ export function PanelView({ scope, extension, page, lifecycle, previewTheme }: PanelRenderProps) {
+-  const key = JSON.stringify([scope, extension.item.id, page]);
++  const key = lifecycle?.instance ?? JSON.stringify([scope, extension.item.id, page]);
+   const title = (page && extension.item.leftSidebarTitle) || extension.item.title;
+   const props = { scope, extension, page, lifecycle, previewTheme, loadingFallback: <PanelLoading label={title} /> };
+   const mode = panelFrame(extension.item, page);
+diff --git a/src/chat/plugins/use-plugin-projects.ts b/src/chat/plugins/use-plugin-projects.ts
+index 5b4c9eb..8bbee6f 100644
+--- a/src/chat/plugins/use-plugin-projects.ts
++++ b/src/chat/plugins/use-plugin-projects.ts
+@@ -1,7 +1,7 @@
+ import { createContext, useContext, useLayoutEffect, useState } from 'react';
+ import { projectNameFor } from '../lib/sidebar-projects';
+ import { WorktreeCatalogContext } from '../lib/use-worktree-catalog';
+-import { useShellFields } from '../store';
++import { useShellActions, useShellFields } from '../store';
+ import { usePlugins } from './client';
+ import { hasGrant, pendingPluginGrants, projectCapability, resolvePluginPage, type PluginPageTarget } from './model';
+ import { pageKey } from './page-assets';
+@@ -40,11 +40,18 @@ export const ProjectPickerContext = createContext<{
+   displayName: string;
+   open: (anchor?: Anchor) => void;
+   setBlocked: (blocked: boolean) => void;
++  enableUpdates: () => void;
+ } | null>(null);
+ 
+-export const projectMethods = ['work.openProjectPicker', 'work.currentProject', 'work.setProjectSwitchBlocked'];
++export const projectMethods = [
++  'work.openProjectPicker',
++  'work.currentProject',
++  'work.setProjectSwitchBlocked',
++  'work.enableProjectUpdates',
++];
+ 
+ export function usePluginProjects(target: PluginPageTarget | null) {
++  const actions = useShellActions();
+   const catalog = useContext(WorktreeCatalogContext);
+   const { shell } = useShellFields('workspace');
+   const { snapshot } = usePlugins();
+@@ -67,6 +74,7 @@ export function usePluginProjects(target: PluginPageTarget | null) {
+     displayName: capability && hasGrant(install, target.scope, capability) ? name : '',
+     open,
+     setBlocked: (blocked: boolean) => block(blocked ? key : null),
++    enableUpdates: () => actions.enablePluginProjectUpdates(target),
+   };
+   // Message access is optional until the user explicitly selects a message.
+   const missing = pendingPluginGrants(install).filter((cap) => cap !== 'chat:read');
+diff --git a/src/chat/plugins/web-review.tsx b/src/chat/plugins/web-review.tsx
+index b0655df..85bee09 100644
+--- a/src/chat/plugins/web-review.tsx
++++ b/src/chat/plugins/web-review.tsx
+@@ -10,7 +10,7 @@ import { usePlugins } from './client';
+ 
+ // Only this trusted Work component can receive a one-use ticket, private media
+ // URL or model key. None are placed into the iframe port.
+-type Review = { webTicket: string; review: { title: string; detail: string; form: '' | 'model' } };
++type Review = { webTicket: string; review: { title: string; detail: string; form: '' | 'login' | 'model' } };
+ type Media = { webMedia: string; offsetMs: number };
+ type Values = Record<string, string>;
+ type Pending = { data: Review | Media; finish: (fields?: Values) => void };
+@@ -46,7 +46,10 @@ function WebDialog({ pending: { data, finish }, scope, manifest }: { pending: Pe
+   const [mediaProblem, problem] = useState('');
+   const review = 'webTicket' in data ? data.review : null;
+   const model = review?.form === 'model';
+-  const valid = !model || (!!fields['baseURL']?.trim() && !!fields['name']?.trim() && !!fields['key']?.trim());
++  const login = review?.form === 'login';
++  const valid = login
++    ? !!fields['username']?.trim() && !!fields['password']
++    : !model || (!!fields['baseURL']?.trim() && !!fields['name']?.trim() && !!fields['key']?.trim());
+   function field(key: string, label: string, secret = false) {
+     return (
+       <div className="grid gap-1">
+@@ -92,6 +95,12 @@ function WebDialog({ pending: { data, finish }, scope, manifest }: { pending: Pe
+             {review.detail}
+           </pre>
+         )}
++        {login && (
++          <>
++            {field('username', '账号')}
++            {field('password', '密码', true)}
++          </>
++        )}
+         {model && (
+           <>
+             {field('baseURL', '模型服务地址')}
+@@ -140,7 +149,7 @@ function WebDialog({ pending: { data, finish }, scope, manifest }: { pending: Pe
+             {review ? '取消' : '关闭'}
+           </Button>
+           {review && (
+-            <Button size="sm" disabled={!valid} onClick={() => finish(model ? fields : {})}>
++            <Button size="sm" disabled={!valid} onClick={() => finish(model || login ? fields : {})}>
+               确认{review.title.replace(/^确认/, '')}
+             </Button>
+           )}
+@@ -161,8 +170,9 @@ export function useWebReview(visible: boolean, scope: PluginRef, manifest: Manif
+     snapshot?.epoch === scope.epoch &&
+     snapshot.identity === scope.identity &&
+     snapshot.project === scope.project &&
+-    manifest.capabilities.includes('testing:trial');
+-  const granted = current && hasGrant(install, scope, 'testing:trial');
++    manifest.capabilities.some((value) => ['testing:trial', 'testing:web'].includes(value));
++  const granted =
++    current && hasGrant(install, scope, manifest.capabilities.includes('testing:web') ? 'testing:web' : 'testing:trial');
+   const needsWorkspace =
+     current && manifest.capabilities.includes('workspace:read') && !hasGrant(install, scope, 'workspace:read');
+   const dismiss = useCallback(() => active.current?.finish(), []);
+diff --git a/tests/browser/plugins.mjs b/tests/browser/plugins.mjs
+index 00d17b3..fc29787 100644
+--- a/tests/browser/plugins.mjs
++++ b/tests/browser/plugins.mjs
+@@ -1175,7 +1175,7 @@ test('插件菜单在同一插件的页面、工作区、插件市场和历史
+   assert.deepEqual(await calls(), []);
+   await menu(1).click();
+   await draft.fill('第一份草稿');
+-  assert.deepEqual(await draft.evaluate(() => window.work.api), { major: 1, minor: 10 });
++  assert.deepEqual(await draft.evaluate(() => window.work.api), { major: 1, minor: 13 });
+   await draft.evaluate(() => window.scrollTo(0, 250));
+   await menu(2).click();
+   await draft.fill('第二份草稿');
+@@ -1318,7 +1318,7 @@ test('React 菜单必须单独信任，hooks、草稿、滚动和事件在切换
+   );
+   await approveReact(page, byName);
+   await page.getByText('ok · true · 0').waitFor();
+-  assert.deepEqual(await page.evaluate(() => window.reactPanelVersion), { major: 1, minor: 10 });
++  assert.deepEqual(await page.evaluate(() => window.reactPanelVersion), { major: 1, minor: 13 });
+   assert.equal(await page.locator('#plugin-page iframe').count(), 0);
+   assert.equal(await page.evaluate(() => 'work' in window), false);
+   await byName('page 0').click();
+@@ -5141,7 +5141,7 @@ if (process.env.WORK_PLUGIN_TIMINGS) {
+   }
+ }
+ 
+-async function projectPicker(t, capabilities = ['workspace:read', 'storage:own']) {
++async function projectPicker(t, capabilities = ['workspace:read', 'storage:own'], updates = false) {
+   const data = buildCenter();
+   data.packages[0].manifest.capabilities = capabilities;
+   data.assets['local.build-center/leftSidebar/build'] =
+@@ -5149,7 +5149,9 @@ async function projectPicker(t, capabilities = ['workspace:read', 'storage:own']
+     'const guard=document.getElementById("block");guard.onclick=async()=>{const blocked=guard.textContent==="暂停切换";' +
+     'await work.host.call("work.setProjectSwitchBlocked",{blocked});guard.textContent=blocked?"恢复切换":"暂停切换"};' +
+     'async function current(){document.querySelector("output").textContent=JSON.stringify(await work.host.call("work.currentProject"))}' +
+-    'work.on("host.methodsChanged",current);current();document.querySelector("button").onclick=(e)=>work.host.call("work.openProjectPicker",{anchor:e.currentTarget.getBoundingClientRect().toJSON()})</script>';
++    'work.on("host.methodsChanged",current);work.on("work.projectChanged",current);' +
++    (updates ? 'work.host.call("work.enableProjectUpdates");' : '') +
++    'current();document.querySelector("button").onclick=(e)=>work.host.call("work.openProjectPicker",{anchor:e.currentTarget.getBoundingClientRect().toJSON()})</script>';
+   const { page, byName } = await open(t, data);
+   await page.locator('[data-app-rail-item="panel:local.build-center/build"]').click();
+   const frame = page.frameLocator('#plugin-page iframe');
+@@ -5159,6 +5161,26 @@ async function projectPicker(t, capabilities = ['workspace:read', 'storage:own']
+   return { page, byName, frame, menu, choose, current };
+ }
+ 
++test('工作区原位切换保留 iframe 和文档，不重复加载页面资源', async (t) => {
++  const { page, byName, frame, choose, current } = await projectPicker(t, ['workspace:read', 'storage:own'], true);
++  await byName('允许全部 Work 项目').click();
++  await current('alpha');
++  const original = await page.locator('#plugin-page iframe').elementHandle();
++  await frame.locator('output').evaluate(() => {
++    window.originalDocument = document;
++  });
++  const assets = () => page.evaluate(() => window.calls.filter(([method]) => method === 'PluginService.Asset').length);
++  const before = await assets();
++  for (const name of ['beta', 'alpha', 'gamma']) {
++    await frame.getByRole('button', { name: '选择项目' }).click();
++    await choose(name);
++    await current(name);
++    assert.ok(await original.evaluate((node) => node.isConnected && node === document.querySelector('#plugin-page iframe')));
++    assert.ok(await frame.locator('output').evaluate(() => window.originalDocument === document));
++    assert.equal(await assets(), before);
++  }
++});
++
+ test('工作区项目选择器由 Work 展示，切换后继续打开同一插件，一次统一授权覆盖项目切换', async (t) => {
+   const { page, byName, frame, menu, choose, current } = await projectPicker(t);
+   await current();
+diff --git a/src/chat/store.tsx b/src/chat/store.tsx
+index 9c0ac20..9a56957 100644
+--- a/src/chat/store.tsx
++++ b/src/chat/store.tsx
+@@ -786,6 +788,7 @@ export type ShellActions = {
+   closeSettings: () => void;
+   openPluginPage: (target: PluginPageTarget) => void;
+   switchPluginProject: (from: PluginPageTarget, path: string) => Promise<boolean>;
++  enablePluginProjectUpdates: (target: PluginPageTarget) => void;
+   openWorklogSource: (route: {
+     kind: string;
+     path?: string;
+@@ -1474,6 +1477,7 @@ function createChatStore() {
+   type NavEntry = TabEntry | { automation: AutomationLocation } | { plugin: PluginPageTarget };
+   let hydrated = !isMyGo();
+   const navHistory: NavEntry[] = [];
++  const pluginPageSessions = new Map<string, string>();
+   let navIndex = -1;
+   let applyingNav = false;
+ 
+@@ -2683,7 +2687,8 @@ function createChatStore() {
+   }
+ 
+   function commit() {
+-    if (model.pluginPage && model.pluginPage.scope.project !== model.workspace.path) leaveRailPages();
++    if (model.pluginPage && !model.pluginPage.switching && model.pluginPage.scope.project !== model.workspace.path)
++      leaveRailPages();
+     if (draftOwner && drafts.hasPending()) {
+       const wb = activeWorkbench();
+       if (
+@@ -8017,6 +8125,9 @@ function createChatStore() {
+       }
+       throw new Error('原会话已关闭或无法定位，日志摘录仍保留');
+     },
++    enablePluginProjectUpdates: (target) => {
++      if (model.pluginPage === target && resolvePluginPage(getPlugins(), target)) target.projectUpdates = true;
++    },
+     switchPluginProject: async (from, path) => {
+       const page = resolvePluginPage(getPlugins(), from);
+       if (
+@@ -8028,36 +8139,48 @@ function createChatStore() {
+       )
+         return false;
+       if (path === model.workspace.path) return true;
+-      // Let normal workspace selection retire the old page and its grants. Only
+-      // re-open this exact release if no newer navigation overtook the switch.
+-      const selection = { stillOpen: false };
+-      const changed = await openProject(path, () => {
+-        selection.stillOpen = model.pluginPage === from;
+-      });
+-      if (!changed || !selection.stillOpen || model.workspace.path !== path) return false;
+-      const route = fileRouteRequest;
+-      const stillCurrent = () => route === fileRouteRequest && !model.workspaceBusy && model.workspace.path === path;
+-      const snapshot = await refreshPlugins();
+-      if (!stillCurrent()) return false;
+-      if (!snapshot || snapshot.project !== path || !snapshot.identity) {
+-        notifyToast('项目已切换，未能读取新项目的插件权限，请重新打开插件。');
+-        return false;
+-      }
+-      const scope = { ...from.scope, project: path, epoch: snapshot.epoch, identity: snapshot.identity };
+-      const target = { panel: from.panel, scope };
+-      const install = snapshot.installed.find((i) => i.current.manifest.key === scope.key);
+-      if (!install || !resolvePluginPage(snapshot, target)) {
+-        notifyToast('项目已切换，原插件已更新或停用，请重新打开。');
+-        return false;
+-      }
+-      shellActions.openPluginPage(target);
+-      // Resume only a Worker already trusted for this exact release.
+-      if (install.current.manifest.main && install.trusted && !install.running && model.pluginPage === target) {
+-        void ensureWorkerStarted(scope, install, async () => null).catch((error) => {
+-          if (model.pluginPage === target) notifyToast(String(error));
++      from.switching = !!from.projectUpdates;
++      commit();
++      try {
++        // Retire the old grants through normal workspace selection. Opted-in
++        // pages keep their document while the host binds a fresh project scope.
++        const selection = { stillOpen: false };
++        const changed = await openProject(path, () => {
++          selection.stillOpen = model.pluginPage === from;
+         });
++        if (!changed || !selection.stillOpen || model.workspace.path !== path) return false;
++        const route = fileRouteRequest;
++        const stillCurrent = () => route === fileRouteRequest && !model.workspaceBusy && model.workspace.path === path;
++        const snapshot = await refreshPlugins();
++        if (!stillCurrent()) return false;
++        if (!snapshot || snapshot.project !== path || !snapshot.identity) {
++          notifyToast('项目已切换，未能读取新项目的插件权限，请重新打开插件。');
++          return false;
++        }
++        const scope = { ...from.scope, project: path, epoch: snapshot.epoch, identity: snapshot.identity };
++        const target = {
++          panel: from.panel,
++          scope,
++          ...(from.projectUpdates ? { session: from.session, projectUpdates: true } : {}),
++        };
++        const install = snapshot.installed.find((i) => i.current.manifest.key === scope.key);
++        if (!install || !resolvePluginPage(snapshot, target)) {
++          notifyToast('项目已切换，原插件已更新或停用，请重新打开。');
++          return false;
++        }
++        shellActions.openPluginPage(target);
++        // Resume only a Worker already trusted for this exact release.
++        if (install.current.manifest.main && install.trusted && !install.running && model.pluginPage === target) {
++          void ensureWorkerStarted(scope, install, async () => null).catch((error) => {
++            if (model.pluginPage === target) notifyToast(String(error));
++          });
++        }
++        return true;
++      } finally {
++        delete from.switching;
++        if (model.pluginPage === from && from.scope.project !== model.workspace.path) leaveRailPages();
++        commit();
+       }
+-      return true;
+     },
+     openPluginPage: (target) =>
+       leaveSettings(() => {
+@@ -8065,11 +8188,24 @@ function createChatStore() {
+         if (
+           model.pluginPage?.panel === target.panel &&
+           model.pluginPage.scope.key === target.scope.key &&
++          model.pluginPage.scope.project === target.scope.project &&
++          model.pluginPage.scope.epoch === target.scope.epoch &&
+           JSON.stringify(model.pluginPage.route) === JSON.stringify(target.route)
+         )
+           return;
+         model.settingsOpen = false;
+         model.automationPage = null;
++        const pageIdentity = JSON.stringify([
++          target.scope.project,
++          target.scope.identity,
++          target.scope.epoch,
++          target.scope.key,
++          target.scope.hash,
++          target.panel,
++        ]);
++        target.session ??= pluginPageSessions.get(pageIdentity) ?? pageIdentity;
++        pluginPageSessions.set(pageIdentity, target.session);
++        if (pluginPageSessions.size > 64) pluginPageSessions.delete(pluginPageSessions.keys().next().value!);
+         model.pluginPage = target;
+         commit();
+       }),
+@@ -8567,7 +8706,7 @@ function createChatStore() {
+         for (const [id, group] of pluginGroups) {
+           if (group.pluginTask && !resolvePluginPage(snapshot, group.pluginTask.task.page)) detachPluginTask(id);
+         }
+-        if (model.pluginPage && !resolvePluginPage(snapshot, model.pluginPage)) leaveRailPages();
++        if (model.pluginPage && !model.pluginPage.switching && !resolvePluginPage(snapshot, model.pluginPage)) leaveRailPages();
+         for (let i = navHistory.length - 1; i >= 0; i--) {
+           const entry = navHistory[i]!;
+           if ('plugin' in entry && !resolvePluginPage(snapshot, entry.plugin)) {
