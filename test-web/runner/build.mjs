@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { join, resolve, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
+import { sharedRuntime } from './shared-runtime.mjs';
 
 const origin = resolve(process.env.WORK_TEST_ROOT || join(import.meta.dirname, '../../../应用/test'));
 export const testRoot = existsSync(origin) ? realpathSync(origin) : origin;
@@ -70,6 +71,14 @@ export function withService(fn) {
     const installer = read('runtime_install.go');
     const fixed = installer.replace('if p.npm == \"\" {', 'if p.npm == \"\" && w.work == nil {');
     if (fixed !== installer) overlay('runtime_install.go', fixed);
+    sharedRuntime((name) => name === 'work_actions.go' ? writes : read(name), overlay);
+    const service = read('work_service.go');
+    const local = service
+      .replace(/mygo\.Secrets\.Service\("com\.ttjl\.work\.testing\."\s*\+\s*id\)/, 'newWorkLocalKeys(home,id)')
+      .replace(/^\s*"github\.com\/egoist\/mygo"\s*$/m, '');
+    if (local === service || local.includes('mygo.Secrets')) throw Error('请核对测试服务的本地凭据接口');
+    overlay('work_service.go', local);
+    overlay('work_local_credentials.go', readFileSync(join(import.meta.dirname, 'local_credentials.go'), 'utf8'));
     const file = join(temp, 'overlay.json');
     writeFileSync(file, JSON.stringify({ Replace }));
     const changes = Object.keys(Replace).map((p) => p.slice(backend.length + 1));

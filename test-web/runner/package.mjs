@@ -62,13 +62,30 @@ export async function packageRuntime({ out = outDir, offline = true, baseOnly = 
     const { prepareRunner } = await import(pathToFileURL(join(testRoot, 'scripts/package-runner.mjs')).href);
     await prepareRunner(root);
     const m = json(join(root, 'runtime/manifest.json'));
+    let nodeVersion = null;
     const tools = join(root, 'tools');
     if (!baseOnly) {
-      assert.ok(Number(process.versions.node.split('.')[0]) >= m.node, 'Node 版本与运行清单不符');
       mkdirSync(tools);
       const node = join(tools, process.platform === 'win32' ? 'node.exe' : 'node');
-      const native = realpathSync(process.execPath);
+      const native = realpathSync(process.env.WORK_NODE_BINARY || process.execPath);
       copyFileSync(native, node);
+      try {
+        nodeVersion = execFileSync(node, ['--version'], {
+          encoding: 'utf8',
+          env: {
+            PATH: tools,
+            HOME: process.env.HOME,
+            SystemRoot: process.env.SystemRoot,
+          },
+        })
+          .trim()
+          .replace(/^v/, '');
+      } catch {
+        throw Error(
+          '请选择可独立分发的 Node.js 二进制（WORK_NODE_BINARY）和对应许可（WORK_NODE_LICENSE），不能复制依赖本机动态库的 Node',
+        );
+      }
+      assert.ok(Number(nodeVersion.split('.')[0]) >= m.node, 'Node 低于最低版本');
       const license = [
         process.env.WORK_NODE_LICENSE,
         join(dirname(dirname(native)), 'LICENSE'),
@@ -107,7 +124,10 @@ export async function packageRuntime({ out = outDir, offline = true, baseOnly = 
             cwd: dest,
             stdio: 'inherit',
             shell: process.platform === 'win32',
-            env: { ...process.env, npm_config_registry: 'https://registry.npmjs.org/' },
+            env: {
+              ...process.env,
+              npm_config_registry: 'https://registry.npmjs.org/',
+            },
           },
         );
       }
@@ -134,7 +154,8 @@ export async function packageRuntime({ out = outDir, offline = true, baseOnly = 
       protocol,
       target,
       web: !baseOnly,
-      versions: { ...m, node: baseOnly ? null : process.versions.node },
+      credentials: 'local-files-v1',
+      versions: { ...m, node: nodeVersion },
       files: enumerate(temp),
     };
     writeFileSync(join(temp, 'integrity.json'), data(meta));
