@@ -18,11 +18,11 @@
       "releases": [
         {
           "name": "Work Bot",
-          "version": "0.1.0",
-          "commit": "cdbeffb7f8debbb67f0a8285be34404e61cb6ca5",
-          "contentHash": "48a5c53be39d6664e2ec836759f4de3aa9df7aff8b9ebbd04146c341b6938c03",
-          "updatedAt": "2026-12-30T00:39:45+08:00",
-          "changelog": "Work Bot 助手对话、收件箱、派单和定时跟进独立交付，支持原生工作区聊天、审批、交付与可选主题，首次启用备份并迁移旧消息记录。需要 Work 插件接口 1.13.0。",
+          "version": "0.1.1",
+          "commit": "4a2e75f4ad28784f146a9c8c9621c644b39630ad",
+          "contentHash": "c76a7b88a33022ea10c4207299005b4d5dcdbd947fa4e1b8507534d39daa3f73",
+          "updatedAt": "2026-12-30T11:11:34+08:00",
+          "changelog": "同步公共 SDK 1.14 与 Work 公共 UI，改善浮层、焦点和中文输入，保留会话、任务身份与授权。",
           "minimumWork": "1.13.0",
           "execution": "trusted-worker",
           "capabilities": [
@@ -104,11 +104,11 @@
       "releases": [
         {
           "name": "钉钉助手",
-          "version": "0.1.1",
-          "commit": "c14039b95b26a3a24f556d52108fb87d212c4de1",
-          "contentHash": "93152eaa3d0da6e2e916f5801fac060d66e62bde511afdca896b52ded907e1f4",
-          "updatedAt": "2026-12-30T00:50:46+08:00",
-          "changelog": "统一桌面控件密度，改进待办、消息、表格与设置中的轻量操作浮层，保留草稿、中文输入及现有账号和数据。",
+          "version": "0.1.2",
+          "commit": "4a2e75f4ad28784f146a9c8c9621c644b39630ad",
+          "contentHash": "40dba5efc764c7adef9aaa5e40db43c648da05c1fc807c19de987c296b665b45",
+          "updatedAt": "2026-12-30T11:11:34+08:00",
+          "changelog": "同步 Work 公共 UI，统一浮层、键盘焦点与中文输入处理，保留现有账号和数据。",
           "minimumWork": "1.4.0",
           "execution": "trusted-worker",
           "capabilities": [
@@ -205,11 +205,11 @@
       "releases": [
         {
           "name": "TAPD",
-          "version": "0.1.2",
-          "commit": "c14039b95b26a3a24f556d52108fb87d212c4de1",
-          "contentHash": "78b14d12b6099de6f4590c5a983bd187dfbbffcfd302beff03ac538a6b8ac10c",
-          "updatedAt": "2026-12-30T00:50:46+08:00",
-          "changelog": "改进紧凑控件与字段编辑，需求描述仅供预览，新增与我相关的工单查询供 Work Bot 调用。需要 Work 插件接口 1.11.0。",
+          "version": "0.1.3",
+          "commit": "4a2e75f4ad28784f146a9c8c9621c644b39630ad",
+          "contentHash": "238caf072df22cf9efabeb82904252e1c9b499929aacd92e8f5cc680514a7bb6",
+          "updatedAt": "2026-12-30T11:11:34+08:00",
+          "changelog": "同步 Work 公共 UI，改善轻量浮层、中文输入与键盘操作，保留已有需求和 Bug 草稿。",
           "minimumWork": "1.11.0",
           "execution": "trusted-worker",
           "capabilities": [
@@ -293,11 +293,11 @@
       "releases": [
         {
           "name": "工作日历",
-          "version": "0.1.3",
-          "commit": "7607bf770c4f37740eeae93cc914992253d61e3f",
-          "contentHash": "fa5a54a76f12b378ce2f3b5d2a30422e697bd9e1813152a06e5b31d83bdaf5f1",
-          "updatedAt": "2026-12-29T18:16:38+08:00",
-          "changelog": "改进日历与时钟图标、桌面控件密度和工作日志编辑，共用 Work 模型选择器。市场和侧栏图标由 Work 内置提供。",
+          "version": "0.1.4",
+          "commit": "4a2e75f4ad28784f146a9c8c9621c644b39630ad",
+          "contentHash": "bebb78522d3997a6128626114f19a43ef2866d4536d1cdb76ee183712c3aeb1d",
+          "updatedAt": "2026-12-30T11:11:34+08:00",
+          "changelog": "同步 Work 公共 UI，改善日历编辑、浮层焦点和中文输入，保留工作日志与草稿。",
           "minimumWork": "1.4.0",
           "execution": "sandboxed-ui",
           "capabilities": [
@@ -347,11 +347,11 @@
       "releases": [
         {
           "name": "构建中心",
-          "version": "0.3.1",
-          "commit": "1627d685dcdd5b2e5fc0d407ecac92b07895ed7d",
-          "contentHash": "0fe352bdb8303f652200c132a9c92def0cf57e2a587083a6e2b36f67e1621683",
-          "updatedAt": "2026-12-30T09:01:39+08:00",
-          "changelog": "界面统一使用 Jenkins 名称，支持在插件内配置 MCP 地址和授权，也可选择读取本机连接；手动构建与后台自动化共用所选配置。",
+          "version": "0.3.2",
+          "commit": "4a2e75f4ad28784f146a9c8c9621c644b39630ad",
+          "contentHash": "83bbbadb6fc5b5b9cdfae21419bd9859dc7e0facab442090ad382fbfddcd4383",
+          "updatedAt": "2026-12-30T11:11:34+08:00",
+          "changelog": "同步公共控件与浮层，保留插件内 Jenkins MCP 连接、手动构建及自动化配置。",
           "minimumWork": "1.8.0",
           "execution": "trusted-worker",
           "capabilities": [
@@ -419,12 +419,12 @@
       "releases": [
         {
           "name": "知识库",
-          "version": "0.7.2",
-          "commit": "d24238da9043e8c89097e3e14d1597654556edbd",
-          "contentHash": "502704f4944b3116bcbf4907513c4aff3d4180325c1ad25d61e5da24628d5ece",
-          "updatedAt": "2026-12-30T08:55:23+08:00",
-          "changelog": "修正文档目录不可用的误导性权限提示，区分未加入 Work、路径不存在、目录结构不匹配和系统权限不足，在状态、提问与同步中显示具体原因。已授权的文档目录仍须加入 Work 项目；模型菜单定位修复由 Work 0.3.2 提供。",
-          "minimumWork": "1.12.0",
+          "version": "0.8.0",
+          "commit": "4a2e75f4ad28784f146a9c8c9621c644b39630ad",
+          "contentHash": "85ed4798cb21f2e88ba619d9ef1e45b2c0e3c838c7e48c6e1e36355b53a04e22",
+          "updatedAt": "2026-12-30T11:11:34+08:00",
+          "changelog": "支持在插件内关联多个目录并递归读取 Markdown，无需加入 Work 项目。新增默认关闭的知识库 MCP，可在功能中启用，让应用内编程对话查询和读取原文。需要 Work 0.3.5，更新后请重新信任 Worker 并关联目录。",
+          "minimumWork": "1.14.0",
           "execution": "trusted-worker",
           "capabilities": [
             "workspace:read",
@@ -449,6 +449,11 @@
               "kind": "chat",
               "name": "基于知识库证据创建任务",
               "detail": "/kb-evidence"
+            },
+            {
+              "kind": "mcpServers",
+              "name": "知识库 MCP · 辅助代码编写",
+              "detail": "对话工具 · 默认关闭"
             }
           ],
           "images": {
@@ -472,11 +477,11 @@
       "releases": [
         {
           "name": "接口测试",
-          "version": "0.1.1",
-          "commit": "c14039b95b26a3a24f556d52108fb87d212c4de1",
-          "contentHash": "0da844db01bd7c6ea5d4dc47303a67b3c0eb18ba587d580cccdd99858007382a",
-          "updatedAt": "2026-12-30T00:50:46+08:00",
-          "changelog": "改进接口编辑、回归记录及报告的紧凑布局和轻量浮层，保留窄屏操作与草稿。市场提供编辑版，实际执行仍需配套宿主服务。",
+          "version": "0.1.2",
+          "commit": "4a2e75f4ad28784f146a9c8c9621c644b39630ad",
+          "contentHash": "759f5663ee274d55b5ab6fac2e1803608bf4c023841b1b18e214abdb8a90dbb3",
+          "updatedAt": "2026-12-30T11:11:34+08:00",
+          "changelog": "同步公共 UI 与共享测试服务。配合 Work 0.3.5 将凭据保存在本地文件，按项目隔离，不再访问系统钥匙串；旧认证需重新保存，用例与报告保留。",
           "minimumWork": "1.6.0",
           "execution": "sandboxed-ui",
           "capabilities": [
@@ -523,7 +528,7 @@
     },
     {
       "id": "ttt-white.test-web",
-      "description": "在当前项目编写网页用例，管理数据集和回归套件，导入或导出测试资产。录制、执行和回放需使用运行版及配套的 Work 网页测试服务。",
+      "description": "编写、录制和运行网页测试，查看证据与复测。运行环境在本地准备一次，所有测试插件共享，优先复用满足最低版本的本机组件。",
       "categories": [
         "panels"
       ],
@@ -536,14 +541,15 @@
       "releases": [
         {
           "name": "网页自动化测试",
-          "version": "0.1.2",
-          "commit": "cdbeffb7f8debbb67f0a8285be34404e61cb6ca5",
-          "contentHash": "652c28c29df5b53f6e64d7041f350f6f0fd8c80af4f795a67d90495f5f20c55c",
-          "updatedAt": "2026-12-30T00:39:45+08:00",
-          "changelog": "采用覆盖全部 Work 项目的统一授权，改进用例编辑、紧凑控件和回放浮层。市场提供编辑版，需要 Work 插件接口 1.12.0；录制和执行另需配套宿主服务。",
+          "version": "0.1.3",
+          "commit": "4a2e75f4ad28784f146a9c8c9621c644b39630ad",
+          "contentHash": "f899dc70ead218123bc9ff963b028e8b320de2de1a1cd17f7b534d10aa123bf3",
+          "updatedAt": "2026-12-30T11:11:34+08:00",
+          "changelog": "统一编辑、录制、执行与回放，复用本机或共享组件，原位切换工作区。配合 Work 0.3.5 使用本地凭据，不再访问系统钥匙串；旧登录需重新保存。",
           "minimumWork": "1.12.0",
           "execution": "sandboxed-ui",
           "capabilities": [
+            "testing:web",
             "workspace:read",
             "storage:own",
             "chat:read",
@@ -573,19 +579,19 @@
               {
                 "path": "test-web/src/assets/failure.png",
                 "alt": "八项订单查询结果及手机深色失败行的截图",
-                "caption": "运行版 · 从失败行查看步骤、截图与请求，再按原条件复测",
+                "caption": "从失败行查看步骤、截图与请求，再按原条件复测",
                 "sha256": "e88bba3770bcb408cd4cb140cb70ba7960f06d9ceb3f129e8decb2dea897d55b"
               },
               {
                 "path": "test-web/src/assets/retry.png",
                 "alt": "修复后仅重跑订单 02 的 390×844 深色组合",
-                "caption": "运行版 · 只重跑一个失败组合，保留原批次记录",
+                "caption": "只重跑一个失败组合，保留原批次记录",
                 "sha256": "38048b1a275721c30a4e5bd6e2aa83716742aaeec3a0cb3fb548fbc0e9b7702e"
               },
               {
                 "path": "test-web/src/assets/quality.png",
                 "alt": "订单查询用例的实际质量统计",
-                "caption": "运行版 · 查看首次失败、复测通过和耗时分布",
+                "caption": "查看首次失败、复测通过和耗时分布",
                 "sha256": "0af7ff697ac533b8f0067ecec2763d1a1c7673a995cf51ce36f8420666c4e7c3"
               }
             ]
@@ -608,11 +614,11 @@
       "releases": [
         {
           "name": "AI 测试助手",
-          "version": "0.1.3",
-          "commit": "cdbeffb7f8debbb67f0a8285be34404e61cb6ca5",
-          "contentHash": "1f83c750d7eb0e5645f790d5cc7a7f4614dab71e938ea918343b1dabc53d5ae6",
-          "updatedAt": "2026-12-30T00:39:45+08:00",
-          "changelog": "网页试跑采用覆盖全部 Work 项目的统一授权，改进窄屏编辑与回放控件，切换项目不重复授权，执行仍逐次审阅。需要 Work 插件接口 1.12.0。",
+          "version": "0.1.4",
+          "commit": "4a2e75f4ad28784f146a9c8c9621c644b39630ad",
+          "contentHash": "928a611d66e5b8414f301ab9b636a23c6606d747f96fa30cdc0e283e1681ebae",
+          "updatedAt": "2026-12-30T11:11:34+08:00",
+          "changelog": "同步公共 UI，与网页测试共用运行组件。配合 Work 0.3.5 使用按项目及入口隔离的本地凭据，不再访问系统钥匙串；旧登录和模型认证需重新保存。",
           "minimumWork": "1.12.0",
           "execution": "sandboxed-ui",
           "capabilities": [
@@ -680,11 +686,11 @@
       "releases": [
         {
           "name": "本机应用测试",
-          "version": "0.1.2",
-          "commit": "cdbeffb7f8debbb67f0a8285be34404e61cb6ca5",
-          "contentHash": "9660602aed13afd985f190406f06b36e111861cc01aa926e00478f5b35682c67",
-          "updatedAt": "2026-12-30T00:39:45+08:00",
-          "changelog": "本机测试采用覆盖全部 Work 项目的统一授权，改进紧凑控件与目标选择。需要 Work 插件接口 1.12.0、本机测试服务及 macOS 辅助功能权限，执行仍逐次审阅。",
+          "version": "0.1.3",
+          "commit": "4a2e75f4ad28784f146a9c8c9621c644b39630ad",
+          "contentHash": "f52a467d9e2b8f32df6c948b55ecf2893c41210acdc69337b4f5013008c1b372",
+          "updatedAt": "2026-12-30T11:11:34+08:00",
+          "changelog": "同步公共 UI、目标选择与窄屏步骤编辑，保留原有授权、方案和脱敏记录；配合 Work 0.3.5 使用不依赖钥匙串的宿主。",
           "minimumWork": "1.12.0",
           "execution": "sandboxed-ui",
           "capabilities": [
