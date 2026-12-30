@@ -11,7 +11,7 @@ import './theme.css';
 
 // This page and the quick panel share only the note and its storage logic.
 export default function Notebook({ work }: Pick<ReactPanelProps, 'work' | 'visible'>) {
-  const { note, setNote, saved, saving, dirty, error, save, retry } = useNote(work);
+  const { note, setNote, saved, saving, dirty, error, readFailed, save, retry } = useNote(work);
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-5 p-5 sm:p-10">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -19,7 +19,7 @@ export default function Notebook({ work }: Pick<ReactPanelProps, 'work' | 'visib
           <NotebookPen aria-hidden />
           我的笔记
         </h1>
-        <Button size="sm" disabled={!dirty || saving} onClick={() => void save()}>
+        <Button size="sm" disabled={!dirty || saving || readFailed} onClick={() => void save()}>
           {saving ? <Spinner data-icon="inline-start" /> : <Save data-icon="inline-start" />}保存笔记
         </Button>
       </header>
@@ -28,7 +28,7 @@ export default function Notebook({ work }: Pick<ReactPanelProps, 'work' | 'visib
         <Alert variant="destructive">
           <AlertDescription>
             {error}
-            {saved === null && (
+            {readFailed && (
               <Button variant="outline" size="sm" onClick={retry}>
                 重新读取
               </Button>

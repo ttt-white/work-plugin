@@ -16,7 +16,7 @@ export function useConnection(){
       const work=api();
       const permissions=()=>{setTask(!!work.host?.has?.('work.openTask'));setPage(!!work.host?.has?.('work.openPage'));setWork(supportsWorkModel());setCanSelect(!!work.host?.has?.('project.select'));};
       permissions();
-      const listeners=[work.on('project.linksChanged',()=>void refresh()),work.on('host.methodsChanged',()=>{permissions();void refresh();}),work.on('visibility.changed',e=>{setVisible(e.visible);if(e.visible)permissions();})];
+      const listeners=[work.on('directory.linksChanged',()=>void refresh()),work.on('project.linksChanged',()=>void refresh()),work.on('host.methodsChanged',()=>{permissions();void refresh();}),work.on('visibility.changed',e=>{setVisible(e.visible);if(e.visible)permissions();})];
       return ()=>listeners.forEach(l=>l.dispose());
     } catch(e){setFailure(errorText(e));}
   },[refresh]);

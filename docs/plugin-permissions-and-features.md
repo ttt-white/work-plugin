@@ -12,7 +12,7 @@
 | Work 宿主 | 同级 `../../应用/chat` 的当前本地工作树；HEAD 为 `47de72c6b1568cf30275d6f84aa9f7cc5a209b8b`，包含聊天接入及消息服务等未提交修改 |
 | 功能与权限 | 11 份 `src/work-plugin.json`、各插件 README、业务源码、宿主 Go 校验及授权界面 |
 | 本地安装包 | 14 份 `dist/**/work-plugin.json`，包含接口测试运行版、网页测试运行版和本机测试编辑版 |
-| 公共开发包 | 发布复核时 `work-plugin/package.json` 与随手记示例清单均为 1.12.0，两者仍是独立版本维度 |
+| 公共开发包 | 发布复核时 `work-plugin/package.json` 与随手记示例清单均为 1.14.0，两者仍是独立版本维度 |
 | 验证方式 | 初始盘点为静态检查；后续已补宿主、知识库、授权浏览器及隔离安装联调。详细结果见实施记录，不等于外部服务或平台实机验收 |
 
 “当前实现”指上述本地工作树，不代表用户已经安装的 Work。Work Bot 初次盘点时为未跟踪的本地新增目录，现已提交并纳入市场目录。旧优化文档中的“九个插件”和 SDK 版本保留为原轮次记录；当前发布版本以市场目录为准。
@@ -96,13 +96,13 @@ iframe 沙箱界面只能调用宿主开放的接口；旧声明式数据视图�
 | [TAPD](../tapd/src/work-plugin.json) `tapd` | 0.1.2 | 1.11.0 | trusted-worker | `storage:own`、`agent:launch`、`automation:write` |
 | [工作日历](../工作日历/src/work-plugin.json) `work-calendar` | 0.1.3 | 1.4.0 | sandboxed-ui | `worklog:manage`、`storage:own` |
 | [构建中心](../构建中心/src/work-plugin.json) `build-center` | 0.3.1 | 1.8.0 | trusted-worker | `storage:own`、`agent:launch`、`build:automation` |
-| [知识库](../知识库/src/work-plugin.json) `knowledge-base` | 0.7.2 | 1.12.0 | trusted-worker | `workspace:read`、`storage:own`、`agent:launch`、`automation:run` |
-| [Work Bot](../消息/src/work-plugin.json) `work-messages` | 0.1.0 | 1.13.0 | trusted-worker，application 服务 | `storage:own`、`workspace:read`、`agent:launch`、`notifications:show`、`chat:read` |
+| [知识库](../知识库/src/work-plugin.json) `knowledge-base` | 0.8.0 | 1.14.0 | trusted-worker | `workspace:read`、`storage:own`、`agent:launch`、`automation:run` |
+| [Work Bot](../消息/src/work-plugin.json) `work-messages` | 0.1.1 | 1.13.0 | trusted-worker，application 服务 | `storage:own`、`workspace:read`、`agent:launch`、`notifications:show`、`chat:read` |
 | [接口测试](../test-api/src/work-plugin.json) `test-api` | 0.1.1 | 1.6.0 | sandboxed-ui | `chat:read`、`agent:launch` |
 | [网页自动化测试](../test-web/src/work-plugin.json) `test-web` | 0.1.2 | 1.12.0 | sandboxed-ui | `workspace:read`、`storage:own`、`chat:read`、`agent:launch` |
 | [AI 测试助手](../test-trial/src/work-plugin.json) `test-trial` | 0.1.3 | 1.12.0 | sandboxed-ui | `workspace:read`、`storage:own`、`chat:read`、`agent:launch`、`testing:trial` |
 | [本机应用测试](../test-desktop/src/work-plugin.json) `test-desktop` | 0.1.2 | 1.12.0 | sandboxed-ui | `testing:desktop`、`chat:read`、`agent:launch` |
-| [公共包／随手记](../work-plugin/src/work-plugin.json) `quick-note` | 1.12.0 | 1.5.0 | sandboxed-ui | `storage:own`、`chat:read`、`agent:launch` |
+| [公共包／随手记](../work-plugin/src/work-plugin.json) `quick-note` | 1.14.0 | 1.5.0 | sandboxed-ui | `storage:own`、`chat:read`、`agent:launch` |
 
 ### 4.1 本地安装包与变体
 
@@ -157,9 +157,9 @@ iframe 沙箱界面只能调用宿主开放的接口；旧声明式数据视图�
 ### 5.5 知识库
 
 - **入口与功能：** 左侧与侧栏通过 `extends: work.workspace.chat@1` 共用宿主完整对话区；资料与设置独立面板。提供本地全文搜索、智能检索和问答，Work／本地模型切换，流式、停止、重答、流程清单、引用、原文预览、证据任务草稿，多项目源码检索、同步重建及文档巡检。`/kb-evidence` 创建证据任务。
-- **权限用途：** `workspace:read` 统一允许读取 Work 项目内的文件，目录由 `project.roots` 提供；`storage:own` 保存模型和资料范围偏好；`agent:launch` 用于宿主模型与任务草稿；`automation:run` 用于 `inventory` 文档巡检。
-- **数据范围：** 默认资料配置为 `~/Desktop/文档` 下的 CPS、DMP、FMS；资料根目录须先位于 Work 已加入项目内，否则禁用文档读取并隔离旧索引。每次请求重新查询有效项目，关联项目仅选择源码检索子集。移除项目或范围变化会退役旧进程及上下文。原文和模型输出由 provider 核验后展示；调用 Work 模型时发送问题和候选片段，可能包含源码。
-- **依赖与确认：** Node.js 24+、可信 Worker、支持接口 1.12.0 的宿主及 `workspace:read` 统一授权；全文搜索无需模型。整页与侧栏独立保留最近 20 轮，追问使用同范围及模型最近 3 个成功问题。换模型或关联范围会清理上下文并取消相关请求。文档巡检只统计，不更新索引或调用模型；模型调用及后台动作沿用对应授权，任务草稿仍需用户发送。
+- **权限用途：** `workspace:read` 统一允许读取 Work 项目源码；文档目录在插件内独立选择，无需项目授权。项目目录由 `project.roots` 提供；`storage:own` 保存模型和资料范围偏好；`agent:launch` 用于宿主模型与任务草稿；`automation:run` 用于 `inventory` 文档巡检。
+- **数据范围：** 历史版本默认资料配置为 `~/Desktop/文档` 下的 CPS、DMP、FMS；当前文档目录在插件内独立多选并递归读取 Markdown，无需加入 Work 项目。每次请求重新查询有效目录和项目，关联项目仅选择源码检索子集。移除目录或范围变化会隔离旧索引及引用。MCP 默认关闭，在「功能」启用后仅全文检索文档和按摘要读取原文，不查询源码或调用额外模型。原文和模型输出由 provider 核验后展示；调用 Work 模型时发送问题和候选片段，可能包含源码。
+- **依赖与确认：** Node.js 24+、可信 Worker、Work 0.3.4（接口 1.14），项目源码另需 `workspace:read` 统一授权；全文搜索无需模型。整页与侧栏独立保留最近 20 轮，追问使用同范围及模型最近 3 个成功问题。换模型或关联范围会清理上下文并取消相关请求。文档巡检只统计，不更新索引或调用模型；模型调用及后台动作沿用对应授权，任务草稿仍需用户发送。
 
 依据：[README](../知识库/README.md)、[声明式入口](../知识库/src/chat.json)、[provider](../知识库/src/chat-provider.mjs)、[Worker 与项目来源](../知识库/src/worker.mjs)。
 
@@ -213,7 +213,7 @@ iframe 沙箱界面只能调用宿主开放的接口；旧声明式数据视图�
 - **开发能力：** v2 清单、TypeScript SDK、iframe／宿主 React／声明式入口、Work 主题和 shadcn/ui 源码、共享模型选择、声明式聊天类型、Worker 及应用服务接口、离线构建与源码导出。公共包为开发资源，构建后各插件独立交付，不要求运行时安装另一个插件。
 - **示例功能与权限：** 随手记左侧整页与右侧面板编辑同一份笔记，`storage:own` 保存内容；`/quick-note` 和消息操作整理笔记草稿，分别使用 `agent:launch` 和 `chat:read`。草稿不会自动覆盖笔记。
 - **数据与信任：** 默认 iframe 示例最低接口 1.5.0，笔记按插件标识共享，不天然按项目分区。选择宿主 React 模式需相应接口和独立版本信任；SDK 导出某方法不等于宿主已经提供，仍须能力检测。
-- **版本口径：** 当前 SDK 和示例清单均为 1.12.0，历史优化文档中的 1.6.0、1.7.0、1.10.0、1.11.0 或示例 1.2.1 属于此前轮次记录；公共开发包／随手记示例不属于市场目录中的 10 个业务插件。
+- **版本口径：** 当前 SDK 和示例清单均为 1.14.0，历史优化文档中的 1.6.0、1.7.0、1.10.0、1.11.0 或示例 1.2.1 属于此前轮次记录；公共开发包／随手记示例不属于市场目录中的 10 个业务插件。
 
 依据：[公共包 README](../work-plugin/README.md)、[包版本](../work-plugin/package.json)、[SDK](../work-plugin/src/sdk.ts)、[示例组件](../work-plugin/ui/notebook.react.tsx)。
 
@@ -248,7 +248,7 @@ iframe 沙箱界面只能调用宿主开放的接口；旧声明式数据视图�
 | AUTH-02／P0 | 已实现：详情、一键、安装及整页显示全部 Work 项目范围 | 项目下拉仅负责业务切换；侧栏调用使用相同后端校验 | 已通过授权界面浏览器回归；真实知识库整页与侧栏联调通过 |
 | AUTH-03／P0 | 已实现：旧记录失效待确认，可清理；拒绝旧版按项目新增授权调用 | 用户确认新范围后替换对应旧记录，不操作用户现有安装 | 旧授权不自动扩权及新授权持久化测试通过 |
 | AUTH-04／P1 | 已修正：前端授权说明补充应用服务的当前项目有限会话摘要，宿主及 SDK 文档同步统一范围 | 后续能力演进时审查是否需要更细粒度接口；保持选区与摘要入口说明清晰 | 授权前可理解摘要读取；文档、界面、接口及拒绝路径一致 |
-| AUTH-05／P1 | 已实现：项目关联只选检索子集；知识库资料须位于 Work 项目内，旧索引不越界展示 | 文档目录、源码、后台巡检使用同一范围；运行资源单列 | 知识库 40 项测试及真实 Worker／后台动作联调通过 |
+| AUTH-05／P1 | 已实现：源码项目与文档目录独立关联；移除目录后旧索引不越界展示 | 文档、源码和后台巡检分别验证各自范围 | 知识库 47 项测试、真实 MCP 及双浏览器目录管理回归通过 |
 | AUTH-06／P1 | 普通宿主测试授权已统一；API／Web Lab 授权适配、定时范围与测试源码已更新 | 保留逐次执行和计划授权；完整 Lab 运行包尚待重新验收 | 普通 Work 与配套宿主不混写；脚本、录屏、系统控制确认仍独立 |
 | AUTH-07／P1 | 知识库、网页测试、AI 测试助手和本机测试已升插件版本及最低接口 1.12 并重建；TAPD 源码／本地包、API 运行包及历史 Lab 套件仍有基线差异 | 发布维护者单独完成剩余包、宿主及市场目录验收；SDK 新类型尚未发布新包 | 当前构建与历史发行物分别登记；源码、安装包和发布说明可对应 |
 | AUTH-08／P1 | 宿主卸载保留私有 KV，部分旧 README／接口文档仍称卸载清空；自建数据库、日志和测试证据也各有规则 | 宿主与插件逐项更新保留、导出及清理说明，提供各数据类别的准确路径和行为 | 不再把授权范围、存储隔离和卸载删除混为一谈；用隔离数据验证后再给出清理结论 |
@@ -274,4 +274,16 @@ iframe 沙箱界面只能调用宿主开放的接口；旧声明式数据视图�
 - 编辑版缺少运行服务时显示兼容提示；测试执行、脚本、录屏、窗口控制、模型及外部写入仍按实际规则确认。
 - 笔记、测试资产、会话、日志及应用服务保留既有数据组织；卸载保留与清理按数据类别用隔离样本核对。
 
-本轮修改宿主授权、界面及目录接口，知识库业务源码、清单与本地构建包，三个测试插件的授权提示、版本与本地包，SDK 类型、测试宿主适配和文档。没有更改用户授权、外部账号或项目文件，没有提交、推送或发布。原生可信代码仍不具备操作系统文件沙箱。
+本轮修改宿主授权、界面及目录接口，知识库业务源码、清单与本地构建包，三个测试插件的授权提示、版本与本地包，SDK 类型、测试宿主适配和文档。没有更改用户授权、外部账号或项目文件，该统一授权轮次当时未发布；当前多目录与 MCP 实现见下节，实际发行状态以市场目录和 Work 发行页为准。原生可信代码仍不具备操作系统文件沙箱。
+
+## 插件接口 1.14：独立文档目录与对话 MCP
+
+公共包与插件接口均为 1.14.0，需要 Work 0.3.4。默认随手记仍使用 sandboxed-ui；可信 MCP 示例见 [基础包 MCP 示例](../work-plugin/examples/mcp/README.md)，该目录可以独立安装。
+
+文档目录属于插件，不进入 Work 项目列表。可信 Worker 可通过 directory.list 查询 {id,name,path,available} 数组。iframe 面板在用户点击时调用 directory.select 打开原生多选目录窗口，directory.remove({id}) 移除目录；面板监听 directory.linksChanged 刷新。directory.list 不要求 workspace:read，源码读取继续沿用项目授权。最多 32 个目录，目录身份变化后不可用。更新或撤销 Worker 信任时目录授权清除，需要重新选择；运行中的已信任 Worker 可读取本机文件，目录列表不是 Node 沙箱。
+
+在清单顶层声明 mcpServers: [{id,title,panel,defaultEnabled:false,tools:[{name,description,inputSchema}]}]。要求 engines.work >=1.14.0、trusted-worker、main、service: {scope:'application',protocol:1}，panel 引用已注册面板。每组和每组工具各最多 16 个。省略 defaultEnabled 也默认关闭，用户在插件详情「功能」确认启用。
+
+Worker 固定注册 work.mcp.<服务ID>.<工具名>。TypeScript 可使用 MCPServerContribution、MCPToolContribution、MCPHandler 以及 registerMCPTools(work, server, handlers)，返回 Disposable。清单声明和注册必须匹配；处理函数自行校验参数，只读、响应取消、返回有界 JSON。宿主将工具标注为只读，最多返回 256 KiB，调用最多 45 秒；这不是通用命令执行入口。
+
+启用后，下一轮应用内 Codex、Claude、Pi、ACP 编程对话获得带插件前缀的工具。模型按问题决定是否调用。关闭功能、替换版本或撤销信任会拒绝调用并丢弃在途结果。每轮使用临时本机连接，不改全局 MCP 配置。插件仅实现业务检索和数据权限，不自行启动 MCP 进程、自动发送提示或重复实现宿主开关。

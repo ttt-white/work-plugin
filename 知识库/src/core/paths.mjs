@@ -4,11 +4,11 @@ import { homedir } from 'node:os';
 import { join, resolve, sep, isAbsolute } from 'node:path';
 
 import { pathToFileURL } from 'node:url';
-import { assertWorkPath, workProjects } from './work-scope.mjs';
+import { assertDocumentPath, documentDirectories } from './work-scope.mjs';
 
 export const home = resolve(process.env.KB_HOME || join(homedir(), 'Library/Application Support/work-knowledge-base'));
 export const models = JSON.parse(readFileSync(new URL('./models.json', import.meta.url), 'utf8'));
-export const systems = ['CPS', 'DMP', 'FMS'];
+export const systems = ['CPS', 'DMP', 'FMS', '其他'];
 export const layers = ['current', 'primary', 'scan', 'code'];
 export const hash = (input) => createHash('sha256').update(input).digest('hex');
 export const makeDir = (dir) => {
@@ -47,42 +47,43 @@ export function settings(overrides = {}) {
   const file = join(home, 'config.json');
   if (existsSync(file)) config = JSON.parse(readFileSync(file, 'utf8'));
   config = { ...config, ...overrides };
-  const docs = config.documents || join(homedir(), 'Desktop/文档');
-  if (typeof docs !== 'string' || !isAbsolute(docs)) throw Error('请在本机配置中填写文档目录的绝对路径');
-  const root = existsSync(docs) ? realpathSync(docs) : resolve(docs);
-  if (root === home || root.startsWith(home + sep) || home.startsWith(root + sep))
-    throw Error('文档目录不能与知识库运行目录重叠');
+  const docs = documentDirectories() ?? config.documents ?? join(homedir(), 'Desktop/文档');
+  const normalize=entry=>{
+    const path=typeof entry==='string'?entry:entry?.path;
+    if(typeof path!=='string'||!isAbsolute(path))throw Error('请填写文档目录的绝对路径');
+    const root=typeof entry==='string' && existsSync(path)?realpathSync(path):resolve(path);
+    if(root===home || root.startsWith(home+sep) || home.startsWith(root+sep))throw Error('文档目录不能与知识库运行目录重叠');
+    return typeof entry==='string'?root:{...entry,path:root};
+  };
+  const root=Array.isArray(docs)?docs.map(normalize):normalize(docs);
   const embed = config.embedding || 'embed-4b';
   if (!['embed-0.6b', 'embed-4b', 'embed-8b'].includes(embed)) throw Error('向量模型配置无效');
-  // v1 writers index retired CPS drafts on every launch. Use a separate store so
-  // an open Work 0.1.x snapshot cannot add them back or invalidate active vectors.
-  const dir = join(home, 'indexes', hash(root).slice(0, 16) + '-v2');
-  let documentsAllowed = true, documentsError;
-  try { assertWorkPath(root); } catch(error) { documentsAllowed = false; documentsError = error.code; }
+  // A scope-specific store cannot expose data from a removed or unavailable directory.
+  const identity=Array.isArray(root)?JSON.stringify(root.map(row=>typeof row==='string'?row:[row.id,row.path,row.available,row.dev,row.ino]).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))):root;
   return {
     root,
-    // Never expose an earlier index when its source is outside Work's scope.
-    dir: documentsAllowed ? dir : dir + '-work-blocked',
-    documentsAllowed,
-    documentsError,
+    suggestedRoot:typeof config.documents==='string'?config.documents:undefined,
+    dir:join(home,'indexes',hash(identity).slice(0,16)+'-v3'),
     embed,
-    watch: workProjects() === null && config.watch !== false,
-    depth: [4, 6, 8, 10, 12, 16].includes(config.candidates) ? config.candidates : 8,
+    watch:config.watch!==false,
+    depth:[4,6,8,10,12,16].includes(config.candidates)?config.candidates:8,
   };
 }
+export const documentPrefix = root => '文档/'+hash(typeof root==='string'?root:root.path).slice(0,12)+'/'+(typeof root==='string'?root:root.path).split(sep).at(-1)+'/';
+export const rootPath = root => typeof root==='string'?root:root.path;
+export function documentRoots(root){return Array.isArray(root)?root:[root];}
 export const isGuide = name => /^[^./\\\x00-\x1f][^/\\\x00-\x1f]*操作指南\.md$/i.test(name);
-export function safeFile(root, relative) {
-  assertWorkPath(root);
-  if (
-    !relative ||
-    typeof relative !== 'string' ||
-    (!systems.includes(relative.split('/')[0]) && !isGuide(relative)) ||
-    !relative.toLowerCase().endsWith('.md') ||
-    relative.split('/').some((s) => !s || s.startsWith('.') || /[\\\u0000-\u001f]/.test(s))
-  )
-    throw Error('无效的文档标识');
-  const file = join(root, relative);
-  if (!file.startsWith(root + sep) || realpathSync(file) !== file || !statSync(file).isFile())
-    throw Error('原文不在文档目录中或已移除');
+export function safeFile(roots, relative) {
+  let root=roots;
+  if(Array.isArray(roots)){
+    const entry=roots.find(row=>relative.startsWith(documentPrefix(row)));
+    if(!entry || entry.available===false)throw Error('文档目录关联已移除');
+    root=rootPath(entry);relative=relative.slice(documentPrefix(entry).length);
+  }
+  assertDocumentPath(root);
+  if(!relative || typeof relative!=='string' || !relative.toLowerCase().endsWith('.md') ||
+    relative.split('/').some(s=>!s || s.startsWith('.') || /[\\\u0000-\u001f]/.test(s)))throw Error('无效的文档标识');
+  const file=join(root,relative);
+  if(!file.startsWith(root+sep) || realpathSync(file)!==file || !statSync(file).isFile())throw Error('原文不在文档目录中或已移除');
   return file;
 }

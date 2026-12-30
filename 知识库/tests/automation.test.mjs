@@ -18,8 +18,8 @@ test('知识库定时动作仅统计指定范围，拒绝过期目录授权',asy
    mkdirSync(join(docs,relative),{recursive:true});
    writeFileSync(join(docs,relative,'private.md'),'private text');
  }
- let invoke;
- await activate({host:{has:()=>true,call:async()=>[{id:'docs',path:docs}]},automations:{handle(id,fn){assert.equal(id,'inventory');invoke=input=>fn(input,{signal:new AbortController().signal})}}});
+ let invoke, directories=[{id:'docs',path:docs,available:true}];
+ await activate({host:{has:()=>true,call:async()=>directories},automations:{handle(id,fn){assert.equal(id,'inventory');invoke=input=>fn(input,{signal:new AbortController().signal})}}});
  const preview=input=>invoke({kind:'preview',input});
  const run=plan=>invoke({kind:'run',runId:'test',plan});
  for(const [input,count] of [[{},2],[{系统:'CPS'},1],[{包含全量扫描:true},3],[{系统:'FMS'},0]]){
@@ -31,6 +31,6 @@ test('知识库定时动作仅统计指定范围，拒绝过期目录授权',asy
  }
  assert.ok((await preview({系统:'unknown'})).error);
  const {plan}=await preview({});
- configure(join(root,'other'));
+ directories=[];
  assert.ok((await run(plan)).error);
 });

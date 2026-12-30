@@ -54,11 +54,13 @@ export function resolveLink(doc, link) {
   try {
     const raw = decodeURIComponent(link.split('#')[0]);
     if (!raw.toLowerCase().endsWith('.md')) return;
-    const sys = doc.split('/')[0];
+    const prefix=doc.startsWith('文档/')?doc.split('/').slice(0,3).join('/')+'/':'';
+    const sys = doc.slice(prefix.length).split('/')[0];
     const path = raw.startsWith('knowledge:')
-      ? posix.join(sys, raw.slice(10).replace(/^projects\/[^/]+\/[^/]+\//, ''))
+      ? posix.join(prefix, sys, raw.slice(10).replace(/^projects\/[^/]+\/[^/]+\//, ''))
       : posix.join(posix.dirname(doc), raw);
-    if (/^(CPS|FMS|DMP)\//.test(path) && !path.split('/').some((x) => x.startsWith('.'))) return path;
+    if (!/^[a-z]+:/i.test(raw) && !raw.startsWith('/') && (!prefix || path.startsWith(prefix)) && !path.split('/').some(x=>x.startsWith('.'))) return path;
+    if(raw.startsWith('knowledge:') && path.startsWith(prefix || sys+'/') && !path.split('/').some(x=>x.startsWith('.')))return path;
   } catch {
     /* ignore malformed destinations, never open a link */
   }

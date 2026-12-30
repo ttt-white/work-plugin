@@ -25,7 +25,7 @@ func TestLocalKnowledgeBaseLoad(t *testing.T) {
   tree,err:=ReadTree(os.Getenv("KB_PLUGIN_TEST_DIR"),false); if err!=nil {t.Fatal(err)}
   m,err:=Parse(tree,"");if err!=nil {t.Fatal(err)}
   if len(m.Problems)>0 || m.Execution!="trusted-worker" || m.Main!="worker.mjs" || len(m.Tasks)!=1 {t.Fatalf("%v %s %s",m.Problems,m.Main,m.Execution)}
-  if len(m.Items)!=3 || m.Items[2].Action!="worker.run" || m.Items[0].Icon!="knowledge-base" || m.Items[0].LeftSidebarEntry!="chat.json" || m.Items[0].Frame!="declarative" || m.DeclarativeChat("chat.json")!="knowledge" { t.Fatal("missing panel icon or page") }
+  if len(m.Items)!=4 || m.Items[3].Action!="worker.run" || m.Items[0].Icon!="knowledge-base" || m.Items[0].LeftSidebarEntry!="chat.json" || m.Items[0].Frame!="declarative" || m.DeclarativeChat("chat.json")!="knowledge" { t.Fatal("missing panel icon or page") }
   for _,entry:=range []string{"panel.html","page.html"} {
     html,e:=tree.panelHTML(entry); if e!=nil || !strings.Contains(html,"root") {t.Fatalf("%s %v",entry,e)}
     if out:=os.Getenv("KB_HTML_OUTPUT");out!="" {if err:=os.WriteFile(out+"/"+entry,[]byte(html),0600);err!=nil {t.Fatal(err)}}
@@ -36,7 +36,7 @@ func TestLocalKnowledgeBaseLoad(t *testing.T) {
     execFileSync('go',['test','-overlay',overlay,'-mod=readonly','-run','^TestLocalKnowledgeBaseLoad$','-count=1','-v','./internal/plugins'],{cwd:host,env:{...process.env,KB_PLUGIN_TEST_DIR:dir,GOPROXY:'off'},stdio:'inherit'});
   } finally {rmSync(tmp,{recursive:true,force:true});}
 }
-export async function workWorker({dir=plugin,env=process.env,post=()=>{},storage=new Map()}={}){
+export async function workWorker({dir=plugin,env=process.env,post=()=>{},storage=new Map(),directories}={}){
   const child=spawn(process.execPath,[runtime],{cwd:dir,env,stdio:['pipe','pipe','pipe']});
   const manifest=JSON.parse(readFileSync(join(dir,'work-plugin.json'),'utf8'));
   let seq=0;const queue=new Map();
@@ -50,7 +50,10 @@ export async function workWorker({dir=plugin,env=process.env,post=()=>{},storage
       const {method,id,params}=msg;
       let response;
       if(method==='storage.get')response={value:{value:storage.get(params.key)??null}};
-      else if(method==='storage.set'){
+      else if(method==='directory.list'){
+        const config=JSON.parse(readFileSync(join(env.KB_HOME,'config.json'),'utf8'));
+        response={value:directories?directories():[{id:'fixture-documents',name:'docs',path:realpathSync(config.documents),available:true}]};
+      }else if(method==='storage.set'){
         storage.set(params.key,params.value);response={value:{ok:true}};
       }else response={error:'Unexpected Worker host method '+method};
       child.stdin.write(JSON.stringify({type:'answer',id,...response})+'\n');
@@ -72,7 +75,7 @@ export async function workWorker({dir=plugin,env=process.env,post=()=>{},storage
     return result.finally(()=>{signal?.removeEventListener('abort',abort);timeout.onabort=null;queue.delete(id);});
   }
   const close=async()=>{child.stdin.end();await exit;};
-  try {await call('activate',{entry:manifest.main,capabilities:manifest.capabilities,methods:['storage.get','storage.set']});}
+  try {await call('activate',{entry:manifest.main,capabilities:manifest.capabilities,methods:['storage.get','storage.set','directory.list'],service:{scope:'application',protocol:1}});}
   catch(e){await close();throw e;}
   return {pid:child.pid,close,async request(name,input={},view='page',signal){
     const reply=await call('panel.request',{name,input,panel:{id:'knowledge',surface:'panels',view}},signal);

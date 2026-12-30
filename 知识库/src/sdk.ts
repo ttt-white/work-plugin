@@ -86,10 +86,12 @@ type DataChanges = { onDidChange(listener: Listener<{ key: string }>): Disposabl
  * roots 是实时范围，linked 仅为业务子集；不得把路径缓存当作持续授权。
  */
 export type WorkProjectRoot = { id: string; name: string; path: string };
+export type WorkDirectory = WorkProjectRoot & { available: boolean };
 export interface PluginAPI {
   readonly api: { readonly major: 1; readonly minor: number };
   readonly host: {
     has(method: string): boolean;
+    call(method: 'directory.list', params?: Record<string, never>): Promise<WorkDirectory[]>;
     call(method: 'project.roots' | 'project.linked', params?: Record<string, never>): Promise<WorkProjectRoot[]>;
     call(method: 'workspace.readContext'): Promise<{ workspaceId: string; branch: string; displayName: string } | null>;
     call(method: 'notifications.show', params: { title: string; body?: string }): Promise<{ delivered: boolean }>;

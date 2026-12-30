@@ -3,17 +3,17 @@ import { sources } from './corpus.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { assertWorkPath } from './work-scope.mjs';
 
-export function inventory(input, { signal, projects = [] }) {
+export function inventory(input, { signal, directories }) {
   try {
     signal.throwIfAborted();
-    const { root } = settings();
-    assertWorkPath(root, projects);
+    const { root } = directories?settings({documents:directories}):settings();
+    if(!Array.isArray(root))assertWorkPath(root, null);
     const params = input.kind === 'preview' ? input.input : input.plan.params;
     const system = params.系统 ?? '全部';
-    if (system !== '全部' && !systems.includes(system)) return { error: '系统请填写全部、CPS、DMP 或 FMS。' };
+    if (system !== '全部' && !systems.includes(system)) return { error: '系统请填写全部、CPS、DMP、FMS 或其他。' };
     const plan = {
       title: '巡检知识库文档',
-      impact: '按知识库收录规则统计 Work 已加入项目中的文档数量，不修改索引或调用模型。目录标识 ' + hash(root).slice(0, 16),
+      impact: '统计插件关联文档目录中的 Markdown 数量，不修改索引或调用模型。目录标识 ' + hash(JSON.stringify(root)).slice(0, 16),
       write: false,
       params: { 系统: system, 包含全量扫描: params.包含全量扫描 === true },
     };

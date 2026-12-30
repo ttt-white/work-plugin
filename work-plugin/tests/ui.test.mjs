@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { whilePanelVisible } from '../src/sdk.ts';
 import { checkSource, checkUI, fingerprint, hasDeclarativeView, reactEntries, uiEntries } from '../check-ui.mjs';
@@ -128,6 +128,11 @@ function sandbox(t) {
   // Plugin authors may rename or remove both sample views. Exercise the
   // tooling with a separate fixture, independent of the actual plugin ID.
   for (const folder of ['ui/views', 'src/views']) mkdirSync(join(dir, folder), { recursive: true });
+  const snapshot = JSON.parse(readFileSync(join(root, 'work-ui.json'), 'utf8'));
+  for (const name of ['check-work-ui.mjs', 'work-ui.json', ...Object.keys(snapshot.files)]) {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    copyFileSync(join(root, name), join(dir, name));
+  }
   for (const name of ['ui/theme.css', 'build.mjs', 'styles.mjs', 'check-ui.mjs', 'tsconfig.json', 'pnpm-lock.yaml']) {
     copyFileSync(join(root, name), join(dir, name));
   }
@@ -459,9 +464,12 @@ test('1.11 React 入口与宿主共用焦点和 Esc 栈', async (t) => {
       contributes: { panels: [{ id: 'mini', title: '层', entry: 'layer.react.js', frame: 'react' }] },
     }),
   );
-  mkdirSync(join(dir,'ui/components/ui'),{recursive:true});
-  writeFileSync(join(dir,'ui/components/ui/layer.tsx'),"import {FocusScope} from '@radix-ui/react-focus-scope';import {DismissableLayer} from '@radix-ui/react-dismissable-layer';export function Layer(){return <FocusScope><DismissableLayer>共享弹层</DismissableLayer></FocusScope>}");
-  writeFileSync(join(dir,'ui/layer.react.tsx'),"export {Layer as default} from '@/components/ui/layer';import './theme.css';");
+  mkdirSync(join(dir, 'ui/components/ui'), { recursive: true });
+  writeFileSync(
+    join(dir, 'ui/components/ui/layer.tsx'),
+    "import {FocusScope} from '@radix-ui/react-focus-scope';import {DismissableLayer} from '@radix-ui/react-dismissable-layer';export function Layer(){return <FocusScope><DismissableLayer>共享弹层</DismissableLayer></FocusScope>}",
+  );
+  writeFileSync(join(dir, 'ui/layer.react.tsx'), "export {Layer as default} from '@/components/ui/layer';import './theme.css';");
   const result = build();
   assert.equal(result.status, 0, result.stderr);
   const { default: create } = await import(join(dir, 'dist/test-plugin/layer.react.js'));
@@ -501,6 +509,45 @@ test('应用服务校验版本、执行模式、握手协议和迁移声明', (t
     const r = build();
     assert.equal(r.status, 1);
     assert.match(r.stderr, /应用级服务/);
+  }
+  writeFileSync(file, JSON.stringify(base));
+  const r = build();
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test('MCP 构建校验显式可信应用服务、面板引用与输入声明', (t) => {
+  const { dir, build } = sandbox(t);
+  const file = join(dir, 'src/work-plugin.json');
+  const m = JSON.parse(readFileSync(file, 'utf8'));
+  const panel = m.contributes.panels[0].id;
+  const server = {
+    id: 'docs',
+    title: '资料查询',
+    panel,
+    defaultEnabled: false,
+    tools: [{ name: 'search', description: '查询资料', inputSchema: { type: 'object' } }],
+  };
+  const base = {
+    ...m,
+    engines: { work: '>=1.14.0' },
+    execution: 'trusted-worker',
+    main: 'worker.mjs',
+    service: { scope: 'application', protocol: 1 },
+    mcpServers: [server],
+  };
+  writeFileSync(join(dir, 'src/worker.mjs'), 'export function activate(){}');
+  for (const bad of [
+    { ...base, engines: { work: '>=1.13.0' } },
+    { ...base, service: undefined },
+    { ...base, mcpServers: [{ ...server, panel: 'missing' }] },
+    { ...base, mcpServers: [server, server] },
+    { ...base, mcpServers: [{ ...server, defaultEnabled: null }] },
+    { ...base, mcpServers: [{ ...server, tools: [{ ...server.tools[0], inputSchema: { type: 'string' } }] }] },
+  ]) {
+    writeFileSync(file, JSON.stringify(bad));
+    const r = build();
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, /MCP/);
   }
   writeFileSync(file, JSON.stringify(base));
   const r = build();

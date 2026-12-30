@@ -2,7 +2,7 @@ import { readPreview, visibleAnswer, workPrompt } from './core/chat-output.mjs';
 
 const validID = value => typeof value === 'string' && /^[a-z0-9_-]{8,128}$/i.test(value);
 const empty = { hits: [], terms: [], warnings: [] };
-const systems = ['', 'CPS', 'DMP', 'FMS'];
+const systems = ['', 'CPS', 'DMP', 'FMS', '其他'];
 const layers = { current: '当前知识', primary: '仅主文档', scan: '全量扫描', code: '仅项目源码' };
 const modes = { ask: '智能问答', retrieve: '智能检索', search: '全文搜索' };
 function controls(input = {}) {
@@ -35,7 +35,7 @@ export function createKnowledgeChatProvider(connection, post = () => {}, storage
     if(input.controls && storage)await storage.set(scopeKey,{system:chosen.system});
     const status=await invoke('status',{},ctx), p=connection.preference();
     return {
-      revision: JSON.stringify([p, status.projectRevision]),
+      revision: JSON.stringify([p, status.projectRevision, status.directories?.map(row=>[row.id,row.available])]),
       controls: [
         { id:'system',label:'资料系统',value:chosen.system,options:systems.map(value=>({value,label:value||'全部系统'})) },
         { id:'layer',label:'资料范围',value:chosen.layer,options:Object.entries(layers).map(([value,label])=>({value,label})) },

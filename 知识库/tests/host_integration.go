@@ -1,13 +1,13 @@
-// Loaded into Work's Go tests via a temporary overlay. No user project, registry
-// or trust decision is used. The isolated fixture contains only synthetic text.
+// Loaded into Work tests through an isolated overlay, with synthetic Markdown only.
 package backend
 
 import (
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
-	"time"
+	"ttjl/work/internal/pluginmcp"
 	"ttjl/work/internal/plugins"
 )
 
@@ -16,109 +16,105 @@ func TestKnowledgeBaseInstalledWorker(t *testing.T) {
 	ctx := t.Context()
 	m := pluginInstallSource(t, s, plugins.Source{Kind: "folder", Path: os.Getenv("KB_PLUGIN_TEST_DIR")}).Manifest
 	ref := pluginTestRef(s, 7, m.Key)
-	if err := s.startWorker(ctx, 7, ref, "", nil); err == nil {
-		t.Fatal("worker started without trust")
+	var config struct{ Documents string }
+	raw, err := os.ReadFile(os.Getenv("KB_HOME") + "/config.json")
+	if err != nil || json.Unmarshal(raw, &config) != nil || config.Documents == "" {
+		t.Fatal("fixture", err)
 	}
-	request, err := s.reviewLocked(7, ref, PluginOperation{Kind: "worker"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = s.startWorker(ctx, 7, ref, request.ID, nil); err != nil {
-		t.Fatal(err)
-	}
-	action := m.Key + "/inventory"
-	if _, err := s.reviewAction(ctx, 7, workerHandler, action, m.Hash, "{}"); err == nil {
-		t.Fatal("background file access before unified authorization")
-	}
-	var local struct { Documents string }
-	data, err := os.ReadFile(os.Getenv("KB_HOME") + "/config.json")
-	if err != nil || json.Unmarshal(data, &local) != nil || local.Documents == "" { t.Fatal("missing fixture config", err) }
-	docs, err := CanonicalPath(local.Documents)
-	if err != nil { t.Fatal(err) }
-	s.app.Projects.Paths = append(s.app.Projects.Paths, docs)
-	if err := s.grantLocked(7, ref, "workspace:read", "", true); err != nil { t.Fatal(err) }
-	review, err := s.reviewAction(ctx, 7, workerHandler, action, m.Hash, "{}")
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := AutomationConfig{Surface: "plugin", Agent: "plugin", PluginAction: action, PluginHash: m.Hash, PluginPlan: review.Plan}
-	if err = s.takeActionReview(7, c, review.Token, true, false); err != nil {
-		t.Fatal(err)
-	}
-	msg, err := s.runBackground(ctx, AutomationRunDetail{Config: c, Run: AutomationRun{ID: "inventory"}})
-	if err != nil || !strings.Contains(msg, "共 3 篇") {
-		t.Fatal(msg, err)
-	}
-	for _, surface := range []string{"leftSidebar", "panels"} {
-		s.mu.Lock()
-		_, err := s.methodsLocked(7, ref, surface, "knowledge", surface+"-instance")
-		s.mu.Unlock()
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	scope := s.scope(7)
-    s.mu.Lock()
-    _, err = s.methodsLocked(7,ref,"panels","knowledge-tools","tools-instance")
-    s.mu.Unlock()
-    if err != nil {t.Fatal(err)}
-    for _,surface:=range []string{"panels","leftSidebar"} {
-        raw,e:=s.host(ctx,scope,ref.Key,ref.Hash,surface,surface+"-instance","chat.provider",[]byte(`{"input":{"op":"state"}}`),nil)
-        if e!=nil {t.Fatal(e)}
-        b,_:=json.Marshal(raw)
-        if !strings.Contains(string(b),"revision") {t.Fatal("chat provider",string(b))}
-    }
-	call := func(surface, method string, input any) (any, error) {
-		msg, _ := json.Marshal(map[string]any{"name": method, "input": input})
-		return s.host(ctx, scope, ref.Key, ref.Hash, "panels", "tools-instance", "plugin.request", msg, nil)
-	}
-	value := func(surface, method string, input any) map[string]any {
-		t.Helper()
-		raw, err := call(surface, method, input)
-		if err != nil {
-			t.Fatal(err)
-		}
-		reply, _ := json.Marshal(raw)
-		var response struct {
-			Output struct {
-				Value map[string]any
-				Error string
-			}
-		}
-		if err = json.Unmarshal(reply, &response); err != nil || response.Output.Error != "" || response.Output.Value == nil {
-			t.Fatal("invalid worker response", method, err, response.Output.Error)
-		}
-		return response.Output.Value
-	}
-	snapshot := value("leftSidebar", "kb.status", map[string]any{})
-	for i := 0; i < 120 && snapshot["active"] == true; i++ {
-		time.Sleep(100 * time.Millisecond)
-		snapshot = value("leftSidebar", "kb.status", map[string]any{})
-	}
-	if snapshot["total"] != float64(5) {
-		t.Fatal("fixture mismatch", snapshot["total"])
-	}
-	found := value("panels", "kb.search", map[string]any{"query": "ops_work_assignment"})
-	hits := found["hits"].([]any)
-	if len(hits) != 1 {
-		t.Fatal("expected one exact match")
-	}
-	first := hits[0].(map[string]any)
-	doc := value("leftSidebar", "kb.document", map[string]any{"path": first["path"], "line": first["start"], "digest": first["digest"]})
-	if doc["focus"] != first["start"] {
-		t.Fatal("line mismatch")
-	}
+	before := slices.Clone(s.app.Projects.Paths)
 	s.mu.Lock()
-	err = s.manageLocked(m.Key, m.Hash, "untrust")
+	_, err = s.dataLocked(s.db.Installed[ref.Key], "storage.set", "kb.model.v1", json.RawMessage(`{"source":"work","agent":"pi","model":"text-only"}`))
 	s.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = call("panels", "kb.status", map[string]any{}); err == nil {
-		t.Fatal("request succeeded after revocation")
-	}
 	if err = s.startWorker(ctx, 7, ref, "", nil); err == nil {
-		t.Fatal("worker restarted without a new trust decision")
+		t.Fatal("untrusted worker started")
 	}
-	t.Log("Verified folder install, native worker review, both frame routes, exact lookup, preview and revocation in a temporary registry")
+	review, err := s.reviewLocked(7, ref, PluginOperation{Kind: "worker"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.startWorker(ctx, 7, ref, review.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	_, err = s.addDirectoriesLocked(s.db.Installed[ref.Key], []string{config.Documents})
+	s.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(before, s.app.Projects.Paths) {
+		t.Fatal("document added as project")
+	}
+	scope := s.scope(7)
+	s.mu.Lock()
+	err = s.setFeatureEnabledLocked(ref.Key, ref.Hash, "mcpServers", "knowledge", true)
+	s.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn, close, err := s.startMCP(ctx, scope, "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer close()
+	connection := turnPluginMCP(turn)
+	call := func(tool string, args Frame) json.RawMessage {
+		t.Helper()
+		body, _ := json.Marshal(Frame{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": Frame{"name": mcpToolName(ref.Key, "knowledge", tool), "arguments": args}})
+		raw, err := pluginmcp.Forward(ctx, connection.endpoint, connection.token, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var response struct {
+			Result struct {
+				IsError bool
+				Content []struct{ Text string }
+			}
+		}
+		if json.Unmarshal(raw, &response) != nil || response.Result.IsError || len(response.Result.Content) != 1 {
+			t.Fatal(string(raw))
+		}
+		return json.RawMessage(response.Result.Content[0].Text)
+	}
+	var found struct {
+		Hits []struct {
+			Path, Digest string
+			Start        int
+		}
+	}
+	raw = call("search", Frame{"query": "ops_work_assignment"})
+	if json.Unmarshal(raw, &found) != nil || len(found.Hits) != 1 {
+		t.Fatal(string(raw))
+	}
+	hit := found.Hits[0]
+	raw = call("read", Frame{"path": hit.Path, "digest": hit.Digest, "line": hit.Start})
+	if !strings.Contains(string(raw), "ops_work_assignment") {
+		t.Fatal(string(raw))
+	}
+	s.mu.Lock()
+	err = s.setFeatureEnabledLocked(ref.Key, ref.Hash, "mcpServers", "knowledge", false)
+	s.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	tools := s.mcpToolsLocked()
+	s.mu.Unlock()
+	if len(tools) != 0 {
+		t.Fatal("disabled tool visible")
+	}
+	// Verify direct calls cannot bypass the feature switch.
+	if _, err = s.callMCPTool(ctx, scope, pluginMCPTool{key: ref.Key, hash: ref.Hash, server: "knowledge", panel: "knowledge-tools", tool: "search"}, json.RawMessage(`{"query":"ops_work_assignment"}`)); err == nil {
+		t.Fatal("disabled call succeeded")
+	}
+	s.mu.Lock()
+	err = s.manageLocked(ref.Key, ref.Hash, "untrust")
+	remaining := len(s.db.Installed[ref.Key].Directories)
+	s.mu.Unlock()
+	if err != nil || remaining != 0 {
+		t.Fatal("revocation", err, remaining)
+	}
+	t.Log("Verified native install, independent document grant, real MCP search/read, feature disable and trust revocation")
 }
