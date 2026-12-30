@@ -397,10 +397,9 @@ async function build() {
     throw new Error("请提供目标项目路径");
   if (project !== undefined) files = developmentFiles(files);
   const parent =
-    project === undefined
-      ? join(import.meta.dirname, "dist")
+    project === undefined ? root
       : join(realpathSync(resolve(project)), "plugins");
-  const target = join(parent, id);
+  const target = join(parent, project === undefined ? 'dist' : id);
   if (!stat(parent)) mkdirSync(parent);
   if (!lstatSync(parent).isDirectory())
     throw new Error("输出目录不能是符号链接或文件 " + parent);

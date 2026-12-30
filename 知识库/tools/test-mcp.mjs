@@ -8,5 +8,5 @@ const f=fixture();
 try {
  const overlay=join(f.root,'overlay.json');
  writeFileSync(overlay,JSON.stringify({Replace:{[join(host,'internal/backend/knowledge_mcp_integration_test.go')]:resolve(import.meta.dirname,'../tests/host_integration.go')}}));
- execFileSync('go',['test','-overlay',overlay,'-mod=readonly','-run','^TestKnowledgeBaseInstalledWorker$','-count=1','-v','./internal/backend'],{cwd:host,stdio:'inherit',timeout:120000,env:{...process.env,KB_HOME:f.home,KB_PLUGIN_TEST_DIR:resolve(import.meta.dirname,'../dist/knowledge-base')}});
+ execFileSync('go',['test','-overlay',overlay,'-mod=readonly','-run','^TestKnowledgeBaseInstalledWorker$','-count=1','-v','./internal/backend'],{cwd:host,stdio:'inherit',timeout:120000,env:{...process.env,KB_HOME:f.home,KB_PLUGIN_TEST_DIR:resolve(import.meta.dirname,'../dist')}});
 }finally{f.cleanup();}

@@ -1,3 +1,4 @@
+import { PanelSurface, PanelToolbar, PanelHeading, PanelBody } from './panel-layout';
 import { Maximize2, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -32,12 +33,12 @@ export default function TodayPanel({ journal, state }: DiaryProps) {
   const current = day.date === today;
   const when = localDay(day.date).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' });
   return (
-    <main id="today-panel" className="mx-auto flex max-w-xl flex-col gap-5 p-4">
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="flex items-center gap-1.5 font-semibold">
+    <PanelSurface id="today-panel">
+      <PanelToolbar>
+        <PanelHeading>
           <img src={calendarIcon} alt="" className="size-5" />
           {current ? '今日工作' : '工作日志'}
-        </h1>
+        </PanelHeading>
         <div className="flex items-center gap-2">
           {current ? (
             <time className="text-muted-foreground text-xs" dateTime={day.date}>
@@ -61,7 +62,8 @@ export default function TodayPanel({ journal, state }: DiaryProps) {
             </Button>
           )}
         </div>
-      </header>
+      </PanelToolbar>
+      <PanelBody>
       {navigationError && (
         <Alert variant="destructive">
           <AlertDescription>{navigationError}</AlertDescription>
@@ -101,7 +103,8 @@ export default function TodayPanel({ journal, state }: DiaryProps) {
         disabled={state.writing || state.conflict || !!state.loadingDate}
         open={(id) => void journal.openSource(id)}
       />
-    </main>
+    </PanelBody>
+    </PanelSurface>
   );
 }
 if (import.meta.env.PROD) mount(TodayPanel, 'panel');

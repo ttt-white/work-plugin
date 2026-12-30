@@ -1,3 +1,4 @@
+import { api as panelAPI } from './bridge.ts';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Bookmark, Box, Check, ChevronLeft, FolderGit2, ListFilter, PlugZap, RefreshCw, Workflow } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -229,7 +230,7 @@ export function Pipelines({
         aria-label="流水线目录"
         className={cn('flex min-h-0 min-w-0 flex-col md:border-r', !showList && 'hidden md:flex')}
       >
-        <div className="grid shrink-0 gap-2.5 border-b px-3 pt-3 pb-2 md:pt-4 short:grid-cols-[minmax(0,1fr)_auto] short:gap-1 short:py-1">
+        <div className={cn('grid shrink-0 gap-2.5 border-b pt-3 pb-2 md:pt-4 short:grid-cols-[minmax(0,1fr)_auto] short:gap-1 short:py-1',panelAPI.surface === 'panel' ? 'px-5' : 'px-3')}>
           <div className="bg-muted col-span-full grid grid-cols-3 gap-0.5 rounded-lg p-1">
             {(Object.keys(sections) as Section[]).map((s) => (
               <Button
@@ -299,7 +300,7 @@ export function Pipelines({
           role="region"
           aria-label="流水线列表"
           tabIndex={-1}
-          className="scrollbar-sleek grid min-h-0 min-w-0 flex-1 scroll-py-2 auto-rows-max grid-cols-1 content-start gap-0.5 overflow-x-hidden overflow-y-auto overscroll-contain px-3 pt-2 pb-3 outline-none"
+          className="scrollbar-sleek grid min-h-0 min-w-0 flex-1 scroll-py-2 auto-rows-max grid-cols-1 content-start gap-0.5 overflow-x-hidden overflow-y-auto overscroll-contain px-5 pt-2 pb-3 outline-none"
         >
           {error && <Problem text={error} retry={reload} />}
           {visible.map((row) => {

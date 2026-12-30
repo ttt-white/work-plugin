@@ -6,7 +6,7 @@ import { chromium, webkit } from 'playwright';
 import { localDate } from '../ui/dates.ts';
 import { createWorklog, markdown, models } from './preview/worklog.ts';
 
-const read = (name) => readFileSync(new URL('../dist/work-calendar/' + name, import.meta.url), 'utf8');
+const read = (name) => readFileSync(new URL('../dist/' + name, import.meta.url), 'utf8');
 const manifest = JSON.parse(read('work-plugin.json'));
 const entries = { panel: manifest.contributes.panels[0].entry, page: manifest.leftSidebar[0].entry };
 

@@ -1,3 +1,4 @@
+import { PanelFooter } from '../panel-layout';
 import { CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Collapsible } from "@/components/ui/collapsible";
 import { FieldSet } from "@/components/ui/field";
@@ -69,7 +70,7 @@ export function ProfileEditor({
         }}
         menu={draft.id ? <ConversationMenu remove={remove} /> : undefined}
       />
-      <div className="scrollbar-sleek flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-3 @max-[23rem]/panel:px-3">
+      <div className="scrollbar-sleek flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-5">
         <div className="flex min-w-0 items-center gap-3">
           <span className="flex size-10 shrink-0 items-center justify-center">
             <AssistantAvatar profile={draft} />
@@ -183,7 +184,7 @@ export function ProfileEditor({
           </p>
         )}
       </div>
-      <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-(--work-divider) px-4 py-3">
+      <PanelFooter>
         {!builtin && draft.id && !draft.disabled && (
           <Button className="mr-auto" variant="ghost-muted" size="sm" disabled={busy} onClick={() => void save(true)}>
             停用助手
@@ -195,7 +196,7 @@ export function ProfileEditor({
         <Button size="sm" disabled={busy || !draft.name.trim() || !draft.role.trim() || !model} onClick={() => void save(false)}>
           {draft.disabled ? '保存并启用' : '保存助手'}
         </Button>
-      </footer>
+      </PanelFooter>
     </section>
   );
 }

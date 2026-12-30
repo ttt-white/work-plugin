@@ -1,0 +1,40 @@
+{
+  "platform": "darwin-arm64",
+  "dmg": "/Users/tu/Desktop/应用/chat/build/darwin-arm64/work-0.3.7-arm64.dmg",
+  "bytes": 17921536,
+  "previous": "0.3.6",
+  "previousBytes": 17970688,
+  "delta": -49152,
+  "sha256": "36c89283286a142ef1ac8ce43f0d2ecce2ba28f8367a242226d22da539a15723",
+  "expandedBytes": 44872015,
+  "auditEntries": 21,
+  "largest": [
+    {
+      "name": "Contents/MacOS/Work",
+      "bytes": 27800640,
+      "sha256": "5b2fc954cc072c09890ba87e44800240209c3fab12f40d4baed9814acb3372ac"
+    },
+    {
+      "name": "Contents/Resources/frontend.zip",
+      "bytes": 9055051,
+      "sha256": "1e18cd991a4eace554354799d1254472ef5f4abac4fb1398bff3291067487a19"
+    },
+    {
+      "name": "Contents/Resources/bin/work",
+      "bytes": 5491840,
+      "sha256": "80379e97444e2aa46f7e9b8fb8fb05c348a47673351417fe157c956be365bef2"
+    },
+    {
+      "name": "Contents/Resources/libSqlitecore.dylib",
+      "bytes": 1970304,
+      "sha256": "5a1f3fc192c6befcc665b88042114981d96b2bd1db4cfd417b07253751089edb"
+    },
+    {
+      "name": "Contents/Resources/AppIcon.icns",
+      "bytes": 247560,
+      "sha256": "62d5de457542ca20fc5d6239551c8c8352a7ab44c85f3018c8cd0a9577c84d1e"
+    }
+  ],
+  "signature": "adhoc verified",
+  "dmgMatchesApp": true
+}

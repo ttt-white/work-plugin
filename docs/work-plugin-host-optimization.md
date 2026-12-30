@@ -39,12 +39,12 @@
 | [轻量操作 Popover 改造](../../应用/chat/docs/popover-interaction-plan.md) | 文档所列桌面基线、P0、P1 已完成；移动端和 SDK 后续单列 | SDK-01、PERF-01，保留既有交互规范 |
 | [展开层性能检查](../../应用/chat/docs/popup-performance-audit.md) | 菜单与浮层优化已有实现；插件主题清除后的还原断言仍超时 | BUG-01、PERF-01 |
 | [桌面体积压缩验证](../../应用/chat/docs/desktop-size-optimization.md) | 本地实验记录；安装占用下降但下载包增加，两个构建选项默认关闭 | PERF-01，保留现行默认策略 |
-| [Work 插件接口](../../应用/chat/docs/work-plugin.md)、[开发公共包](../work-plugin/README.md) | 现有权限、项目选择、选模、页面缓存、声明式视图和后台动作的依据 | CHAT-01、SDK-01 |
+| [Work 插件接口](../../应用/chat/docs/work-plugin.md)、[开发公共包](../插件开发包/README.md) | 现有权限、项目选择、选模、页面缓存、声明式视图和后台动作的依据 | CHAT-01、SDK-01 |
 | [Work Bot 计划](../../应用/chat/docs/work-bot-plan.md)、[迁移记录](../../应用/chat/docs/work-bot-migration.md) | 已有消息、派单、交付回传、任务状态及查询机制；插件接入仍有专用适配 | BIZ-01、TASK-01 |
 | [核心功能路线图](../../应用/chat/docs/feature-roadmap.md) | 十项功能均记为已验收，包含待处理、恢复、用量、调试和工作流模板 | TASK-01、SDK-01、TEST-01 复用现有能力 |
 | 九个插件 README | 业务范围、安装方式和兼容条件见第 2 节各插件链接 | 功能矩阵及各业务行动项 |
-| [网页测试宿主](../test-web/docs/host.md)、[验证记录](../test-web/docs/verification.md)、[接口测试说明](../test-api/README.md) | 普通 Work 的编辑包与配套服务运行包有明确区别；独立宿主和补丁具有基线要求 | REL-01、TEST-01 |
-| [本机测试宿主](../test-desktop/docs/host.md)、[验证记录](../test-desktop/docs/verification.md)、[AI 助手验收](../test-trial/tests/VALIDATION.md) | 已有本地联调证据；录屏、运行包、平台和发行验收边界需要按版本核对 | TEST-01、PERF-01 |
+| [网页测试宿主](../网页自动化测试/docs/host.md)、[验证记录](../网页自动化测试/docs/verification.md)、[接口测试说明](../接口测试/README.md) | 普通 Work 的编辑包与配套服务运行包有明确区别；独立宿主和补丁具有基线要求 | REL-01、TEST-01 |
+| [本机测试宿主](../本机应用测试/docs/host.md)、[验证记录](../本机应用测试/docs/verification.md)、[AI 助手验收](../智能测试助手/tests/VALIDATION.md) | 已有本地联调证据；录屏、运行包、平台和发行验收边界需要按版本核对 | TEST-01、PERF-01 |
 | [共享回放](../shared/replay/README.md) | 已有纯数据协议与按行读取的播放器；当前维护源分散 | SDK-01、TEST-01 |
 | [插件发布流程](../README.md#发布新版本)、[Work 发布流程](../../应用/chat/docs/releasing.md) | 插件包、SDK、接口和应用各自管理版本，目录固定提交与内容哈希 | REL-01、CHAT-01 |
 | [手机网页升级](../../应用/chat/docs/mobile-upgrade-plan.md)、[Windows 兼容计划](../../应用/chat/docs/windows-compatibility-plan.md) | 作为平台后续工作的现有依据 | PERF-01 |
@@ -53,20 +53,20 @@
 
 ### 2.1 版本、安装包与执行方式
 
-“市场”指本仓库 `work-catalog.json` 的快照，本次未查询远端市场，也未检查用户当前已安装版本。源码版本取 `src/work-plugin.json`，本地包取 `dist/<id>/work-plugin.json`。
+“市场”指本仓库 `work-catalog.json` 的快照，本次未查询远端市场，也未检查用户当前已安装版本。源码版本取 `src/work-plugin.json`，本地包取 `dist/work-plugin.json`。
 
 | 插件 | 源码版本 | 本地包版本 | 市场版本 | 最低接口：源码 / 市场 | 执行方式 |
 | --- | --- | --- | --- | --- | --- |
-| [钉钉助手](../dingtalk/README.md) `chat-dingtalk` | 0.1.0 | 0.1.0 | 0.1.0 | 1.4.0 / 1.4.0 | trusted-worker |
-| [TAPD](../tapd/README.md) `tapd` | 0.1.1 | 0.1.1 | 0.1.1 | 1.4.0 / 1.4.0 | trusted-worker |
+| [钉钉助手](../钉钉助手/README.md) `chat-dingtalk` | 0.1.0 | 0.1.0 | 0.1.0 | 1.4.0 / 1.4.0 | trusted-worker |
+| [TAPD](../研发协作/README.md) `tapd` | 0.1.1 | 0.1.1 | 0.1.1 | 1.4.0 / 1.4.0 | trusted-worker |
 | [工作日历](../工作日历/README.md) `work-calendar` | 0.1.3 | 0.1.3 | 0.1.2 | 1.4.0 / 1.4.0 | sandboxed-ui |
 | [构建中心](../构建中心/README.md) `build-center` | 0.3.0 | 0.3.0 | 0.2.2 | 1.8.0 / 1.4.0 | trusted-worker |
 | [知识库](../知识库/README.md) `knowledge-base` | 0.7.0 | 0.7.0 | 0.5.1 | 1.10.0 / 1.5.0 | trusted-worker |
-| [接口测试](../test-api/README.md) `test-api` | 0.1.0 | 0.1.0 | 0.1.0 | 1.6.0 / 1.6.0 | sandboxed-ui |
-| [网页自动化测试](../test-web/README.md) `test-web` | 0.1.1 | 0.1.1 | 0.1.1 | 1.6.0 / 1.6.0 | sandboxed-ui |
-| [AI 测试助手](../test-trial/README.md) `test-trial` | 0.1.2 | 0.1.2 | 0.1.1 | 1.7.0 / 1.7.0 | sandboxed-ui |
-| [本机应用测试](../test-desktop/README.md) `test-desktop` | 0.1.1 | 0.1.1 | 0.1.1 | 1.7.0 / 1.7.0 | sandboxed-ui |
-| [开发公共包 / 随手记示例](../work-plugin/README.md) `quick-note` | 示例 1.2.1 | 示例 1.2.1 | 未列入该市场目录 | 示例 1.5.0 / — | sandboxed-ui |
+| [接口测试](../接口测试/README.md) `test-api` | 0.1.0 | 0.1.0 | 0.1.0 | 1.6.0 / 1.6.0 | sandboxed-ui |
+| [网页自动化测试](../网页自动化测试/README.md) `test-web` | 0.1.1 | 0.1.1 | 0.1.1 | 1.6.0 / 1.6.0 | sandboxed-ui |
+| [AI 测试助手](../智能测试助手/README.md) `test-trial` | 0.1.2 | 0.1.2 | 0.1.1 | 1.7.0 / 1.7.0 | sandboxed-ui |
+| [本机应用测试](../本机应用测试/README.md) `test-desktop` | 0.1.1 | 0.1.1 | 0.1.1 | 1.7.0 / 1.7.0 | sandboxed-ui |
+| [开发公共包 / 随手记示例](../插件开发包/README.md) `quick-note` | 示例 1.2.1 | 示例 1.2.1 | 未列入该市场目录 | 示例 1.5.0 / — | sandboxed-ui |
 
 开发公共包自身的 `package.json` 版本为 **1.10.0**，与随手记示例版本属于不同维度。文档初次盘点逐文件核对十个安装目录，共 182 个文件。实施轮次重新构建并核对知识库及公共包，未重建其余插件；初次盘点数不能作为后续并行修改的一致性证明。
 
@@ -225,7 +225,7 @@ flowchart TD
 | --- | --- | --- |
 | 十个源码 / 安装目录的清单和文件比较 | 初次文档检查 | 182 个文件逐字节一致，无缺失或额外文件；覆盖九个业务包及公共示例 |
 | 文档链接、矩阵及行动项检查 | 初次文档检查 | 39 个本地链接有效，十项插件 / 示例盘点、九个行动项、JSON 示例及矩阵版本核对通过；差异与行尾空白检查通过 |
-| `node --test scripts/catalog.test.mjs test-trial/tests/integration/contracts.mjs` | 本次检查 | 6 / 6 通过：目录测试 2 项、四类测试协议契约 4 项；Node.js 24.2.0 |
+| `node --test scripts/catalog.test.mjs 智能测试助手/tests/integration/contracts.mjs` | 本次检查 | 6 / 6 通过：目录测试 2 项、四类测试协议契约 4 项；Node.js 24.2.0 |
 | `node scripts/catalog.mjs --check` | 本次检查 | 失败：`安装内容有变化，请将 ttt-white.chat-dingtalk 的版本升至 0.1.0 以上`；这是现有发布阻塞，未绕过版本保护 |
 | 九个插件的检查、构建与浏览器回归 | 既有文档记录 | 桌面界面文档记载 UI 检查、类型、构建、单测通过及浏览器合计 191 项；本次未重跑 |
 | 宿主轻量浮层与性能回归 | 既有文档记录 | Popover 文档记载 WebKit 66 + 6 项、Chromium 20 项；展开层审计另有未通过的主题还原用例 |
@@ -305,12 +305,12 @@ flowchart TD
 
 扩大 WebKit 回归的首轮结果为 176 项中通过 168 项、失败 5 项、跳过 3 项。其中重复资源读取造成 2 项失败，接口版本断言造成 2 项失败，均已修复并包含在上述双浏览器 36 项定向复验；其余 1 项是既有主题恢复超时，未修改本轮无关的主题逻辑。因此不将整套插件浏览器测试记为全部通过。
 
-收尾期间公共包共享源码另被加入 `WorkUI` / 必填 `ReactPanelProps.ui`。再次检查时 `ui/page.tsx` 尚未传入该参数，公共包共享树类型检查报 TS2741，且 `src/sdk.ts` 已与先前构建的 `dist/quick-note/sdk.ts` 不同。本轮保留这些并行代码，未将未通过的公共包新源码覆盖到分发 ZIP；知识库 34 个安装文件仍与其源码逐字节一致。此限制与宿主共享树的生成绑定重构需要一起合并验收。
+收尾期间公共包共享源码另被加入 `WorkUI` / 必填 `ReactPanelProps.ui`。再次检查时 `ui/page.tsx` 尚未传入该参数，公共包共享树类型检查报 TS2741，且 `src/sdk.ts` 已与先前构建的 `dist/sdk.ts` 不同。本轮保留这些并行代码，未将未通过的公共包新源码覆盖到分发 ZIP；知识库 34 个安装文件仍与其源码逐字节一致。此限制与宿主共享树的生成绑定重构需要一起合并验收。
 
 ### 8.3 交付物与使用
 
 1. 先退出已运行的 Work，再解压或直接运行 [macOS ARM64 测试版](../../应用/chat/build/knowledge-chat/darwin-arm64/Work.app)，本地 ZIP 为 [Work-macos-arm64.zip](../../应用/chat/build/knowledge-chat/Work-macos-arm64.zip)。该包保留原宿主应用版本 0.3.0-beta.1，插件接口已支持 1.10；未做发行签名或公证。
-2. 在插件管理中按开发文件夹安装 / 更新 [知识库安装目录](../知识库/dist/knowledge-base)，确认最低接口 1.10.0，并按宿主现有流程审核 Worker。[knowledge-base-0.7.0.zip](../../应用/chat/build/knowledge-chat/knowledge-base-0.7.0.zip) 为同内容的便携副本，解压后选择其中的文件夹。打开知识库菜单或右侧面板即可使用完整聊天；资料与设置按钮保留目录、原文、管理和项目关联功能。
+2. 在插件管理中按开发文件夹安装 / 更新 [知识库安装目录](../知识库/dist)，确认最低接口 1.10.0，并按宿主现有流程审核 Worker。[knowledge-base-0.7.0.zip](../../应用/chat/build/knowledge-chat/knowledge-base-0.7.0.zip) 为同内容的便携副本，解压后选择其中的文件夹。打开知识库菜单或右侧面板即可使用完整聊天；资料与设置按钮保留目录、原文、管理和项目关联功能。
 3. Work / 本地模型沿用既有配置；提问前选择资料范围。两个入口分别保留最近 20 轮及草稿；重新回答替换末轮，任务证据打开草稿，是否发送由用户操作。
 4. 开发公共包为 [work-plugin-1.10.0.zip](../../应用/chat/build/knowledge-chat/work-plugin-1.10.0.zip)，构建日志和截图位于 [validation](../../应用/chat/build/knowledge-chat/validation)，校验和为 [CHAT-SHA256SUMS](../../应用/chat/build/knowledge-chat/CHAT-SHA256SUMS)。
 5. [host-chat.patch](../../应用/chat/build/knowledge-chat/host-chat.patch) 保存隔离基线上的聊天源码差异，供审阅和后续合并。生成绑定不手工编辑；并行执行服务的接口 1.11 改动不进入接口 1.10 测试包，不向当前共享树直接套用该补丁。

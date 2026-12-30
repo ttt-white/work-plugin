@@ -1,3 +1,4 @@
+import { PanelBody, PanelFooter } from './panel-layout';
 import { useState } from 'react';
 import { CheckCircle2, CircleAlert, FolderGit2, FolderOpen, HardDrive, RefreshCw, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -39,7 +40,7 @@ export function Management({open,close,status,progress,refresh,canWork,selectPro
   }
   if(!open)return null;
   return <SidePanel title="资料与设置" description="管理文档目录、项目源码和检索模型。" close={close}>
-      <div className="scrollbar-sleek min-h-0 flex-1 space-y-6 overflow-y-auto p-4 [overflow-anchor:none]">
+      <PanelBody className="gap-6 pointer-fine:gap-6 [overflow-anchor:none]">
         {failure&&<Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert>}
         {!status?<Button onClick={()=>void refresh()} variant="outline">重新连接本地服务</Button>:<>
           <ModelSettings current={status.preference} available={canWork} refresh={refresh}/>
@@ -76,7 +77,7 @@ export function Management({open,close,status,progress,refresh,canWork,selectPro
             {status.logs.map(log=><div key={log.at} className="flex flex-wrap items-center gap-2 text-xs"><span className="tabular-nums text-muted-foreground">{time(log.at)}</span><span>{({open:'启动',manual:'手动',rebuild:'重建',watch:'自动'} as Record<string,string>)[log.source]}</span>{log.error?<span className="text-destructive">{log.error}</span>:<span className="ml-auto text-muted-foreground">更新 {log.changed} · 移除 {log.removed}</span>}</div>)}
           </section>
         </>}
-      </div>
+      </PanelBody>
   </SidePanel>;
 
 }
@@ -94,11 +95,11 @@ export function TaskPanel({items,open,close,enabled}:{items:Hit[];open:boolean;c
   }
   if(!open)return null;
   return <SidePanel title="任务草稿" description="将已选原文和出处带入可编辑的 Work 任务。" close={close}>
-    <div className="scrollbar-sleek min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+    <PanelBody>
       <div className="scrollbar-sleek max-h-[32dvh] divide-y overflow-y-auto rounded-lg border px-3">{items.map((h,i)=><div className="py-2 text-xs" key={h.id}><span className="font-medium">[{i+1}] {h.system} · {h.title} · {layerName(h.layer)}</span><p className="mt-1 break-all leading-5 text-muted-foreground">{h.path} · L{h.start}–{h.end}</p></div>)}</div>
       <Alert><AlertTitle>发送前请核对资料范围</AlertTitle><AlertDescription>如果之后选择云端智能体并发送，所选资料可能离开本机。</AlertDescription></Alert>
       {(failure||!enabled)&&<p role="alert" className="text-xs text-destructive">{!enabled?'Work 任务入口未启用或权限已撤销，请在插件详情中检查。':failure}</p>}
-      <div className="flex flex-wrap justify-end gap-2"><Button disabled={busy} variant="outline" size="sm" onClick={close}>取消</Button><Button size="sm" disabled={busy||!enabled||!items.length} onClick={()=>void create()}>{busy&&<Spinner data-icon="inline-start"/>}打开可编辑草稿</Button></div>
-    </div>
+    </PanelBody>
+      <PanelFooter><Button disabled={busy} variant="outline" size="sm" onClick={close}>取消</Button><Button size="sm" disabled={busy||!enabled||!items.length} onClick={()=>void create()}>{busy&&<Spinner data-icon="inline-start"/>}打开可编辑草稿</Button></PanelFooter>
   </SidePanel>;
 }

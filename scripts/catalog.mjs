@@ -12,16 +12,16 @@ const owner = 'ttt-white';
 const url = 'https://github.com/' + owner + '/work-plugin.git';
 const packages = [
   '消息',
-  'work-md-bot',
-  'dingtalk',
-  'tapd',
+  '文档流程助手',
+  '钉钉助手',
+  '研发协作',
   '工作日历',
   '构建中心',
   '知识库',
-  'test-api',
-  'test-web',
-  'test-trial',
-  'test-desktop',
+  '接口测试',
+  '网页自动化测试',
+  '智能测试助手',
+  '本机应用测试',
 ];
 const notes = {
   'work-md-bot@0.1.0': '新增 Markdown 角色、策略和固定依赖图，支持计划预览确认、版本化交付验收、人工确认及有界修复重试。需要 Work 0.3.7。',

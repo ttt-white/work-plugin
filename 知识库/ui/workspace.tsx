@@ -1,3 +1,4 @@
+import { PanelSurface, PanelToolbar } from './panel-layout';
 import { useConnection } from './lib/use-connection';
 import { useCallback,useEffect,useLayoutEffect,useRef,useState } from 'react';
 import { ArrowDown,ArrowUp,ArrowUpRight,Cpu,Database,Expand,FolderGit2,FolderTree,Library,LockKeyhole,MessageCircle,MessageSquarePlus,Search,SearchCheck,Square,X } from 'lucide-react';
@@ -186,23 +187,24 @@ export function Workspace({panel=false}:{panel?:boolean}){
       </div>
     </div>
   </div>;
-  return <main className="kb-workspace flex h-dvh min-h-0 min-w-0 flex-col overflow-hidden bg-background">
-    <header className="flex h-12 shrink-0 items-center gap-1.5 border-b px-3 sm:px-4">
+  const Surface=panel?PanelSurface:'main',Toolbar=panel?PanelToolbar:'header';
+  return <Surface className="kb-workspace flex h-dvh min-h-0 min-w-0 flex-col overflow-hidden bg-background">
+    <Toolbar className={panel?'flex-nowrap':'flex h-12 shrink-0 items-center gap-1.5 border-b px-3 sm:px-4'}>
       <Button size="icon-toolbar" variant="ghost-muted" aria-label="浏览目录" aria-pressed={side==='catalog'} onClick={()=>setSide(side==='catalog'?null:'catalog')}><FolderTree data-icon="inline-start"/></Button>
-      <h1 className="flex min-w-0 items-center gap-1.5 truncate text-sm font-semibold"><img data-kb-icon="header" className="size-5 shrink-0" src={brandMark} alt=""/>{panel?'知识库':'业务知识库'}</h1>
+      <h1 data-panel-heading className="flex min-w-0 items-center gap-1.5 truncate text-sm leading-6 font-semibold"><img data-kb-icon="header" className="size-5 shrink-0" src={brandMark} alt=""/>{panel?'知识库':'业务知识库'}</h1>
       <div className="ml-auto flex items-center gap-1">
         {initialized&&<Button variant="ghost-muted" size="icon-toolbar" aria-label="新对话" title="新对话" onClick={reset}><MessageSquarePlus data-icon="inline-start"/></Button>}
         <Button variant="ghost-muted" size="toolbar" aria-label="知识库管理" title="知识库管理" className="px-1.5" onClick={()=>setSide('manage')}>{panel&&status?.active?<Spinner data-icon="inline-start"/>:<Database data-icon="inline-start"/>}<span className={panel?'sr-only':'hidden sm:inline'}>资料与设置</span></Button>
         {panel&&canPage&&<Button size="icon-toolbar" variant="ghost-muted" aria-label="打开知识库整页" onClick={()=>void expand()}><Expand data-icon="inline-start"/></Button>}
       </div>
-    </header>
+    </Toolbar>
     <div className="kb-layout" data-side-open={!!side}>
       <div className="kb-main flex min-w-0 flex-1 flex-col">
         {failure&&<Alert variant="destructive" className="rounded-none border-x-0 border-t-0"><AlertTitle>无法连接知识库</AlertTitle><AlertDescription className="gap-2 [overflow-wrap:anywhere]">{failure} 请在 Work 插件详情检查原生 Worker 信任和运行状态。<Button size="toolbar" variant="outline" onClick={()=>void refresh()}>重新连接</Button></AlertDescription></Alert>}
         {!failure && status && (!status.total||!status.available)&&<div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-4 py-2 text-xs text-muted-foreground"><span className="[overflow-wrap:anywhere]">{status.available?'还没有可检索的文档':'请先关联文档目录'}</span><Button variant="outline" size="xs" onClick={()=>setSide('manage')}>查看状态</Button></div>}
         <div className="relative min-h-0 flex-1">
           <div className="scrollbar-sleek h-full overflow-y-auto overscroll-contain [overflow-anchor:none]" ref={transcript.viewport} data-testid="transcript">
-          <div ref={transcript.content} className={cn('mx-auto flex w-full max-w-3xl flex-col px-3 sm:px-6',initialized?'gap-8 pt-6 pb-5':'min-h-full',panel&&'sm:px-3')}>
+          <div ref={transcript.content} className={cn('mx-auto flex w-full max-w-3xl flex-col px-3 sm:px-6',initialized?'gap-8 pt-6 pb-5':'min-h-full',panel&&'px-5 sm:px-5')}>
             {initialized?turns.map((t,i)=><Reply key={t.requestId} turn={t} latest={i===turns.length-1} canTask={canTask} draft={draft} read={read} retry={i===turns.length-1?()=>void submit(t.question,t.mode,t.scope,true):undefined}/>):<div className={cn('py-5',panel?'':'my-auto sm:py-12')}>
               {!panel&&<div className="mb-7 flex flex-col items-center gap-2 text-center">
                 <img data-kb-icon="welcome" className="mb-1 size-14" src={brandMark} alt=""/>
@@ -220,14 +222,14 @@ export function Workspace({panel=false}:{panel?:boolean}){
           {transcript.away&&<Button aria-label="回到最新消息" title="回到最新消息" size="icon-round" variant="outline" className="absolute bottom-2 left-1/2 -translate-x-1/2 shadow-md" onClick={transcript.bottom}><ArrowDown data-icon="inline-start"/></Button>}
         </div>
         {!!problem&&<div role="alert" className="flex items-center gap-1 border-t px-3 py-1 text-xs text-destructive">{problem}<Button size="icon-xs" aria-label="关闭提示" variant="ghost" className="ml-auto" onClick={()=>setProblem('')}><X data-icon="inline-end"/></Button></div>}
-        {initialized&&<div className={cn('mx-auto w-full max-w-3xl shrink-0 px-3 pt-2 pb-3 sm:px-6 sm:pb-5',panel&&'sm:px-3')}>{composer}</div>}
+        {initialized&&<div className={cn('mx-auto w-full max-w-3xl shrink-0 px-3 pt-2 pb-3 sm:px-6 sm:pb-5',panel&&'px-5 sm:px-5')}>{composer}</div>}
       </div>
     {side&&<aside className="kb-side" aria-label="知识库右侧面板">
-      {side==='catalog'&&<SidePanel title="资料目录" close={()=>setSide(null)} actions={<Button size="toolbar" variant="ghost" onClick={()=>setSide('manage')}>设置</Button>}><div className="min-h-0 flex-1 p-3">{sidebar}</div></SidePanel>}
+      {side==='catalog'&&<SidePanel title="资料目录" close={()=>setSide(null)} actions={<Button size="toolbar" variant="ghost" onClick={()=>setSide('manage')}>设置</Button>}><div className="min-h-0 flex-1 p-5">{sidebar}</div></SidePanel>}
       {side==='reader'&&<Reader focus={reading?.focus||null} terms={reading?.terms||[]} close={()=>setSide(null)}/>}
       {side==='manage'&&<Management open close={()=>setSide(null)} status={status} progress={progress} refresh={refresh} canWork={canWork} selectProjects={canSelect?chooseProjects:undefined} choosing={choosing||busy}/>}
       {side==='task'&&<TaskPanel open close={()=>setSide(null)} items={selection} enabled={canTask}/>}
     </aside>}
     </div>
-  </main>;
+  </Surface>;
 }

@@ -7,7 +7,7 @@ import { build } from 'vite';
 import { chromium,webkit } from 'playwright';
 
 const host=process.env.WORK_SOURCE||join(homedir(),'Desktop/应用/chat');
-const dir=resolve(import.meta.dirname,'../dist/knowledge-base');
+const dir=resolve(import.meta.dirname,'../dist');
 const {contributes,leftSidebar}=JSON.parse(readFileSync(join(dir,'work-plugin.json'),'utf8'));
 const panel=contributes.panels.find(p=>p.id===leftSidebar[0].panel);
 assert.equal(panel.icon,'knowledge-base');

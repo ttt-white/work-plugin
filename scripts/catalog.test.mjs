@@ -1,14 +1,27 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
+const root = join(import.meta.dirname, '..');
+// Published releases keep the paths from their pinned commits. Find the current
+// source folders by plugin identity so local directory renames preserve that catalog.
+const folders = new Map(readdirSync(root, { withFileTypes: true }).flatMap((entry) => {
+  if (!entry.isDirectory()) return [];
+  const file = join(root, entry.name, 'src/work-plugin.json');
+  if (!existsSync(file)) return [];
+  const manifest = JSON.parse(readFileSync(file));
+  return [['ttt-white.' + manifest.id, entry.name]];
+}));
+
 test('市场面板图标与安装包清单一致，封面与截图保持独立', () => {
   const { plugins } = JSON.parse(readFileSync(join(import.meta.dirname, '../work-catalog.json')));
   for (const { id, source, releases: [release] } of plugins) {
-    const manifest = JSON.parse(readFileSync(join(import.meta.dirname, '..', source.path, 'work-plugin.json')));
+    const folder = folders.get(id);
+    assert.ok(folder, '缺少本地插件 ' + id);
+    const manifest = JSON.parse(readFileSync(join(root, folder, 'src/work-plugin.json')));
     const panels = release.contributes.filter((item) => item.kind === 'panels');
     assert.deepEqual(
       panels.map((item) => item.icon),
@@ -64,11 +77,12 @@ test('发布目录固定已提交的文件，拒绝未提交的包和复用旧�
   mkdirSync(join(cwd, 'scripts'));
   copyFileSync(join(import.meta.dirname, 'catalog.mjs'), join(cwd, 'scripts/catalog.mjs'));
   const { plugins } = JSON.parse(readFileSync(join(import.meta.dirname, '../work-catalog.json')));
-  for (const { id, source } of plugins) {
-    const dir = source.path.split('/')[0];
-    mkdirSync(join(cwd, source.path), { recursive: true });
+  for (const { id } of plugins) {
+    const dir = folders.get(id);
+    assert.ok(dir, '缺少本地插件 ' + id);
+    mkdirSync(join(cwd, dir, 'src'), { recursive: true });
     version(dir, id.split('.')[1], '0.1.9');
-    writeFileSync(join(cwd, source.path, 'panel.html'), '<main>测试</main>');
+    writeFileSync(join(cwd, dir, 'src/panel.html'), '<main>测试</main>');
   }
   const first = commit();
   assert.equal(run().status, 0);

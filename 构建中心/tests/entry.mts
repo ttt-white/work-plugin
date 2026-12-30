@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-export const dir = join(import.meta.dirname, '../dist/build-center');
+export const dir = join(import.meta.dirname, '../dist');
 export async function inlineEntry(root = dir) {
   const read = (ext: string) => readFile(join(root, 'panel.' + ext), 'utf8');
   const [html, js, css] = await Promise.all([read('html'), read('js'), read('css')]);

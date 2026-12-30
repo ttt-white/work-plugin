@@ -1,3 +1,4 @@
+import { PanelFooter } from './panel-layout';
 import { useEffect,useMemo,useRef,useState } from 'react';
 import { ArrowLeft,ArrowRight,BookMarked,ChevronDown,ChevronRight,FileText,Folder,FolderOpen,GitBranch,Library,Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -99,18 +100,18 @@ export function Reader({focus,terms,close}:{focus:Focus|null;terms:string[];clos
   function jump(n:number){if(doc && n>=1 && n<=doc.lines)go({path:doc.path,digest:doc.digest,line:n});}
   if(!focus)return null;
   return <SidePanel title="原文预览" description={target?.path} close={close}>
-      <div className="flex min-w-0 items-center gap-2 border-b p-3 text-sm font-medium">
+      <div className="flex min-w-0 items-center gap-2 border-b px-5 py-3 text-sm font-medium">
           {list.length>1?<Button aria-label="返回上一个位置" size="icon-toolbar" variant="outline" onClick={()=>{setLinks(false);setList(l=>l.slice(0,-1));}}><ArrowLeft data-icon="inline-start"/></Button>:<BookMarked className="size-4 shrink-0"/>}
           <span className="truncate">{doc?.title||'阅读原文'}</span>
       </div>
       {error?<Alert variant="destructive" className="rounded-none"><AlertDescription>{error}</AlertDescription></Alert>:!doc?<div className="m-auto"><Spinner/></div>:<>
-        <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-2 border-b px-5 py-2 text-xs text-muted-foreground">
           {doc.layer==='code'?<><Badge variant="secondary">项目源码</Badge><span className="min-w-0 truncate">{doc.module}</span></>:<>
           <Badge variant="secondary">{doc.system}</Badge><span>{layerName(doc.layer)}</span>
           <span className="font-mono" title={doc.revision}>{doc.revision.slice(0,10)||'未标注版本'}</span>
           <Button variant={links?'secondary':'ghost'} className="ml-auto" size="toolbar" aria-pressed={links} onClick={()=>setLinks(v=>!v)}><GitBranch data-icon="inline-start"/>{links?'返回原文':'业务关联'} {doc.links.length}</Button></>}
         </div>
-        {links?<div className="scrollbar-sleek flex-1 overflow-y-auto p-4">
+        {links?<div className="scrollbar-sleek flex-1 overflow-y-auto p-5">
           <p className="mb-3 text-xs leading-5 text-muted-foreground">依据章节互引和共用技术标识关联。共享标识需要进一步核对调用方向。</p>
           {!doc.links.length && <p className="text-muted-foreground">此文档尚无可追踪的关联。</p>}
           {doc.links.map(d=><Button key={d.path} className="h-auto w-full justify-start gap-2 whitespace-normal py-2 text-left" variant="ghost" onClick={()=>go({path:d.path})}><Badge variant="outline">{d.system}</Badge><span className="min-w-0"><span className="block truncate">{d.title}</span><span className="mt-0.5 block truncate text-xs font-normal text-muted-foreground">{d.reason}</span></span><ArrowRight data-icon="inline-end" className="ml-auto"/></Button>)}
@@ -118,16 +119,16 @@ export function Reader({focus,terms,close}:{focus:Focus|null;terms:string[];clos
           <div className="scrollbar-sleek min-h-0 flex-1 overflow-auto py-3 font-mono text-xs leading-6" data-testid="original">
             {doc.content.map((s,i)=>{
               const n=i+doc.first,hit=n>=doc.focus && n<=(target?.until||doc.focus);
-              return <div key={n} ref={n===doc.focus?anchor:null} data-focus={hit||undefined} className={cn('grid grid-cols-[3.1rem_minmax(0,1fr)] border-l-2 border-transparent pr-4',hit&&'border-primary bg-primary/[0.06]')}><span className="select-none pr-3 text-right text-[11px] text-muted-foreground">{n}</span><span className="whitespace-pre-wrap [overflow-wrap:anywhere]"><Marked text={s} terms={terms}/></span></div>;
+              return <div key={n} ref={n===doc.focus?anchor:null} data-focus={hit||undefined} className={cn('grid grid-cols-[3.1rem_minmax(0,1fr)] border-l-2 border-transparent pr-5',hit&&'border-primary bg-primary/[0.06]')}><span className="select-none pr-3 text-right text-[11px] text-muted-foreground">{n}</span><span className="whitespace-pre-wrap [overflow-wrap:anywhere]"><Marked text={s} terms={terms}/></span></div>;
             })}
           </div>
-          <div className="flex flex-wrap items-center gap-1 border-t p-3">
+          <PanelFooter className="gap-1">
             <Button variant="ghost" size="icon-toolbar" aria-label="上一段" disabled={doc.first===1} onClick={()=>jump(Math.max(1,doc.first-42))}><ArrowLeft data-icon="inline-start"/></Button>
             <Input aria-label="跳至原文行" inputMode="numeric" className="h-7 w-16 px-1.5 text-center font-mono text-xs" value={line} onChange={e=>setLine(e.target.value.replace(/\D/g,'').slice(0,7))} onKeyDown={e=>{if(e.key==='Enter')jump(Number(line));}}/>
             <span className="text-xs text-muted-foreground">/ {number(doc.lines)} 行</span>
             <Button variant="ghost" size="toolbar" disabled={!Number(line)||Number(line)>doc.lines} onClick={()=>jump(Number(line))}>跳转</Button>
             <Button variant="ghost" size="icon-toolbar" aria-label="下一段" disabled={doc.last===doc.lines} onClick={()=>jump(doc.last+1)}><ArrowRight data-icon="inline-end"/></Button>
-          </div>
+          </PanelFooter>
         </>}
       </>}
   </SidePanel>;

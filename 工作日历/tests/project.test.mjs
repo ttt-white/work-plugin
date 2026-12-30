@@ -53,7 +53,7 @@ test('工作日历只分发两个沙箱入口与本地资源，保留授权与�
     { id: 'calendar', title: '今日工作', icon: 'work-calendar', entry: 'panel.html', frame: 'iframe' },
   ]);
   assert.deepEqual(work.leftSidebar, [{ panel: 'calendar', title: '工作日历', entry: 'page.html' }]);
-  const output = join(root, 'dist', work.id);
+  const output = join(root, 'dist');
   checkPackage(existsSync(output) ? output : source);
 });
 
@@ -96,7 +96,7 @@ test('开发导出保留预览和测试，离线构建不覆盖本地修改，�
   assert.equal(readFileSync(edited, 'utf8'), '保留本地修改');
   const rebuilt = build(target);
   assert.equal(rebuilt.status, 0, rebuilt.stderr);
-  const output = join(target, 'dist', work.id);
+  const output = join(target, 'dist');
   checkPackage(output);
   writeFileSync(join(target, 'src', 'private.log'), '本地日志');
   const rejected = build(target);

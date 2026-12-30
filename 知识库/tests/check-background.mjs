@@ -4,7 +4,7 @@ import {writeFileSync} from 'node:fs';
 import {fixture} from './fixtures.mjs';
 import {parseHost} from '../tools/host.mjs';
 const host=process.env.WORK_SOURCE||resolve(import.meta.dirname,'../../../应用/chat');
-const plugin=resolve(import.meta.dirname,'../dist/knowledge-base');
+const plugin=resolve(import.meta.dirname,'../dist');
 parseHost(plugin);
 const f=fixture();
 try{

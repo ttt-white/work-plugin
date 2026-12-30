@@ -1,1 +1,1 @@
-export {ReplayPlayer, StateBadge, StatusIcon, type PlayerProps} from '../../test-trial/ui/shared/replay/player.tsx';
+export {ReplayPlayer, StateBadge, StatusIcon, type PlayerProps} from '../../智能测试助手/ui/shared/replay/player.tsx';

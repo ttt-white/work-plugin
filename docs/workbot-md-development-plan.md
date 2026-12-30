@@ -72,6 +72,6 @@ worker/messages/md_rules.go 与 md_expand.go 负责加载、编译、确定路�
 
 ## 交付与剩余验收
 
-插件产物为 [work-md-bot/dist/work-md-bot/](../work-md-bot/dist/work-md-bot/)；模板为 [work-md-bot/templates/](../work-md-bot/templates/)。实际检查命令和结果见 [VALIDATION.md](../work-md-bot/VALIDATION.md)。插件 17 项 Node/打包测试、Go 回归、宿主指定 Go 包与完整桌面构建均已通过；实际插件 UI 在 WebKit、Chromium 各通过 2 项明暗主题测试，使用隔离宿主 RPC。
+插件产物为 [文档流程助手/dist/](../文档流程助手/dist/)；模板为 [文档流程助手/templates/](../文档流程助手/templates/)。实际检查命令和结果见 [VALIDATION.md](../文档流程助手/VALIDATION.md)。插件 17 项 Node/打包测试、Go 回归、宿主指定 Go 包与完整桌面构建均已通过；实际插件 UI 在 WebKit、Chromium 各通过 2 项明暗主题测试，使用隔离宿主 RPC。
 
 发布前仍需在真实 Work 中验证原生 WebView、实际中文输入法、权限拒绝、多窗口、停用排空和至少一次真实模型的完整交付；三种操作系统的编译产物不等于三种系统实机验证。当前宿主产物为 macOS arm64 Work.app / DMG，未安装到用户实际配置。

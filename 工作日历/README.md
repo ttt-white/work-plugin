@@ -10,7 +10,7 @@
 2. 在支持合并授权的 Work 中可直接选择「安装并授权工作日志」。也可以只安装，之后从左侧菜单打开「工作日历」，阅读权限说明并点「授权本机所有项目」。授权涵盖已经存在及以后新增的本机项目。不会扫描、回填授权前的工作。
 3. 开始使用工作台、编排或自动化。记录会在开始和完成时更新，无需一直打开日历。跨午夜任务在开始日标记为「跨日继续」，在完成日记录结果。无可靠最终答复的任务仅保留可用信息，终端内容不会作为结果导入。
 
-**从文件夹安装**　在本机项目中打开「插件 → 添加插件 → 从文件夹」，选择 `dist/work-calendar/`。核对标识 `local.work-calendar`、版本 **0.1.3** 和所需权限。如果只有开发源码，先在插件根目录执行 `node build.mjs`。
+**从文件夹安装**　在本机项目中打开「插件 → 添加插件 → 从文件夹」，选择 `dist/`。核对标识 `local.work-calendar`、版本 **0.1.3** 和所需权限。如果只有开发源码，先在插件根目录执行 `node build.mjs`。
 
 ## 在 Work 中接入日历图标
 
@@ -85,7 +85,7 @@ pnpm test:preview
 ```
 
 - `pnpm dev` 监听源码，`pnpm styles` 单次编译。用 Work 的「插件 → 插件设置 → 开发文件夹」加载 `src/`，重载后按宿主提示授权。开发文件夹和成品使用相同标识，选择其中一种来源即可。
-- `pnpm build` 更新离线资源和 `dist/work-calendar/`。源码与资源匹配时，`node build.mjs` 可直接离线生成安装目录。`node build.mjs --project "/项目路径"` 将含 SDK、Skill、测试和离线资源的可编辑项目导出到 `plugins/work-calendar/`，保留已有不同内容的目录。
+- `pnpm build` 更新离线资源和 `dist/`。源码与资源匹配时，`node build.mjs` 可直接离线生成安装目录。`node build.mjs --project "/项目路径"` 将含 SDK、Skill、测试和离线资源的可编辑项目导出到 `plugins/work-calendar/`，保留已有不同内容的目录。
 - 浏览器测试使用 Playwright。首次运行缺少浏览器时，执行 `pnpm exec playwright install chromium webkit`。
 - `pnpm test:ui` 使用实际安装包、模拟 Work 接口和临时日志，检查权限、保存、冲突、总结保护、导出及来源跳转。`pnpm test:preview` 检查预览的存储、重置、双入口和宿主隔离。设置 `WORK_CALENDAR_PREVIEW_SHOTS` 可指定预览截图目录。
 

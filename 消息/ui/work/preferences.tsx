@@ -1,3 +1,4 @@
+import { PanelBody, PanelFooter } from '../panel-layout';
 import { FieldLabel } from "@/components/ui/field";
 import { useService } from '../service';
 import { groupBotNotices } from '@/work/lib/bot-follow';
@@ -205,7 +206,7 @@ function Settings({
   return (
     <>
       <Tabs
-        className="shrink-0 border-b border-(--work-divider) px-4 py-2 @max-[23rem]/panel:px-2"
+        className="shrink-0 border-b border-(--work-divider) px-5 py-2"
         value={page}
         onValueChange={choose}
       >
@@ -221,9 +222,9 @@ function Settings({
           <TabsTrigger value="activity">动态与笔记</TabsTrigger>
         </TabsList>
       </Tabs>
-      <div
+      <PanelBody
         key={page}
-        className="scrollbar-sleek flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4 text-xs @max-[23rem]/panel:px-2.5"
+        className="gap-3 text-xs"
       >
         <p className="text-muted-foreground leading-5">偏好保存在本机。笔记和提醒仅在此 Work 配置中可见。</p>
         {initial.needsReset && (
@@ -390,13 +391,13 @@ function Settings({
           </>
         )}
         {page === 'activity' && <Notes go={go} />}
-      </div>
+      </PanelBody>
       {error && (
         <p role="alert" className="text-destructive px-4 pb-2 text-xs wrap-anywhere">
           {error}
         </p>
       )}
-      <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-(--work-divider) px-4 py-3">
+      <PanelFooter>
         <Button size="sm" variant="outline" disabled={busy} onClick={close}>
           取消
         </Button>
@@ -404,7 +405,7 @@ function Settings({
           <Check />
           保存偏好
         </Button>
-      </footer>
+      </PanelFooter>
     </>
   );
 }

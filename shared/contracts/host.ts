@@ -1,1 +1,1 @@
-export * from '../../test-desktop/ui/shared/contracts/host.ts';
+export * from '../../本机应用测试/ui/shared/contracts/host.ts';

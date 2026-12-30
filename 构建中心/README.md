@@ -14,7 +14,7 @@
 4. 也可选择「读取本机配置」（已有安装默认沿用此方式）。Worker 依次查找 Codex 的 `~/.codex/config.toml` 和 Pi 的 `~/.pi/agent/mcp.json`，读取已启用的 `jenkins` MCP 连接，并兼容原有连接名称。支持绝对路径的 `CODEX_HOME` 和 `PI_CODING_AGENT_DIR`。本机认证使用 Authorization 请求头或 Codex 的 `bearer_token_env_var`。不会读取项目内 MCP 配置。
 5. 连接使用 Streamable HTTP，远程地址要求 HTTPS，本机回环服务也可用 HTTP。不支持命令行启动的 MCP 服务。更改来源、地址或授权后重新核对流水线；已有自动化会校验连接，需重新审阅授权。请勿将令牌写入草稿或本仓库。
 
-**从文件夹安装**　在 Work 的「插件 → 添加插件 → 从文件夹」选择 `dist/build-center/`。构建中心 0.3.1 需要 Work 插件接口 1.8.0 或以上。开发调试选择 [src/](src/)。
+**从文件夹安装**　在 Work 的「插件 → 添加插件 → 从文件夹」选择 `dist/`。构建中心 0.3.1 需要 Work 插件接口 1.8.0 或以上。开发调试选择 [src/](src/)。
 
 原生 Worker 以当前系统用户身份运行。插件申请的 `storage:own` 用于保存 MCP 连接、常用配置和执行摘要，`agent:launch` 用于打开可编辑的 Work 排障草稿。面板不会自动提交 Work 任务。
 

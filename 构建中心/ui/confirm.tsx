@@ -5,13 +5,14 @@ import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '@/components/ui/dialog';
+  Panel,
+  PanelContent,
+  PanelBody,
+  PanelHeader,
+  PanelTitle,
+  PanelDescription,
+  PanelFooter,
+} from './panel-layout';
 import { FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
@@ -81,30 +82,30 @@ export function ConfirmBuild({
     }
   }
   return (
-    <Dialog
+    <Panel
       open
       onOpenChange={(v) => {
         if (!v && !busy) close();
       }}
     >
-      <DialogContent
-        className="max-w-xl gap-4 pointer-fine:gap-3 p-4 sm:p-6"
+      <PanelContent
         showClose={!busy}
         onCloseAutoFocus={(e) => {
           e.preventDefault();
           restore();
         }}
       >
-        <DialogHeader>
-          <DialogTitle className="pr-6 text-base font-semibold">核对构建内容</DialogTitle>
-          <DialogDescription className="text-muted-foreground text-xs leading-5">
+        <PanelHeader>
+          <PanelTitle>核对构建内容</PanelTitle>
+          <PanelDescription>
             {ticket.source === '示例' ? '本次仅模拟调用 ' : '将通过 ' + ticket.source + ' 的 Jenkins MCP 调用 '}
             <code className="wrap-anywhere">
               {ticket.target.kind === 'project' ? 'trigger_build' : 'trigger_dev_build'}
             </code>
             。
-          </DialogDescription>
-        </DialogHeader>
+          </PanelDescription>
+        </PanelHeader>
+        <PanelBody>
         <Details info={ticket}>
           <dt>{ticket.target.kind === 'project' ? '项目' : '产品'}</dt>
           <dd className="font-medium">
@@ -165,7 +166,8 @@ export function ConfirmBuild({
           </Alert>
         )}
         {(failure || (expired && !busy)) && <Problem text={failure || '确认已过期，请返回重新预览。'} />}
-        <DialogFooter className="flex-wrap">
+        </PanelBody>
+        <PanelFooter>
           <Button size="sm" variant="outline" disabled={busy} onClick={close}>
             {failure || expired ? '返回' : '取消'}
           </Button>
@@ -179,9 +181,9 @@ export function ConfirmBuild({
             {busy ? <Spinner /> : <Play data-icon="inline-start" />}
             {busy ? '正在提交' : ticket.deploy ? '确认执行' : '确认构建'}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </PanelFooter>
+      </PanelContent>
+    </Panel>
   );
 }
 export function PresetDialog({
@@ -236,7 +238,9 @@ export function PresetDialog({
           </div>
         )}
         {error && <Problem text={error} />}
-        <DialogFooter className="flex-wrap">
+
+  </>;
+  const actions = <>
           <Button disabled={busy} size="sm" variant="outline" onClick={close}>
             取消
           </Button>
@@ -260,36 +264,35 @@ export function PresetDialog({
             {busy ? <Spinner /> : remove ? <Trash2 data-icon="inline-start" /> : <Check data-icon="inline-start" />}
             {remove ? '确认移除' : '保存'}
           </Button>
-        </DialogFooter>
-  </>;
-  if (!remove) return <ActionPopover title={current ? '编辑常用流水线' : '保存为常用'} description={'将 ' + draft.target.key + ' 的构建参数保存到 Work 私有存储。每次执行仍需确认。'} close={close} locked={busy} restore={restore}>{body}</ActionPopover>;
+        </>;
+  if (!remove) return <ActionPopover title={current ? '编辑常用流水线' : '保存为常用'} description={'将 ' + draft.target.key + ' 的构建参数保存到 Work 私有存储。每次执行仍需确认。'} close={close} locked={busy} restore={restore}>{body}<div className="flex flex-wrap justify-end gap-2 border-t pt-3">{actions}</div></ActionPopover>;
   return (
-    <Dialog
+    <Panel
       open
       onOpenChange={(v) => {
         if (!v && !busy) close();
       }}
     >
-      <DialogContent
-        className="max-w-md p-4 sm:p-6"
+      <PanelContent
         showClose={!busy}
         onCloseAutoFocus={(e) => {
           e.preventDefault();
           restore();
         }}
       >
-        <DialogHeader>
-          <DialogTitle className="pr-6 font-semibold">
+        <PanelHeader>
+          <PanelTitle>
             {remove ? '移除常用流水线' : current ? '编辑常用流水线' : '保存为常用'}
-          </DialogTitle>
-          <DialogDescription className="text-muted-foreground text-[13px] leading-5 wrap-anywhere">
+          </PanelTitle>
+          <PanelDescription>
             {remove
               ? '移除「' + current?.name + '」会删除本地配置。Jenkins 和执行记录不受影响。'
               : '将 ' + draft.target.key + ' 的构建参数保存到 Work 私有存储。每次执行仍需确认。'}
-          </DialogDescription>
-        </DialogHeader>
-        {body}
-      </DialogContent>
-    </Dialog>
+          </PanelDescription>
+        </PanelHeader>
+        <PanelBody>{body}</PanelBody>
+        <PanelFooter>{actions}</PanelFooter>
+      </PanelContent>
+    </Panel>
   );
 }

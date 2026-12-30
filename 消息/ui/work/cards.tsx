@@ -7,7 +7,7 @@ import { botError, refreshBots } from '@/work/lib/use-bot-feed';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
+import { Panel, PanelContent, PanelDescription, PanelFooter, PanelTitle, PanelHeader, PanelBody } from '../panel-layout';
 import { Input } from '@/components/ui/input';
 import { SelectField } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
@@ -82,113 +82,117 @@ export function CardEditor({ topic, close }: { topic: string; close: () => void 
     }
   }
   return (
-    <Dialog
+    <Panel
       open
       onOpenChange={(v) => {
         if (!v && !busy) close();
       }}
     >
-      <DialogContent>
-        <DialogTitle className="text-base font-semibold">新建协作卡片</DialogTitle>
-        <DialogDescription className="text-muted-foreground text-xs leading-5">
-          仅保存在当前 Work 的本机消息中。填写他人姓名用于代填记录，不会向外部联系人发消息。
-        </DialogDescription>
-        <FieldSet disabled={busy} className="flex min-w-0 flex-col gap-3">
-          <div className={label}>
-            类型
-            <SelectField
-              label="卡片类型"
-              value={kind}
-              options={{ collect: '收集答复', form: '填写表单', follow: '跟进事项', question: '提问' }}
-              change={pick}
-            />
-          </div>
-          <FieldLabel className={label}>
-            标题
-            <Input
-              value={title}
-              maxLength={240}
-              placeholder={kind === 'follow' ? '需要继续跟进什么？' : '希望收集什么信息？'}
-              onChange={(e) => name(e.target.value)}
-            />
-          </FieldLabel>
-          {kind !== 'follow' && (
-            <>
-              <FieldLabel className={label}>
-                备选答案
-                <Textarea
-                  rows={3}
-                  placeholder="每行一个选项，留空时可直接填写文字"
-                  value={options}
-                  onChange={(e) => choices(e.target.value)}
-                />
-              </FieldLabel>
-              {kind !== 'question' && (
+      <PanelContent>
+        <PanelHeader>
+          <PanelTitle>新建协作卡片</PanelTitle>
+          <PanelDescription>
+            仅保存在当前 Work 的本机消息中。填写他人姓名用于代填记录，不会向外部联系人发消息。
+          </PanelDescription>
+        </PanelHeader>
+        <PanelBody>
+          <FieldSet disabled={busy} className="flex min-w-0 flex-col gap-3">
+            <div className={label}>
+              类型
+              <SelectField
+                label="卡片类型"
+                value={kind}
+                options={{ collect: '收集答复', form: '填写表单', follow: '跟进事项', question: '提问' }}
+                change={pick}
+              />
+            </div>
+            <FieldLabel className={label}>
+              标题
+              <Input
+                value={title}
+                maxLength={240}
+                placeholder={kind === 'follow' ? '需要继续跟进什么？' : '希望收集什么信息？'}
+                onChange={(e) => name(e.target.value)}
+              />
+            </FieldLabel>
+            {kind !== 'follow' && (
+              <>
                 <FieldLabel className={label}>
-                  附加问题
+                  备选答案
                   <Textarea
-                    rows={2}
-                    placeholder="每行一个必填问题，选填"
-                    value={fields}
-                    onChange={(e) => questions(e.target.value)}
+                    rows={3}
+                    placeholder="每行一个选项，留空时可直接填写文字"
+                    value={options}
+                    onChange={(e) => choices(e.target.value)}
                   />
                 </FieldLabel>
-              )}
-              <div className="flex flex-wrap gap-3">
-                <FieldLabel className={compact}>
-                  <Checkbox checked={multiple} disabled={!options.trim()} onCheckedChange={(v) => multi(v === true)} />
-                  允许多选
-                </FieldLabel>
-                <FieldLabel className={compact}>
-                  <Checkbox checked={allowText} onCheckedChange={(v) => custom(v === true)} />
-                  允许补充文字
-                </FieldLabel>
-                {kind === 'collect' ? (
-                  <>
-                    <FieldLabel className={compact}>
-                      <Checkbox checked={allowEdit} onCheckedChange={(v) => editable(v === true)} />
-                      允许修改
-                    </FieldLabel>
-                    <FieldLabel className={compact}>
-                      <Checkbox checked={anonymous} onCheckedChange={(v) => hide(v === true)} />
-                      摘要隐藏姓名
-                    </FieldLabel>
-                  </>
-                ) : (
-                  <FieldLabel className={compact}>
-                    <Checkbox checked={skippable} onCheckedChange={(v) => skip(v === true)} />
-                    允许跳过
+                {kind !== 'question' && (
+                  <FieldLabel className={label}>
+                    附加问题
+                    <Textarea
+                      rows={2}
+                      placeholder="每行一个必填问题，选填"
+                      value={fields}
+                      onChange={(e) => questions(e.target.value)}
+                    />
                   </FieldLabel>
                 )}
-              </div>
-            </>
-          )}
-          <FieldLabel className={label}>
-            参与人
-            <Input placeholder="用顿号分隔，留空由我填写" value={people} onChange={(e) => members(e.target.value)} />
-          </FieldLabel>
-          {kind === 'collect' && (
+                <div className="flex flex-wrap gap-3">
+                  <FieldLabel className={compact}>
+                    <Checkbox checked={multiple} disabled={!options.trim()} onCheckedChange={(v) => multi(v === true)} />
+                    允许多选
+                  </FieldLabel>
+                  <FieldLabel className={compact}>
+                    <Checkbox checked={allowText} onCheckedChange={(v) => custom(v === true)} />
+                    允许补充文字
+                  </FieldLabel>
+                  {kind === 'collect' ? (
+                    <>
+                      <FieldLabel className={compact}>
+                        <Checkbox checked={allowEdit} onCheckedChange={(v) => editable(v === true)} />
+                        允许修改
+                      </FieldLabel>
+                      <FieldLabel className={compact}>
+                        <Checkbox checked={anonymous} onCheckedChange={(v) => hide(v === true)} />
+                        摘要隐藏姓名
+                      </FieldLabel>
+                    </>
+                  ) : (
+                    <FieldLabel className={compact}>
+                      <Checkbox checked={skippable} onCheckedChange={(v) => skip(v === true)} />
+                      允许跳过
+                    </FieldLabel>
+                  )}
+                </div>
+              </>
+            )}
             <FieldLabel className={label}>
-              截止时间（可选）
-              <Input type="datetime-local" value={deadline} onChange={(e) => date(e.target.value)} />
+              参与人
+              <Input placeholder="用顿号分隔，留空由我填写" value={people} onChange={(e) => members(e.target.value)} />
             </FieldLabel>
+            {kind === 'collect' && (
+              <FieldLabel className={label}>
+                截止时间（可选）
+                <Input type="datetime-local" value={deadline} onChange={(e) => date(e.target.value)} />
+              </FieldLabel>
+            )}
+          </FieldSet>
+          {error && (
+            <p role="alert" className="text-destructive text-xs">
+              {error}
+            </p>
           )}
-        </FieldSet>
-        {error && (
-          <p role="alert" className="text-destructive text-xs">
-            {error}
-          </p>
-        )}
-        <DialogFooter>
+        </PanelBody>
+        <PanelFooter>
           <Button size="sm" variant="outline" disabled={busy} onClick={close}>
             取消
           </Button>
           <Button size="sm" disabled={busy || !title.trim()} onClick={() => void save()}>
             创建卡片
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </PanelFooter>
+      </PanelContent>
+    </Panel>
   );
 }
 
@@ -546,32 +550,36 @@ export function ActionCard({
         </p>
       )}
       {proxy && (
-        <Dialog
+        <Panel
           open
           onOpenChange={(v) => {
             if (!v && !busy) setConfirmation(undefined);
           }}
         >
-          <DialogContent className="max-w-sm">
-            <DialogTitle className="font-semibold">{proxy.skip ? '代为跳过' : '确认代填'}</DialogTitle>
-            <DialogDescription className="text-muted-foreground text-sm wrap-anywhere">
-              将记录为你代「{person}」{proxy.skip ? '跳过问题' : '填写答复'}。此记录只保存在本机。
-            </DialogDescription>
-            {error && (
-              <p className="text-destructive text-xs" role="alert">
-                {error}
-              </p>
-            )}
-            <DialogFooter>
+          <PanelContent >
+            <PanelHeader>
+              <PanelTitle>{proxy.skip ? '代为跳过' : '确认代填'}</PanelTitle>
+              <PanelDescription>
+                将记录为你代「{person}」{proxy.skip ? '跳过问题' : '填写答复'}。此记录只保存在本机。
+              </PanelDescription>
+            </PanelHeader>
+            <PanelBody>
+              {error && (
+                <p className="text-destructive text-xs" role="alert">
+                  {error}
+                </p>
+              )}
+            </PanelBody>
+            <PanelFooter>
               <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirmation(undefined)}>
                 取消
               </Button>
               <Button size="sm" disabled={busy} onClick={() => respond(proxy.answer, proxy.skip, true)}>
                 确认代答
               </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+            </PanelFooter>
+          </PanelContent>
+        </Panel>
       )}
     </section>
   );

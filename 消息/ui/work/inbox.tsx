@@ -1,3 +1,4 @@
+import { PanelFooter } from '../panel-layout';
 import { useService } from '../service';
 import {
   groupBotInbox,
@@ -117,7 +118,7 @@ function Entry({
   }
   return (
     <div data-bot-inbox-entry="" className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 text-xs">
-      <div className="scrollbar-sleek flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3">
+      <div className="scrollbar-sleek flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-5">
         <header className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="flex size-7 items-center justify-center text-lg">
             <AssistantAvatar profile={profile} />
@@ -201,7 +202,7 @@ function Entry({
           </p>
         )}
       </div>
-      <footer className="mt-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5 border-t border-(--work-divider) px-3 py-3">
+      <PanelFooter className="mt-auto">
         {row.pending &&
           !row.archived &&
           (row.snoozedUntil ? (
@@ -247,7 +248,7 @@ function Entry({
           {link ? '查看派单话题' : '打开原话题'}
           <ArrowUpRight />
         </Button>
-      </footer>
+      </PanelFooter>
     </div>
   );
 }
@@ -531,7 +532,7 @@ export default function BotInboxPanel({
       )}
 
       <div className={cn('mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col', selected && 'hidden')}>
-        <div className="flex min-h-[41px] shrink-0 items-center gap-1 border-b border-(--work-divider) px-3.5 @max-[23rem]/panel:px-2">
+        <div className="flex min-h-[41px] shrink-0 items-center gap-1 border-b border-(--work-divider) px-5">
           <Tabs value={filter} onValueChange={(v) => chooseFilter(v as InboxGroup | 'all')}>
             <TabsList aria-label={items ? '事项状态' : '消息状态'} className="flex gap-0.5 bg-transparent p-0">
               {(items ? todoTabs : mailTabs).map((id) => (
@@ -596,7 +597,7 @@ export default function BotInboxPanel({
           </div>
         )}
         <div
-          className="scrollbar-sleek min-h-0 flex-1 overflow-y-auto px-3 py-1.5 outline-none @max-[23rem]/panel:px-2"
+          className="scrollbar-sleek min-h-0 flex-1 overflow-y-auto px-5 py-5 outline-none"
           tabIndex={-1}
           aria-label="收件箱条目"
           ref={list}

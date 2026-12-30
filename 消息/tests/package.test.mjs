@@ -25,7 +25,7 @@ test('通用安装包保留六个平台的服务，解压后与清单中的程�
 test('安装包只包含已声明的界面和资源，封面及截图摘要有效', () => {
   assert.deepEqual(reactEntries(), ['messages.react.js']);
   const expected = [...runtimeFiles(work, version)].sort();
-  for (const dir of [source, join(root, 'dist/work-messages')]) {
+  for (const dir of [source, join(root, 'dist')]) {
     const files = readdirSync(dir, { recursive: true, withFileTypes: true })
       .filter((entry) => entry.isFile())
       .map((entry) => join(entry.parentPath, entry.name).slice(dir.length + 1).replaceAll('\\', '/'))

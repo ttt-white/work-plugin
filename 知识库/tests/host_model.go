@@ -37,6 +37,14 @@ func TestKnowledgeWindowModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var config struct{ Documents string }
+	rawConfig, err := os.ReadFile(filepath.Join(os.Getenv("KB_HOME"), "config.json"))
+	if err != nil || json.Unmarshal(rawConfig, &config) != nil || config.Documents == "" { t.Fatal("fixture documents", err) }
+	s.mu.Lock()
+	_, directoryError := s.addDirectoriesLocked(s.db.Installed[ref.Key], []string{config.Documents})
+	grantError := s.grantLocked(7, ref, "workspace:read", "", true)
+	s.mu.Unlock()
+	if directoryError != nil || grantError != nil { t.Fatal(directoryError, grantError) }
 	if err = s.startWorker(ctx, 7, ref, trust.ID, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -52,6 +60,10 @@ func TestKnowledgeWindowModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	toolsItem, err := release.Manifest.FindAsset("panels", "knowledge-tools")
+	if err != nil { t.Fatal(err) }
+	toolsHTML, err := tree.Asset(toolsItem)
+	if err != nil { t.Fatal(err) }
 	bin := installKnowledgeTestModel(t, s)
 	gate := filepath.Join(bin, "continue")
 	t.Setenv("KB_FIXTURE_GATE", gate)
@@ -71,12 +83,12 @@ func TestKnowledgeWindowModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	encoder := json.NewEncoder(in)
-	if err = encoder.Encode(map[string]any{"release": release, "html": html}); err != nil {
+	if err = encoder.Encode(map[string]any{"release": release, "html": html, "toolsHTML": toolsHTML}); err != nil {
 		t.Fatal(err)
 	}
 	type packet struct {
 		ID                               int
-		Op, Instance, Method, Raw, Token string
+		Op, Instance, Method, Raw, Token, Surface, Panel string
 	}
 	var writes sync.Mutex
 	write := func(reply Frame) error { writes.Lock(); defer writes.Unlock(); return encoder.Encode(reply) }
@@ -95,16 +107,16 @@ func TestKnowledgeWindowModel(t *testing.T) {
 		case "methods":
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			return s.methodsLocked(7, ref, "leftSidebar", "knowledge", p.Instance)
+			return s.methodsLocked(7, ref, p.Surface, p.Panel, p.Instance)
 		case "call":
 			switch p.Method {
 			case "work.projectLinks":
-				return s.projectLinks(7, ref, "leftSidebar", p.Instance, p.Raw)
-			case pluginModelGenerate, pluginModelList, pluginModelBegin, "chat.provider", "plugin.request", "storage.get", "storage.set":
+				return s.projectLinks(7, ref, p.Surface, p.Instance, p.Raw)
+			case pluginModelGenerate, pluginModelList, pluginModelBegin, "chat.provider", "plugin.request", "storage.get", "storage.set", "directory.list":
 			default:
 				return nil, errors.New("unexpected fixture method")
 			}
-			v, e := s.host(ctx, scope, ref.Key, ref.Hash, "leftSidebar", p.Instance, p.Method, []byte(p.Raw), nil)
+			v, e := s.host(ctx, scope, ref.Key, ref.Hash, p.Surface, p.Instance, p.Method, []byte(p.Raw), nil)
 			if e != nil {
 				return nil, e
 			}

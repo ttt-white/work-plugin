@@ -1,0 +1,1 @@
+import{n as e,r as t}from"./initialize-ghhpSuLy.js";self.onmessage=()=>{e()||t(()=>({}))};

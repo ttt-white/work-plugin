@@ -16,5 +16,5 @@ try {
     [join(host,'internal/backend/knowledge_model_fixture_test.go')]:resolve(import.meta.dirname,'../tests/model_fixture.go'),
   }}));
   execFileSync('go',['test','-tags','plugin_native','-overlay',overlay,'-mod=readonly','-run','^TestKnowledgeBaseNativeWindow$','-count=1','-v','./internal/backend'],{
-    cwd:host,env:{...process.env,KB_PLUGIN_TEST_DIR:resolve(import.meta.dirname,'../dist/knowledge-base'),KB_FRAME_SHELL:shell,KB_HOME:f.home,KB_TEST_NATIVE_MODEL:withModel?'1':'',GOPROXY:'off',WORK_PLUGIN_DIST:''},stdio:'inherit',timeout:150000});
+    cwd:host,env:{...process.env,KB_PLUGIN_TEST_DIR:resolve(import.meta.dirname,'../dist'),KB_FRAME_SHELL:shell,KB_HOME:f.home,KB_TEST_NATIVE_MODEL:withModel?'1':'',GOPROXY:'off',WORK_PLUGIN_DIST:''},stdio:'inherit',timeout:150000});
 }finally{f.cleanup();}

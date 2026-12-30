@@ -34,7 +34,7 @@ try {
       env: {
         ...process.env,
         GOPROXY: 'off',
-        BUILD_CENTER_FOLDER: join(root, 'dist/build-center'),
+        BUILD_CENTER_FOLDER: join(root, 'dist'),
         BUILD_CENTER_DEVELOPMENT: join(root, 'src'),
       },
     },

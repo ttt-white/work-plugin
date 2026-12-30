@@ -1,0 +1,122 @@
+@reference './theme.css';
+
+@layer base {
+  :root {
+    /* The public theme maps the core colors. Work supplies the sidebar
+       separately, and a custom palette may only override some tokens. */
+    --sidebar: var(--work-sidebar, var(--muted));
+    --sidebar-border: var(--work-sidebar-border, var(--border));
+  }
+  html,
+  body,
+  #root {
+    @apply h-full min-h-0 overflow-hidden;
+  }
+  #root {
+    @apply isolate;
+  }
+  body {
+    @apply text-[13px];
+  }
+  svg {
+    @apply size-4 shrink-0;
+  }
+  * {
+    @apply scrollbar-sleek;
+  }
+}
+@layer components {
+  .story-preview {
+    & :is(h1, h2, h3, h4, h5, h6) {
+      @apply mt-4 mb-1.5 text-sm leading-6 font-semibold;
+    }
+    & :is(h1, h2) {
+      @apply text-base;
+    }
+    & p {
+      @apply my-1.5 whitespace-pre-wrap;
+    }
+    & ul {
+      @apply my-1.5 list-disc pl-5;
+    }
+    & ol {
+      @apply my-1.5 list-decimal pl-5;
+    }
+    & blockquote {
+      @apply my-2 border-l-2 border-primary/45 pl-3 text-muted-foreground;
+    }
+    & pre {
+      @apply my-2 overflow-x-auto rounded-md bg-muted px-3 py-2;
+    }
+    & code {
+      @apply rounded bg-muted px-1 font-mono text-xs;
+    }
+    & table {
+      @apply w-full border-collapse text-left text-xs leading-5;
+    }
+    & :is(td, th) {
+      @apply min-w-24 border-r border-b border-border px-2.5 py-1.5 align-top last:border-r-0;
+    }
+    & th {
+      @apply bg-muted font-medium;
+    }
+    & tbody:last-child tr:last-child > :is(td, th) {
+      @apply border-b-0;
+    }
+    & :is(td, th) p {
+      @apply my-0;
+    }
+    & :first-child {
+      @apply mt-0;
+    }
+    & :last-child {
+      @apply mb-0;
+    }
+  }
+  .iteration-nav {
+    /* Some themes deliberately use a different surface and text color in
+       the sidebar. Keep its labels, controls and focus ring in that scope. */
+    --foreground: var(--work-sidebar-foreground, var(--work-foreground, CanvasText));
+    --muted-foreground: color-mix(in srgb, var(--foreground) 65%, var(--sidebar));
+    --border: var(--sidebar-border);
+    --accent: var(--work-sidebar-accent, var(--work-accent, var(--muted)));
+    --accent-foreground: var(--work-sidebar-accent-foreground, var(--foreground));
+    --ring: var(--work-sidebar-ring, var(--work-ring, var(--muted-foreground)));
+    @apply bg-(--sidebar) text-foreground;
+  }
+  .column-header {
+    @apply flex h-14 shrink-0 items-center gap-1 border-b border-border;
+  }
+  .browse-row {
+    @apply rounded-md text-left hover:bg-foreground/5;
+    &:is([aria-pressed='true'], [aria-current='true']) {
+      @apply bg-foreground/9;
+      --muted-foreground: color-mix(in srgb, currentColor 72%, transparent);
+    }
+  }
+  /* Match Work's hover actions. Keep buttons visible on touch screens,
+     while loading and whenever a keyboard user enters the row. */
+  @media (hover: hover) and (pointer: fine) {
+    [data-progress]:not(:hover, :focus-within) .iteration-refresh:not(:has(:disabled)) {
+      @apply opacity-0;
+    }
+  }
+  .toolbar {
+    @apply flex min-h-11 shrink-0 items-center gap-1.5 border-b border-border/75 bg-background px-2.5;
+  }
+  .scroll {
+    @apply min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain;
+  }
+}
+
+/* Native WebKit blends the old light surface with the new foreground during
+   a theme change. Only animate the outline while editing a draft. */
+@layer utilities {
+  :is([data-slot='dialog-content'], [data-slot='sheet-content']) [data-slot]:is(button, input, textarea, [role='group']) {
+    transition-property: border-color, box-shadow, transform;
+  }
+  #tapd-markdown {
+    font: 13px/1.75 var(--font-mono, ui-monospace, 'SFMono-Regular', Menlo, monospace);
+    tab-size: 4;
+  }
+}

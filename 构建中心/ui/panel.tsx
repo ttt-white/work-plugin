@@ -1,3 +1,4 @@
+import { PanelSurface, PanelToolbar } from './panel-layout';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Columns2, FileJson, History as HistoryIcon, Maximize2 } from 'lucide-react';
@@ -133,16 +134,13 @@ function Panel() {
     if (pending(run.state)) watch(run.id);
     else refresh((v) => v + 1);
   }
-  return (
-    <main className="flex h-dvh min-w-0 flex-col overflow-clip">
-      <header className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 pt-2 md:h-15 md:flex-nowrap md:gap-6 md:px-5 md:pt-0 short:gap-y-0 short:pt-0 short:md:h-10">
-        <div className="mr-auto flex items-center gap-2 md:mr-0">
-          <img src={jenkins} alt="Jenkins" className="h-6 w-[18px] shrink-0 object-contain" />
-          <h1 className="text-[15px] font-semibold whitespace-nowrap">构建中心</h1>
-        </div>
+  const sidebar = api.surface === 'panel';
+  const Surface = sidebar ? PanelSurface : 'main';
+  const Toolbar = sidebar ? PanelToolbar : 'header';
+  const navigation = (
         <nav
           aria-label="构建中心导航"
-          className="order-last flex min-w-0 basis-full items-stretch gap-1 md:order-none md:mr-auto md:h-full md:basis-auto md:gap-2"
+          className={sidebar ? 'flex min-w-0 shrink-0 items-stretch gap-1 border-b px-5' : 'order-last flex min-w-0 basis-full items-stretch gap-1 md:order-none md:mr-auto md:h-full md:basis-auto md:gap-2'}
         >
           {(Object.keys(tabs) as Tab[]).map((key) => {
             const Icon = tabs[key].icon;
@@ -154,7 +152,8 @@ function Panel() {
                 aria-pressed={tab === key}
                 onClick={() => open(key)}
                 className={cn(
-                  'relative h-10 flex-1 gap-1.5 rounded-none border-b-2 border-transparent px-1 text-[13px] hover:bg-muted/50 md:h-full md:flex-none md:px-3 short:max-md:h-8',
+                  'relative h-10 flex-1 gap-1.5 rounded-none border-b-2 border-transparent px-1 text-[13px] hover:bg-muted/50 md:flex-none md:px-3 short:max-md:h-8',
+                  !sidebar && 'md:h-full',
                   tab === key ? 'border-primary text-foreground' : 'text-muted-foreground font-normal',
                 )}
               >
@@ -167,6 +166,15 @@ function Panel() {
             );
           })}
         </nav>
+  );
+  return (
+    <Surface className="flex h-dvh min-w-0 flex-col overflow-clip">
+      <Toolbar className={sidebar ? '' : 'flex min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 pt-2 md:h-15 md:flex-nowrap md:gap-6 md:px-5 md:pt-0 short:gap-y-0 short:pt-0 short:md:h-10'}>
+        <div className={sidebar ? 'mr-auto flex min-w-0 items-center gap-2' : 'mr-auto flex items-center gap-2 md:mr-0'}>
+          <img src={jenkins} alt="Jenkins" className="h-6 w-[18px] shrink-0 object-contain" />
+          <h1 data-panel-heading className={sidebar ? 'text-sm leading-6 font-semibold' : 'text-[15px] font-semibold whitespace-nowrap'}>构建中心</h1>
+        </div>
+        {!sidebar && navigation}
         <div className="flex items-center gap-1">
           <ConnectionSettings source={source} saved={configured} />
           {api.surface === 'panel' && api.host.has('work.openPage') && (
@@ -185,7 +193,8 @@ function Panel() {
             </Button>
           )}
         </div>
-      </header>
+      </Toolbar>
+      {sidebar && navigation}
       {pageError && (
         <div className="scrollbar-sleek max-h-[25dvh] shrink-0 overflow-y-auto p-3">
           <Problem text={pageError} />
@@ -224,7 +233,7 @@ function Panel() {
       <div hidden={tab !== 'offline'} className="scrollbar-sleek min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <Offline />
       </div>
-    </main>
+    </Surface>
   );
 }
 createRoot(document.getElementById('root')!).render(<Panel />);

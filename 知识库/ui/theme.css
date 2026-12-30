@@ -108,7 +108,7 @@
 
 .kb-workspace { container-type: inline-size; }
 .kb-layout { display: flex; flex: 1; min-height: 0; }
-.kb-side { width: 42%; max-width: 520px; min-width: 340px; flex-shrink: 0; border-left: 1px solid var(--border); }
+.kb-side { width: 42%; max-width: 560px; min-width: 340px; flex-shrink: 0; border-left: 1px solid var(--border); }
 @container (max-width: 759px) {
   .kb-layout[data-side-open="true"] > .kb-main { display: none; }
   .kb-side { width: 100%; min-width: 0; max-width: none; border-left: 0; }

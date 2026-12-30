@@ -231,7 +231,7 @@ export function History({
     <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-1 md:grid-cols-[minmax(16rem,30%)_minmax(0,1fr)]">
       <aside
         className={cn(
-          'scrollbar-sleek min-h-0 min-w-0 space-y-3 overflow-auto overscroll-contain p-3 md:border-r md:py-5',
+          'scrollbar-sleek min-h-0 min-w-0 space-y-3 overflow-auto overscroll-contain px-5 py-3 md:border-r md:py-5',
           selected && active && 'hidden md:block',
         )}
       >

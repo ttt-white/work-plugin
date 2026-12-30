@@ -1,3 +1,4 @@
+import { api as panelAPI } from './bridge.ts';
 import { useState, useRef } from 'react';
 
 import { FileJson, ChevronRight } from 'lucide-react';
@@ -50,7 +51,7 @@ export function Offline() {
   const base = active && prior(runs, active);
   const demo = runs === sample;
   return (
-    <section className="mx-auto grid w-full max-w-6xl min-w-0 gap-4 pointer-fine:gap-3 p-3 sm:p-6">
+    <section className={panelAPI.surface === 'panel' ? 'mx-auto grid w-full min-w-0 gap-4 p-5 pointer-fine:gap-3' : 'mx-auto grid w-full max-w-6xl min-w-0 gap-4 pointer-fine:gap-3 p-3 sm:p-6'}>
       <header className="flex flex-wrap items-center gap-2">
         <h2 className="mr-auto font-semibold">离线对照</h2>
         {demo && <Badge variant="secondary">离线示例</Badge>}

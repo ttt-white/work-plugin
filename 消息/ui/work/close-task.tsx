@@ -1,7 +1,7 @@
 import { botError, useControlBot } from '@/work/lib/use-bot-feed';
 import { useShellActions } from '@/work/runtime';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
+import { Panel, PanelContent, PanelDescription, PanelFooter, PanelTitle, PanelHeader, PanelBody } from '../panel-layout';
 import type { BotTaskBinding } from '@/contracts';
 import { useState } from 'react';
 
@@ -23,24 +23,28 @@ export function CloseTask({ task }: { task: BotTaskBinding }) {
   }
   const controlBot = useControlBot();
   return (
-    <Dialog
+    <Panel
       open
       onOpenChange={(open) => {
         if (!open && !busy) close(false);
       }}
     >
-      <DialogContent showClose={false} className="max-w-md">
-        <DialogTitle className="truncate text-sm font-semibold">关闭 {task.name} 的任务窗格？</DialogTitle>
-        <DialogDescription className="text-muted-foreground text-sm">
-          {queued ? '任务还在排队，收起后需要从消息话题恢复窗格才能启动。' : '收起后任务会继续执行，可从消息话题恢复。'}
-          停止任务会影响依赖它的后续任务。
-        </DialogDescription>
-        {error && (
-          <p role="alert" className="text-destructive text-xs">
-            {error}
-          </p>
-        )}
-        <DialogFooter className="flex-wrap">
+      <PanelContent showClose={false} >
+        <PanelHeader>
+          <PanelTitle>关闭 {task.name} 的任务窗格？</PanelTitle>
+          <PanelDescription>
+            {queued ? '任务还在排队，收起后需要从消息话题恢复窗格才能启动。' : '收起后任务会继续执行，可从消息话题恢复。'}
+            停止任务会影响依赖它的后续任务。
+          </PanelDescription>
+        </PanelHeader>
+        <PanelBody>
+          {error && (
+            <p role="alert" className="text-destructive text-xs">
+              {error}
+            </p>
+          )}
+        </PanelBody>
+        <PanelFooter className="flex-wrap">
           <Button size="sm" disabled={busy} onClick={() => void dismiss(false)}>
             {queued ? '收起并等待' : '收起并继续'}
           </Button>
@@ -50,8 +54,8 @@ export function CloseTask({ task }: { task: BotTaskBinding }) {
           <Button size="sm" variant="ghost-muted" disabled={busy} onClick={() => close(false)}>
             取消
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </PanelFooter>
+      </PanelContent>
+    </Panel>
   );
 }

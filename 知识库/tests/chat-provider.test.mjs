@@ -32,9 +32,9 @@ test('declarative provider retrieves, verifies model fragments, previews origina
  const source=prepared.candidates.find(p=>p.lines.some(s=>s.includes('工位可用')));
  const line=source.lines.findIndex(s=>s.includes('工位可用'))+1;
  const text=source.lines[line-1];
- const partial=await provider({op:'update',requestId:'request-0001',text:'{"matches":[{"id":'+source.id+',"line":'+line+',"text":'+JSON.stringify(text.slice(0,3)).slice(0,-1)},ctx);
- assert(partial.result?.markdown.includes(text.slice(0,3)));
- assert(!partial.result.markdown.includes(text.slice(3)));
+ const partial=await provider({op:'update',requestId:'request-0001',text:text+' ['+source.id+']\n'},ctx);
+ assert(partial.result?.markdown.includes(text));
+ assert(!partial.result.markdown.includes('matches'));
  const complete=await provider({op:'complete',requestId:'request-0001',text:JSON.stringify({matches:[{id:source.id,line,text}],terms:[]})},ctx);
  assert(complete.result.markdown.includes(text));assert(complete.result.citations.length);
  const doc=await provider({op:'document',input:complete.result.citations[0].input},ctx);
@@ -73,4 +73,23 @@ test('local previews omit unverified generated text and ignore released requests
  await provider({op:'release',requestId:'local-0001'},ctx);finish();
  await assert.rejects(pending,/停止/);
  assert.equal(posts.length,1);assert(!JSON.stringify(posts).includes('未经核验'));assert(!JSON.stringify(posts).includes('late'));
+});
+
+test('菜单恢复保留全部范围和模式；普通问候不启动模型',async t=>{
+ const c=context(t),values=new Map();
+ const storage={get:async key=>values.get(key)??null,set:async(key,value)=>{values.set(key,value);}};
+ const connection={preference:()=>({source:'work',agent:'pi',model:'fixture'}),request:async(name,input)=>{
+  c.calls.push({name,input});
+  if(name==='kb.status')return {value:{projectRevision:'project-1',directories:[]}};
+  if(name==='kb.prepare')return {value:{builtin:true,result:{hits:[],terms:[],warnings:[],answer:'你好，我是知识库助手。'}}};
+ }};
+ const provider=createKnowledgeChatProvider(connection,()=>{},storage);
+ const chosen={system:'CPS',layer:'scan',mode:'search'};
+ await provider({op:'state',controls:chosen},c.ctx);
+ const restored=(await provider({op:'state'},c.ctx)).state;
+ assert.deepEqual(Object.fromEntries(restored.controls.map(row=>[row.id,row.value])),chosen);
+ const panel=(await provider({op:'state'},{...c.ctx,panel:{...c.ctx.panel,view:'panel'}})).state;
+ assert.equal(panel.controls[0].value,'');
+ const hello=await provider({op:'submit',requestId:'hello-0001',query:'你好'},c.ctx);
+ assert(!hello.generation);assert.match(hello.result.markdown,/你好/);
 });

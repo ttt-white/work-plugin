@@ -11,17 +11,40 @@
 
 标题输入、代码单元格、已有的小号控件沿用各自用途的字号和尺寸。Work 模型选择按钮属于表单选择框，保持 32px 高。
 
+## 页面侧边面板
+
+2026-12-30 统一页面中的编辑、设置、确认和记录面板。各插件通过本地 `ui/panel-layout.tsx` 组合现有 Sheet 和 Button，独立打包；公共开发包也提供同一份组合。
+
+| 区域 | 统一样式 |
+| --- | --- |
+| 面板 | 从右侧展开，默认 560px；并排对照用 `wide`，宽 800px；窄窗口不超过可用宽度 |
+| 标题栏 | 最小高度 56px，水平内边距 20px，14px 半粗体标题，右侧关闭按钮 |
+| 正文 | 20px 内边距，占据剩余高度，独立滚动 |
+| 操作区 | 最小高度 56px，水平内边距 20px，上分隔线，按钮间距 8px，靠右排列并允许换行 |
+
+新增面板使用 `Panel`、`PanelContent`、`PanelHeader`、`PanelTitle`、`PanelDescription`、`PanelBody` 和 `PanelFooter`。将操作行放在 `PanelBody` 外，避免正文滚动时按钮离开视野。各插件副本保持一致，不再由插件 CSS 重复指定同一区域的尺寸。知识库的停靠式面板沿用页面分栏，复用标题栏及内容间距。
+
+右侧插件入口也使用这一份布局组合：`PanelSurface` 提供面板表面，`PanelToolbar` 和 `PanelHeading` 提供无模态上下文的标题栏，正文使用 `PanelBody`。标题栏至少 56px 高、标题 14px 半粗体，正文默认 13px；标题栏、正文和操作区均使用 20px 水平内边距。标题与操作区固定，列表、原文或正文在各自区域内滚动。宿主侧栏宽度由宿主管理；页面抽屉仍使用 560px／800px 规格。
+
+知识库的资料工具、设置、原文及任务草稿，钉钉的待办和消息入口，研发协作的工单详情、图片预览，以及消息和文档流程助手的停靠面板均已接入。钉钉页面中的删除确认也从右侧展开。消息和文档流程助手在导入工作区样式后重新映射宿主主题，避免旧默认配色覆盖当前 Work 颜色。知识库的声明式聊天继续复用宿主原生聊天组件。
+
+本机应用测试的步骤列表保留独立滚动，持续跟随当前步骤，并让停止操作保持可见。整页继续使用自己的布局，不直接套用窄侧栏排版。
+
+统一布局回归命令为 `node scripts/panel-layout.browser.mjs`，可附加插件目录名只检查单个插件。该回归以每个插件自己的主题和控件编译预览，在 Chromium、WebKit、浅深色及 320／560／1280px 宽度下检查实际尺寸、宿主配色、长内容滚动、关闭及焦点恢复，合计 288 项。截图与日志输出到根目录 `.artifacts/panel-unification/`。
+
+12 个插件通过 UI 检查、类型检查、构建和测试。除上述 288 项统一布局校验外，各业务浏览器回归覆盖 Chromium、WebKit、明暗主题、窄窗口、焦点恢复、草稿保护和正文滚动。知识库另通过真实宿主中的聊天、资料工具和设置切换回归；研发协作校验三栏标题对齐，本机应用测试校验 40 步运行时跟随当前步骤并保持停止按钮可见。全部安装目录仍为各插件根目录的 `dist/`，由 `node scripts/build.mjs --check` 核对清单、入口及资源一致性。
+
 ## 浮层边界
 
 轻量操作使用贴近触发按钮的 `ActionPopover`，如分组命名、用例属性、移动或另存方案、选择迭代、连接信息和复制草稿。点击外部或按 Esc 关闭，未保存草稿直接丢弃；再次打开读取原值。Esc 关闭后恢复触发按钮焦点，点击外部时保留外部焦点。嵌套下拉框可以独立选择和关闭。提交期间保留已有的忙碌锁定行为。
 
-删除、执行确认、放弃现有编辑、复杂设置和多字段编辑继续使用 Dialog 或 Sheet。触摸设备的轻量操作沿用 Dialog。
+页面中的删除、执行确认、放弃现有编辑、复杂设置和多字段编辑统一使用右侧 Panel。侧栏中的模态确认和触摸设备的轻量操作使用现有 Dialog。
 
 共用源码位于各独立插件的 `ui/components/ui/action-popover.tsx`。`action-popover-anchor.ts` 通过本地 Button 记录发起操作的按钮，兼容 Safari 点击按钮时不自动聚焦的行为。组件由插件自身打包，无运行时跨目录依赖。
 
 ## Work 共用模型与工作区菜单
 
-知识库与工作日历调用 Work 的 `model.pick`，复用智能体、模型搜索和推理强度浮层。公共开发组件位于 [WorkModelPicker](../work-plugin/ui/components/ui/work-model-picker.tsx)。旧宿主没有该接口时保留下拉选择。Midscene 测试模型仍使用其独立配置。
+知识库与工作日历调用 Work 的 `model.pick`，复用智能体、模型搜索和推理强度浮层。公共开发组件位于 [WorkModelPicker](../插件开发包/ui/components/ui/work-model-picker.tsx)。旧宿主没有该接口时保留下拉选择。Midscene 测试模型仍使用其独立配置。
 
 网页自动化测试左侧工作区按钮向宿主传递按钮坐标。宿主按稳定的插件页面标识保留锚点，并在离开页面时关闭菜单，返回缓存页不重开旧菜单。宿主配套变更见 [增量补丁](../shared/work-plugin-model-picker.patch)。
 
@@ -31,15 +54,15 @@
 
 | 插件 | 安装目录 |
 | --- | --- |
-| 钉钉助手 | [dist/chat-dingtalk](../dingtalk/dist/chat-dingtalk/) |
-| TAPD | [dist/tapd](../tapd/dist/tapd/) |
-| 接口测试 | [dist/test-api](../test-api/dist/test-api/) |
-| 网页自动化测试 | [dist/test-web](../test-web/dist/test-web/) |
-| AI 测试助手 | [dist/test-trial](../test-trial/dist/test-trial/) |
-| 本机应用测试 | [dist/test-desktop](../test-desktop/dist/test-desktop/) |
-| 知识库 | [dist/knowledge-base](../知识库/dist/knowledge-base/) |
-| 工作日历 | [dist/work-calendar](../工作日历/dist/work-calendar/) |
-| 构建中心 | [dist/build-center](../构建中心/dist/build-center/) |
+| 钉钉助手 | [dist](../钉钉助手/dist/) |
+| TAPD | [dist](../研发协作/dist/) |
+| 接口测试 | [dist](../接口测试/dist/) |
+| 网页自动化测试 | [dist](../网页自动化测试/dist/) |
+| AI 测试助手 | [dist](../智能测试助手/dist/) |
+| 本机应用测试 | [dist](../本机应用测试/dist/) |
+| 知识库 | [dist](../知识库/dist/) |
+| 工作日历 | [dist](../工作日历/dist/) |
+| 构建中心 | [dist](../构建中心/dist/) |
 
 本机原来安装的知识库 0.4.1 与网页自动化测试 0.1.1 仍为安装时的内容快照。当前源码和构建产物不会自动替换它们。截图中的知识库下拉框来自旧安装包；网页测试旧包未传工作区按钮坐标，会回退到宿主右上角入口。应用新交互需要更新插件并使用配套 Work。
 

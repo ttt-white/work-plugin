@@ -3,8 +3,8 @@
   "id": "knowledge-base",
   "publisher": "local",
   "name": "知识库",
-  "version": "0.8.1",
-  "description": "结合业务文档和关联项目源码进行问答。可核对流程步骤、点击文件名预览原文，支持本地模型和 Work 流式回答。",
+  "version": "0.8.4",
+  "description": "业务知识库：共用 Work 聊天组件，保留对话与草稿，以流程图展示操作路线，点击来源核对原文。",
   "execution": "trusted-worker",
   "main": "worker.mjs",
   "engines": {
@@ -29,8 +29,8 @@
         "id": "knowledge",
         "icon": "knowledge-base",
         "title": "知识库",
-        "entry": "panel.html",
-        "frame": "iframe"
+        "entry": "chat.json",
+        "frame": "declarative"
       },
       {
         "id": "knowledge-tools",
@@ -45,8 +45,8 @@
     {
       "panel": "knowledge",
       "title": "知识库",
-      "entry": "page.html",
-      "frame": "iframe"
+      "entry": "chat.json",
+      "frame": "declarative"
     }
   ],
   "commands": [

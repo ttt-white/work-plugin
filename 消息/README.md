@@ -17,9 +17,9 @@ pnpm build
 pnpm test
 ```
 
-Go 使用 `worker/go.mod` 锁定的版本与依赖，CGO 关闭。构建生成 macOS、Windows、Linux 的 amd64、arm64 六份压缩可执行文件，SQLite WASM 引擎嵌入各二进制，无需另装数据库。产物为 `dist/work-messages/`。在 Work 插件管理中选择该目录，审阅权限后安装，分别确认 Worker 与 React 界面信任，再打开左侧「Work Bot」。主程序不内置或自动安装此插件。
+Go 使用 `worker/go.mod` 锁定的版本与依赖，CGO 关闭。构建生成 macOS、Windows、Linux 的 amd64、arm64 六份压缩可执行文件，SQLite WASM 引擎嵌入各二进制，无需另装数据库。产物为 `dist/`。在 Work 插件管理中选择该目录，审阅权限后安装，分别确认 Worker 与 React 界面信任，再打开左侧「Work Bot」。主程序不内置或自动安装此插件。
 
-`pnpm build` 从源码构建全部平台；`node build.mjs --project <目录>` 可导出包含 worker 源码的开发副本。安装包必须来自 `dist/work-messages/`，不可安装整个源码目录。引用项目会话需单独授予 `chat:read`；读取插件查询继续受目标插件的信任和功能开关控制。
+`pnpm build` 从源码构建全部平台；`node build.mjs --project <目录>` 可导出包含 worker 源码的开发副本。安装包必须来自 `dist/`，不可安装整个源码目录。引用项目会话需单独授予 `chat:read`；读取插件查询继续受目标插件的信任和功能开关控制。
 
 ## 名称与图标
 

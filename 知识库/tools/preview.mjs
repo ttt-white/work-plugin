@@ -1,5 +1,5 @@
 // Development server for the actual plugin UI and local knowledge service.
-// State stays in this plugin's dist/ directory; no installable package is built.
+// State stays in this plugin's .artifacts/ directory; no installable package is built.
 import { createServer } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -8,7 +8,7 @@ import { homedir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 
 const root=resolve(import.meta.dirname,'..');
-const state=join(root,'dist/preview-state');
+const state=join(root,'.artifacts/preview-state');
 const previousHome=process.env.KB_HOME||join(homedir(),'Library/Application Support/work-knowledge-base');
 const runtimeHome=join(state,'home');
 mkdirSync(runtimeHome,{recursive:true});

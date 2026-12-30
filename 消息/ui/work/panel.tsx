@@ -1,5 +1,6 @@
+import { PanelToolbar, PanelHeading } from '../panel-layout';
 import { Button } from '@/components/ui/button';
-import { Maximize2, Minimize2, ChevronRight } from 'lucide-react';
+import { Maximize2, Minimize2, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 export type PanelControls = {
@@ -20,8 +21,8 @@ export function PanelHeader({
   menu?: ReactNode;
 }) {
   return (
-    <header className="app-right-toolbar h-9! min-h-9! shrink-0 gap-2! border-b border-(--work-divider)">
-      <h2 className="app-right-toolbar-title truncate text-xs font-medium">{title}</h2>
+    <PanelToolbar className="flex-nowrap">
+      <PanelHeading as="h2" className="truncate">{title}</PanelHeading>
       {children}
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
         {menu}
@@ -42,9 +43,9 @@ export function PanelHeader({
           tooltip={'关闭' + title + ' (Esc)'}
           onClick={controls.close}
         >
-          <ChevronRight />
+          <X />
         </Button>
       </div>
-    </header>
+    </PanelToolbar>
   );
 }

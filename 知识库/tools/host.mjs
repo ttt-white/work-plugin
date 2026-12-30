@@ -12,7 +12,7 @@ import { fixture } from '../tests/fixtures.mjs';
 
 const source=process.env.WORK_SOURCE||join(homedir(),'Desktop/应用/chat');
 const host=existsSync(source)?realpathSync(source):source;
-const plugin=resolve(import.meta.dirname,process.argv.includes('--src')?'../src':'../dist/knowledge-base');
+const plugin=resolve(import.meta.dirname,process.argv.includes('--src')?'../src':'../dist');
 const runtime=join(host,'internal/backend/plugin/worker.mjs');
 export function parseHost(dir=plugin){
   if(!existsSync(runtime))throw Error('请通过 WORK_SOURCE 指定本地 Work 宿主源码根目录');
@@ -25,7 +25,7 @@ func TestLocalKnowledgeBaseLoad(t *testing.T) {
   tree,err:=ReadTree(os.Getenv("KB_PLUGIN_TEST_DIR"),false); if err!=nil {t.Fatal(err)}
   m,err:=Parse(tree,"");if err!=nil {t.Fatal(err)}
   if len(m.Problems)>0 || m.Execution!="trusted-worker" || m.Main!="worker.mjs" || len(m.Tasks)!=1 {t.Fatalf("%v %s %s",m.Problems,m.Main,m.Execution)}
-  if len(m.Items)!=4 || m.Items[3].Action!="worker.run" || m.Items[0].Icon!="knowledge-base" || m.Items[0].LeftSidebarEntry!="page.html" || m.Items[0].Frame!="iframe" || m.Items[0].Entry!="panel.html" { t.Fatal("missing panel icon or page") }
+  if len(m.Items)!=4 || m.Items[3].Action!="worker.run" || m.Items[0].Icon!="knowledge-base" || m.Items[0].LeftSidebarEntry!="chat.json" || m.Items[0].Frame!="declarative" || m.Items[0].Entry!="chat.json" { t.Fatal("missing panel icon or page") }
   for _,entry:=range []string{"panel.html","page.html"} {
     html,e:=tree.panelHTML(entry); if e!=nil || !strings.Contains(html,"root") {t.Fatalf("%s %v",entry,e)}
     if out:=os.Getenv("KB_HTML_OUTPUT");out!="" {if err:=os.WriteFile(out+"/"+entry,[]byte(html),0600);err!=nil {t.Fatal(err)}}

@@ -1,3 +1,5 @@
+import { flowMarkdown } from './core/flow-diagram.mjs';
+import { outlineConclusion } from './core/conclusions.mjs';
 import { readPreview, visibleAnswer, workPrompt } from './core/chat-output.mjs';
 
 const validID = value => typeof value === 'string' && /^[a-z0-9_-]{8,128}$/i.test(value);
@@ -6,20 +8,28 @@ const systems = ['', 'CPS', 'DMP', 'FMS', '其他'];
 const layers = { current: '当前知识', primary: '仅主文档', scan: '全量扫描', code: '仅项目源码' };
 const modes = { ask: '智能问答', retrieve: '智能检索', search: '全文搜索' };
 function controls(input = {}) {
+  if(!input || typeof input!=='object' || Array.isArray(input))input={};
   return { system: systems.includes(input.system) ? input.system : '', layer: Object.hasOwn(layers, input.layer) ? input.layer : 'current', mode: Object.hasOwn(modes, input.mode) ? input.mode : 'ask' };
 }
 /** Convert checked business results to bounded host-owned UI slots. No raw model output is returned. */
 export function chatResult(result = empty) {
   const hits = (result.hits ?? []).slice(0, 64);
   return {
-    markdown: result.answer ?? (hits.length ? '已找到相关资料，请核对以下原文。' : '暂未找到相关依据，请补充系统、操作名称或业务标识。'),
-    ...(result.procedure && { procedure: result.procedure }),
+    markdown: outlineConclusion(result) ?? result.answer ?? (hits.length ? '已找到相关资料，请核对以下原文。' : '暂未找到相关依据，请补充系统、操作名称或业务标识。'),
     citations: hits.map((hit, index) => ({ id: String(index + 1), title: '[' + (index + 1) + '] ' + (hit.title || hit.heading || hit.path),
       detail: hit.path + ' L' + hit.start + '–' + hit.end,
       input: { path: hit.path, line: hit.start, until: hit.end, digest: hit.digest }, evidence: { refs: [{id:hit.id,digest:hit.digest}] } })),
     warnings: [...(result.warnings ?? []), ...(result.note ? [result.note] : [])],
     ...(hits.length && { evidence: { refs: hits.slice(0,12).map(({ id, digest }) => ({ id, digest })) } }),
   };
+}
+async function completeResult(result) {
+  const reply = chatResult(result);
+  // Flow labels come only from verified numbered steps. The host renders and
+  // previews the packaged PNG through the same Markdown image component.
+  try { reply.markdown += await flowMarkdown(result, 20000 - reply.markdown.length); }
+  catch { reply.warnings.push('流程图生成失败，完整操作步骤仍可查看。'); }
+  return reply;
 }
 export function createKnowledgeChatProvider(connection, post = () => {}, storage) {
   const requests = new Map();
@@ -31,8 +41,8 @@ export function createKnowledgeChatProvider(connection, post = () => {}, storage
   async function state(input, ctx) {
     const scopeKey='kb.scope.'+(ctx.panel.view==='page'?'page':'panel');
     let chosen=controls(input.controls);
-    if(!input.controls && storage){const saved=await storage.get(scopeKey).catch(()=>null);chosen=controls({...chosen,system:saved?.system});}
-    if(input.controls && storage)await storage.set(scopeKey,{system:chosen.system});
+    if(!input.controls && storage){const saved=await storage.get(scopeKey).catch(()=>null);chosen=controls(saved);}
+    if(input.controls && storage)await storage.set(scopeKey,chosen);
     const status=await invoke('status',{},ctx), p=connection.preference();
     return {
       revision: JSON.stringify([p, status.projectRevision, status.directories?.map(row=>[row.id,row.available])]),
@@ -73,7 +83,7 @@ export function createKnowledgeChatProvider(connection, post = () => {}, storage
       if(requests.has(key))throw Error('请求已提交');
       if(requests.size>=128)throw Error('聊天请求过多，请稍后重试');
       const chosen=controls(input.controls), preference={...connection.preference()};
-      const query={...chosen,query:input.query,history:Array.isArray(input.history)?input.history.filter(q=>typeof q==='string'&&q.length<=4000).slice(-3):[],requestId:input.requestId,searchOnly:chosen.mode!=='ask'};
+      const query={...chosen,query:input.query,history:Array.isArray(input.history)?input.history.filter(q=>typeof q==='string'&&q.length<=4000).slice(-3):[],requestId:input.requestId,searchOnly:chosen.mode!=='ask',synthesis:chosen.mode==='ask'};
       const request={instance,preference,query,expires:Date.now()+120000,result:empty,finished:false,sequence:0};
       requests.set(key,request);
       const current=()=>requests.get(key)===request&&!ctx.signal.aborted;
@@ -89,12 +99,13 @@ export function createKnowledgeChatProvider(connection, post = () => {}, storage
         const result=await invoke(chosen.mode==='ask'?'ask':'search',{...query,keyword:chosen.mode==='search'}, {...ctx,stream});
         if(!current())throw Error('请求已停止');
         request.finished=true;request.result=result;
-        return {result:chatResult(result)};
+        return {result:await completeResult(result)};
       }
       const prepared=await invoke('prepare',{...query,agent:preference.agent,model:preference.model,structured:true},ctx);
       if(!current())throw Error('请求已停止');
       request.prepared=prepared;request.result=prepared.result;
-      return {result:chatResult(prepared.result),generation:{prompt:workPrompt(prepared.question,prepared.candidates,query.searchOnly,prepared.procedure)}};
+      if(prepared.builtin){request.finished=true;return {result:chatResult(prepared.result)};}
+      return {result:chatResult(prepared.result),generation:{prompt:workPrompt(prepared.question,prepared.candidates,query.searchOnly,prepared.procedure,query.synthesis)}};
     }
     const request=requests.get(key);
     if(!request || request.instance!==instance || request.finished || !request.prepared)throw Error('聊天请求已失效，请重新提问');
@@ -103,20 +114,20 @@ export function createKnowledgeChatProvider(connection, post = () => {}, storage
     if(typeof input.text!=='string'||input.text.length>8192)throw Error('模型返回过长或格式无效');
     const final=input.op==='complete', prepared=request.prepared;
     let text=input.text, fragment;
-    if(!final && !prepared.procedure) {
+    if(!final && !prepared.procedure && !request.query.synthesis) {
       const preview=readPreview(text);
       if(!preview)return {};
       text=JSON.stringify({matches:preview.matches});fragment=preview.fragment;
     }
-    if(!final && prepared.procedure) {
-      const end=text.trimEnd().endsWith('}')?text.length:text.lastIndexOf('\n')+1;
+    if(!final && (prepared.procedure || request.query.synthesis)) {
+      const end=(request.query.synthesis?/\[\d+\][。.!！\s]*$/.test(text):text.trimEnd().endsWith('}'))?text.length:text.lastIndexOf('\n')+1;
       if(!end)return {};
       text=text.slice(0,end);
     }
     // The daemon rechecks snapshot, source digests, scope and linked projects.
-    const signature=prepared.procedure?text:JSON.stringify(readPreview(input.text)?.matches??[]);
+    const signature=prepared.procedure||request.query.synthesis?text:JSON.stringify(readPreview(input.text)?.matches??[]);
     const result=!final && request.partialSignature===signature ? structuredClone(request.partialResult) : await invoke('resolve',{...request.query,agent:request.preference.agent,model:request.preference.model,structured:true,
-      reply:{snapshot:prepared.snapshot,text:text||'{}',partial:!final&&!!prepared.procedure}},ctx);
+      reply:{snapshot:prepared.snapshot,text:text||'{}',partial:!final&&(!!prepared.procedure||request.query.synthesis)}},ctx);
     if(requests.get(key)!==request || ctx.signal.aborted)throw Error('请求已停止');
     if(!final){request.partialSignature=signature;request.partialResult=structuredClone(result);}
     if(!final && fragment!==undefined) {
@@ -126,7 +137,7 @@ export function createKnowledgeChatProvider(connection, post = () => {}, storage
     }
     if(final && !input.text)result.warnings=[...(result.warnings??[]),'Work 模型未完成回答，已保留本机检索和原文章节。'];
     request.result=result;request.finished=final;
-    return {result:chatResult(result)};
+    return {result:final ? await completeResult(result) : chatResult(result)};
   }
   return handle;
 }

@@ -122,7 +122,7 @@ test('只发布 Work v2 单清单，拒绝混用旧清单和旧权限格式', (t
   const manifest = JSON.parse(readFileSync(file, 'utf8'));
   const first = build();
   assert.equal(first.status, 0, first.stderr);
-  const output = join(dir, 'dist', manifest.id, 'work-plugin.json');
+  const output = join(dir, 'dist', 'work-plugin.json');
   const before = readFileSync(output);
   for (const legacy of ['orca-plugin.json', 'chat-plugin.json']) {
     const path = join(dir, 'src', legacy);
@@ -146,7 +146,7 @@ test('改回原生控件时构建报错，保留已验证的成品', (t) => {
   const first = build();
   assert.equal(first.status, 0, first.stderr);
   const { id } = JSON.parse(readFileSync(join(dir, 'src/work-plugin.json'), 'utf8'));
-  const artifact = join(dir, 'dist', id, 'mini.js');
+  const artifact = join(dir, 'dist', 'mini.js');
   const before = readFileSync(artifact);
   writeFileSync(join(dir, 'ui/mini.tsx'), 'export function Panel() { return <button>保存</button> }');
   const rejected = build();
@@ -168,7 +168,7 @@ test('菜单可以共享面板，也可以指向独立页面，缺失或重复�
     const result = build();
     assert.equal(result.status, 0, result.stderr);
   }
-  const publish = join(dir, 'dist', manifest.id, 'work-plugin.json');
+  const publish = join(dir, 'dist', 'work-plugin.json');
   const previous = readFileSync(publish);
   for (const links of [
     [{ ...link, entry: 'missing.html' }],
@@ -218,7 +218,7 @@ test('多入口构建传递相对路径，任一界面出错都不发布半成�
   result = build();
   assert.equal(result.status, 0, result.stderr);
   assert.match(readFileSync(panel, 'utf8'), /panel-changed/);
-  const page = join(dir, 'dist/test-plugin/views/wide');
+  const page = join(dir, 'dist/views/wide');
   assert.match(readFileSync(page + '.js', 'utf8'), /wide-ready/);
   assert.match(readFileSync(page + '.css', 'utf8'), /--work-background/);
   assert.doesNotMatch(readFileSync(panel, 'utf8'), /wide-ready/);

@@ -18,6 +18,6 @@ try {
   }}));
   execFileSync('go',['test','-overlay',overlay,'-mod=readonly','-run','^Test(PluginModel.*|KnowledgeWindowModel)$','-count=1','-v','./internal/backend'],{
     cwd:host,stdio:'inherit',timeout:180000,env:{...process.env,WORK_SOURCE:host,KB_HOME:f.home,GOPROXY:'off',
-      KB_PLUGIN_TEST_DIR:resolve(import.meta.dirname,'../dist/knowledge-base'),KB_MODEL_BROWSER:resolve(import.meta.dirname,'../tests/work-model-window.mjs')},
+      KB_PLUGIN_TEST_DIR:resolve(import.meta.dirname,'../dist'),KB_MODEL_BROWSER:resolve(import.meta.dirname,'../tests/work-model-window.mjs')},
   });
 } finally { f.cleanup(); }

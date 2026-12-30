@@ -41,11 +41,12 @@ rl.on('line',async row=>{
     const line=candidate.lines.findIndex(l=>l.includes(part))+1;
     return {id:candidate.id,line,text:candidate.lines[line-1]};
   };
-  const flow=msg.message.includes('JSON Lines');
+  const flow=/流程|步骤/.test(facts.question);
   const first=match(flow?'通行管理':'工位可用才能开工');
-  const intro=JSON.stringify({kind:'intro',...first})+'\n';
-  const data=flow?intro+[['check','个人'],['check','PLAN'],['check','保存信息'],['step','选择可用园区'],['step','登记'],['step','保存信息'],['step','点击提交'],['step','通行记录']].map(([kind,part])=>JSON.stringify({kind,...match(part)})).join('\n'):JSON.stringify({matches:[first],terms:[]});
-  const split=flow?intro.length:data.indexOf(first.text)+2;
+  const head=(flow?'先核对园区和人员，进入通行管理创建入场申请。':'工单开工前，工位可用才能开工。')+' ['+first.id+']\n';
+  const suffix=flow?['选择可用园区','登记','保存信息','点击提交','通行记录'].map((part,i)=>{const row=match(part);return (i+1)+'. '+row.text.replace(/^\d+[.、]\s*/, '')+' ['+row.id+']';}).join('\n'):'再核对指派工位和工单状态。 ['+first.id+']';
+  const data=msg.message.includes('只做检索')?JSON.stringify({matches:[first],terms:[]}):head+suffix;
+  const split=msg.message.includes('只做检索')?data.length:head.length;
   chunk(data.slice(0,split));
   const gate=process.env.KB_FIXTURE_GATE;
   if(gate&&!msg.message.includes('只做检索')){

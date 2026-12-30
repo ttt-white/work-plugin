@@ -7,7 +7,7 @@
 
    ```sh
    pnpm build:web
-   WORK_MESSAGES_PACKAGE=/Users/tu/Desktop/插件/消息/dist/work-messages WORK_PREVIEW_BROWSER=chromium node --test tests/browser/messages-plugin-media.mjs
+   WORK_MESSAGES_PACKAGE=/Users/tu/Desktop/插件/消息/dist WORK_PREVIEW_BROWSER=chromium node --test tests/browser/messages-plugin-media.mjs
    ```
 
    默认输出到 `/tmp/work-messages-media/`，可用 `WORK_MESSAGES_MEDIA` 覆盖。

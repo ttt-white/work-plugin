@@ -3,7 +3,7 @@ import { useService } from '../service';
 import { ActionPopover } from './shared/action-popover';
 import { actionPopoverAnchor, type ActionPopoverAnchor } from '@/work/lib/action-popover';
 import { ContextMenu, copyTextToClipboard, type ContextMenuState } from './shared/context-menu';
-import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
+import { Panel, PanelContent, PanelTitle, PanelDescription, PanelFooter, PanelHeader, PanelBody } from '../panel-layout';
 import { WorkspaceChat, type WorkspaceChatTarget } from './workspace-chat';
 import { botError } from '@/work/lib/use-bot-feed';
 import { useKeyboardBindings } from '@/work/lib/use-keyboard-bindings';
@@ -648,7 +648,7 @@ export default function MessagesPage({ route }: { route: MessagesLocation }) {
         }}
       </MessagesLayout>
       {deleting && (
-        <Dialog
+        <Panel
           open
           onOpenChange={(open) => {
             if (!open && !mutating) {
@@ -657,16 +657,20 @@ export default function MessagesPage({ route }: { route: MessagesLocation }) {
             }
           }}
         >
-          <DialogContent className="max-w-sm">
-            <DialogTitle>{'kind' in deleting ? '删除话题' : '删除助手'}</DialogTitle>
-            <DialogDescription>从消息列表中移除，已有工作区聊天和执行记录会保留。</DialogDescription>
-            <p className="truncate text-sm">{'name' in deleting ? deleting.name : deleting.title}</p>
-            {problem && (
-              <p role="alert" className="text-destructive text-xs">
-                {problem}
-              </p>
-            )}
-            <DialogFooter>
+          <PanelContent >
+            <PanelHeader>
+              <PanelTitle>{'kind' in deleting ? '删除话题' : '删除助手'}</PanelTitle>
+              <PanelDescription>从消息列表中移除，已有工作区聊天和执行记录会保留。</PanelDescription>
+            </PanelHeader>
+            <PanelBody>
+              <p className="truncate text-sm">{'name' in deleting ? deleting.name : deleting.title}</p>
+              {problem && (
+                <p role="alert" className="text-destructive text-xs">
+                  {problem}
+                </p>
+              )}
+            </PanelBody>
+            <PanelFooter>
               <Button
                 variant="outline"
                 size="sm"
@@ -681,9 +685,9 @@ export default function MessagesPage({ route }: { route: MessagesLocation }) {
               <Button size="sm" disabled={mutating} onClick={() => void mutateConversation()}>
                 {mutating ? '处理中…' : '删除'}
               </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+            </PanelFooter>
+          </PanelContent>
+        </Panel>
       )}
       {renaming && (
         <ActionPopover

@@ -1,5 +1,19 @@
 # 验证记录
 
+## 2026-12-30：统一页面 Panel 布局
+
+任务编辑、跟进设置、协作卡片、关闭确认、清理入口和交付详情改用本地 `ui/panel-layout.tsx`。统一右侧展开、560px 默认宽度、800px 加宽布局、14px 标题及 20px 边距；正文独立滚动，操作区固定在底部。
+
+UI 规范、TypeScript、离线构建、16 项 Node／打包服务测试和 Go 测试通过。本轮未进行真实账号或原生 WebView 验收。
+
+## 2026-12-30：统一打包验证
+
+按根目录 AGENTS.md，仅生成可直接加载的 `dist/`，清单与入口直接位于其中；截图、日志与联调资料使用 `.artifacts/`。本插件的 UI 规范、TypeScript、Go 测试、六平台构建及 16 项 Node／打包服务测试全部通过。
+
+仓库全部 12 个插件的 UI 规范、类型检查、构建和测试通过；合计 343 项 Node 测试通过，另有钉钉助手、消息、文档流程助手的 Go 测试通过。12 个插件均验证源码导出后在无 `node_modules` 的目录中离线重建，成品文件、入口与版本检查通过。结果汇总见 [本轮验证记录](../.artifacts/packaging/validation.json)，统一命令见 [打包说明](../docs/packaging.md)。
+
+本轮未重新进行真实 Work 安装、原生 WebView、外部账号与其他操作系统的实机验收；以下历史验证记录不计入本轮通过数。
+
 ## 2026-12-30：0.1.2 市场发布复核
 
 升版后重新执行 UI 规范、TypeScript、Go、六平台构建与 16 项 Node／打包服务测试，全部通过。安装内容固定提交 `217e4687582c171d13c35cd92897d0c7210eba9a`，目录生成、`--check` 及 2 项目录测试通过；配套宿主直接运行 `TestWorkCatalogSnapshot` 与 `TestReactPanelEntries` 通过，未使用 overlay 或修改宿主源码。
@@ -20,7 +34,7 @@ Work Bot 0.1.0 纳入市场目录，最低 Work 插件接口为 1.13.0。目录�
 
 - `node scripts/catalog.mjs --check` 与目录的 2 项 Node 测试通过，10 个插件的版本、最低接口和更新说明均与源码一致。
 - Work 宿主校验 10 个目录快照的身份、版本、完整内容哈希及入口资源通过；`TestReactPanelEntries` 通过。宿主原始 `TestWorkCatalogSnapshot` 尚未区分可信 React 入口，会在 Work Bot 的普通 `Asset` 调用处失败。本次使用 Go 临时 overlay，仅将该测试中的 React 入口改经已有的 `ReactModule` 校验，其他断言保留；未修改宿主仓库文件。
-- 指定本次 `dist/work-messages` 后，宿主 `TestMessagesPackageInstallIsIndependent` 通过，覆盖实际 Worker 启动、隔离数据库、卸载和重装后的记录保留。
+- 指定本次 `dist` 后，宿主 `TestMessagesPackageInstallIsIndependent` 通过，覆盖实际 Worker 启动、隔离数据库、卸载和重装后的记录保留。
 - 钉钉、TAPD、接口测试、工作日历、构建中心本轮的 UI 规范、类型、构建与测试共 20 项检查通过。此前提交时已完成其余相关插件及消息 Go 服务的检查。钉钉构建已改用 Node 支持的类型剥离参数并重建。
 
 上述检查使用隔离夹具，未替换用户实际安装，未调用真实模型、TAPD 或钉钉账号；原生 WebView 与 Windows/Linux 实机验证范围沿用下文记录。
@@ -48,7 +62,7 @@ Work Bot 0.1.0 纳入市场目录，最低 Work 插件接口为 1.13.0。目录�
 | 宿主 Go | go test ./... 全包通过 |
 | 宿主 TypeScript 与前端构建 | 通过 |
 | 公共 SDK 声明 | 三份声明一致性检查通过 |
-| 独立安装 | TestMessagesPackageInstallIsIndependent 通过，读取本轮 dist/work-messages |
+| 独立安装 | TestMessagesPackageInstallIsIndependent 通过，读取本轮 dist |
 
 浏览器覆盖浅深主题、顶部间距、窄窗口列表往返、提及 Esc、模型选择、跨页面草稿、搜索、消息收发与引用失败恢复、任务记录、审批和交付。“在话题中回复”验证公共原生聊天：打开不发送，再次打开复用同一会话；未授权时工作区、项目选择与历史对话接口拒绝读取。
 
@@ -86,7 +100,7 @@ Work Bot 0.1.0 纳入市场目录，最低 Work 插件接口为 1.13.0。目录�
 | 插件界面规范        | `pnpm check:ui` 通过                                                                                     |
 | 插件类型检查        | `pnpm typecheck` 通过                                                                                    |
 | 插件 Go 回归        | `pnpm test:go` 通过；使用隔离数据与模拟宿主                                                              |
-| 完整插件构建        | `pnpm build` 通过，生成六个平台的服务与离线 UI，产物为 `dist/work-messages/`                             |
+| 完整插件构建        | `pnpm build` 通过，生成六个平台的服务与离线 UI，产物为 `dist/`                             |
 | 插件测试            | 构建后运行 `pnpm test`，14 项全部通过，无跳过；包含打包后的 Go 服务迁移、多窗口与排空回归                |
 | Work 宿主类型检查   | 在配套宿主运行 `pnpm typecheck` 通过                                                                     |
 | Work 宿主前端构建   | `pnpm exec vite build --logLevel error` 通过                                                             |
@@ -96,6 +110,6 @@ Work Bot 0.1.0 纳入市场目录，最低 Work 插件接口为 1.13.0。目录�
 | 产物一致性          | 逐文件比较源码资源与安装包，通过；插件与宿主 SVG 字节相同，构建指纹匹配                                  |
 | 差异检查            | 两个仓库的 `git diff --check` 均通过                                                                     |
 
-浏览器回归覆盖浅色和深色主题、菜单品牌图标、Work Bot 标题、内联图标加载、设置与助手模型选择、跨页面草稿、发送、窄屏、未安装入口隐藏，以及两种任务打开方式下的审批、回跳与交付。图标另检查 16、20、24、32、64 px 在明暗背景的显示；本地预览位于 [图标尺寸预览](dist/checks/work-bot-icon-sizes.png)。
+浏览器回归覆盖浅色和深色主题、菜单品牌图标、Work Bot 标题、内联图标加载、设置与助手模型选择、跨页面草稿、发送、窄屏、未安装入口隐藏，以及两种任务打开方式下的审批、回跳与交付。图标另检查 16、20、24、32、64 px 在明暗背景的显示；本地预览位于 [图标尺寸预览](.artifacts/checks/work-bot-icon-sizes.png)。
 
 六平台编译不代表 Windows、Linux 或原生 WebView 已实机验证。真实模型、TAPD／钉钉账号和用户旧数据库未参与本轮测试；归档的 `tests/legacy/` 场景不计入上述通过数。宿主需包含 `work-bot` 内置图标注册，旧宿主使用通用回退图标。

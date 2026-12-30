@@ -43,4 +43,4 @@ description: 在 Work 插件开发公共包或由它生成的插件中，新建�
 - 将宿主集成写入 `src/work-plugin.json`。左侧入口用 `leftSidebar` 引用已注册的面板。任务草稿用 `work.openTask` 或 `task.openDraft`。已有自动化的成功动作通过 `automationActions` 声明，由用户在自动化编辑器选择，插件无需创建计时器。
 - 需要日志时使用 `getWorklogAPI()`。授权前不采集，不扫描历史。使用 `revision` 提交改动过的分区。手写补充不交给模型，手改后的 AI 总结有新版时用 `Card` 展示预览和取舍操作，避免自动替换。
 - 面板资源全部随包交付。禁止依赖宿主源码、父页面、CDN 或运行时读取 `node_modules`。编辑 `ui/` 源码，避免手改构建生成的 JS 和 CSS。
-- 在插件根目录安装锁定依赖后执行 `pnpm check:ui`、`pnpm typecheck`、`pnpm build` 和 `pnpm test`。修正报错位置的业务代码。用 Work 开发文件夹加载 `src/`，验证浅色、深色、窄屏、键盘焦点、中文输入、权限拒绝和加载失败。交付 `dist/<id>/` 安装目录，分享开发源码时保留 `.agents/skills/work-plugin-ui/`。
+- 在插件根目录安装锁定依赖后执行 `pnpm check:ui`、`pnpm typecheck`、`pnpm build` 和 `pnpm test`。修正报错位置的业务代码。用 Work 开发文件夹加载 `src/`，验证浅色、深色、窄屏、键盘焦点、中文输入、权限拒绝和加载失败。交付 `dist/` 安装目录，分享开发源码时保留 `.agents/skills/work-plugin-ui/`。

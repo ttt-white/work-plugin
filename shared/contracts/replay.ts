@@ -1,2 +1,2 @@
-export * from '../../test-trial/ui/shared/contracts/replay.ts';
-export * from '../../test-trial/ui/shared/contracts/samples.ts';
+export * from '../../智能测试助手/ui/shared/contracts/replay.ts';
+export * from '../../智能测试助手/ui/shared/contracts/samples.ts';

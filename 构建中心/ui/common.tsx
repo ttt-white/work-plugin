@@ -16,7 +16,7 @@ import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Empty, EmptyHeader, EmptyMedia, EmptyDescription, EmptyTitle } from '@/components/ui/empty';
-import { Dialog, DialogHeader, DialogTitle, DialogDescription, DialogContent } from '@/components/ui/dialog';
+import { Panel, PanelHeader, PanelTitle, PanelDescription, PanelContent, PanelBody } from './panel-layout';
 import { cn } from '@/lib/class-names';
 import { duration, pending, type Build, type LogTarget, type Status, type Target } from '../shared/builds.ts';
 import { message, request } from './bridge.ts';
@@ -267,23 +267,23 @@ export function Latest({
         </Button>
       </div>
       {status?.number && open ? (
-        <Dialog open onOpenChange={setOpen}>
-          <DialogContent
-            className="max-w-3xl p-4 sm:p-6"
+        <Panel open onOpenChange={setOpen}>
+          <PanelContent
+            wide
             onCloseAutoFocus={(e) => {
               e.preventDefault();
               opener.current?.focus();
             }}
           >
-            <DialogHeader>
-              <DialogTitle className="pr-6 font-semibold">构建日志 · #{status.number}</DialogTitle>
-              <DialogDescription className="text-muted-foreground text-xs wrap-anywhere">
+            <PanelHeader>
+              <PanelTitle >构建日志 · #{status.number}</PanelTitle>
+              <PanelDescription >
                 {status.job}
-              </DialogDescription>
-            </DialogHeader>
-            <BuildLog item={{ target, job: status.job, number: status.number }} />
-          </DialogContent>
-        </Dialog>
+              </PanelDescription>
+            </PanelHeader>
+            <PanelBody><BuildLog item={{ target, job: status.job, number: status.number }} /></PanelBody>
+          </PanelContent>
+        </Panel>
       ) : null}
     </div>
   );

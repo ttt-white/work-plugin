@@ -4,7 +4,7 @@
 
 ## 实测结果
 
-单位为十进制 MB，ZIP 均使用 Deflate 9 级压缩，统计当前 `dist/<id>/` 内的安装资源。历史压缩包、宿主、独立测试运行环境和开发依赖不计入插件包。
+单位为十进制 MB，ZIP 均使用 Deflate 9 级压缩，统计当前 `dist/` 内的安装资源。历史压缩包、宿主、独立测试运行环境和开发依赖不计入插件包。
 
 | 插件 | 优化前目录 | 优化后目录 | 优化前 ZIP | 优化后 ZIP | ZIP 减少 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -22,7 +22,7 @@
 - 三个插件：21 张 PNG 主图和截图转为无损 WebP，逐像素比较全部一致，合计减少 3,632,737 字节；同步图片路径、SHA-256、README 和 Work Bot 媒体生成器。
 - 体积优化阶段，离线 UI 的六份现用 JavaScript 产物与优化前字节相同；发布升版时，钉钉三个入口仅更新版本号显示，其余三个入口仍字节相同。未修改界面业务和 Go 业务代码。
 
-普通构建使用已提交的 WebP 和 Brotli 资源；从源码完整构建时 Brotli 压缩会增加构建耗时。重新制作图片可在仓库根目录执行 `node scripts/optimize-previews.mjs dingtalk tapd 消息`，此媒体维护命令需要 cwebp 和 ImageMagick。
+普通构建使用已提交的 WebP 和 Brotli 资源；从源码完整构建时 Brotli 压缩会增加构建耗时。重新制作图片可在仓库根目录执行 `node scripts/optimize-previews.mjs 钉钉助手 研发协作 消息`，此媒体维护命令需要 cwebp 和 ImageMagick。
 
 ## 验证
 

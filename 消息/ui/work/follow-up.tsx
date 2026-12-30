@@ -17,7 +17,7 @@ import { botError, refreshBots } from '@/work/lib/use-bot-feed';
 import { useShellFields } from '@/work/runtime';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
+import { Panel, PanelContent, PanelDescription, PanelFooter, PanelTitle, PanelHeader, PanelBody } from '../panel-layout';
 import { Input } from '@/components/ui/input';
 import { SelectField } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
@@ -138,169 +138,173 @@ export function FollowEditor({ topic, profile, close }: { topic: BotTopic; profi
     }
   }
   return (
-    <Dialog
+    <Panel
       open
       onOpenChange={(value) => {
         if (!value && !busy) close();
       }}
     >
-      <DialogContent className="max-w-xl" data-bot-follow-editor="">
-        <DialogTitle className="flex items-center gap-2 text-base font-semibold">
-          <CalendarClock className="size-4" />
-          定时跟进
-        </DialogTitle>
-        <DialogDescription className="text-muted-foreground text-xs leading-5">
-          在原工作区执行一条新的只读指令。预览不保存，点击创建后才会在本机调度。
-        </DialogDescription>
-        <FieldSet disabled={busy} className="flex min-w-0 flex-col gap-3">
-          <div className="flex items-end gap-2">
-            <FieldLabel className={field + ' flex-1'}>
-              一句话说清楚
+      <PanelContent  data-bot-follow-editor="">
+        <PanelHeader>
+          <PanelTitle>
+            <CalendarClock className="size-4" />
+            定时跟进
+          </PanelTitle>
+          <PanelDescription>
+            在原工作区执行一条新的只读指令。预览不保存，点击创建后才会在本机调度。
+          </PanelDescription>
+        </PanelHeader>
+        <PanelBody>
+          <FieldSet disabled={busy} className="flex min-w-0 flex-col gap-3">
+            <div className="flex items-end gap-2">
+              <FieldLabel className={field + ' flex-1'}>
+                一句话说清楚
+                <Input
+                  value={line}
+                  placeholder="每周一上午 10 点整理上周的周报"
+                  onChange={(e) => {
+                    reset();
+                    setLine(e.target.value);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                      e.preventDefault();
+                      parse();
+                    }
+                  }}
+                />
+              </FieldLabel>
+              <Button size="sm" variant="outline" disabled={!line.trim()} onClick={parse}>
+                填入
+              </Button>
+            </div>
+            <FieldLabel className={field}>
+              名称
               <Input
-                value={line}
-                placeholder="每周一上午 10 点整理上周的周报"
-                onChange={(e) => {
-                  reset();
-                  setLine(e.target.value);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
-                    e.preventDefault();
-                    parse();
-                  }
-                }}
+                value={fields.name}
+                maxLength={160}
+                placeholder="留空时取指令前 24 个字符"
+                onChange={(e) => change('name', e.target.value)}
               />
             </FieldLabel>
-            <Button size="sm" variant="outline" disabled={!line.trim()} onClick={parse}>
-              填入
-            </Button>
-          </div>
-          <FieldLabel className={field}>
-            名称
-            <Input
-              value={fields.name}
-              maxLength={160}
-              placeholder="留空时取指令前 24 个字符"
-              onChange={(e) => change('name', e.target.value)}
-            />
-          </FieldLabel>
-          <FieldLabel className={field}>
-            跟进指令
-            <Textarea
-              value={fields.prompt}
-              rows={3}
-              maxLength={8192}
-              placeholder="例如，核对本周合并的变更，列出需要复查的部分。"
-              onChange={(e) => change('prompt', e.target.value)}
-            />
-          </FieldLabel>
-          <div className="flex flex-wrap items-end gap-2">
-            <div className={field + ' flex-1'}>
-              运行时间
-              <SelectField
-                label="运行时间"
-                value={custom ? 'custom' : fields.rule}
-                options={followPresets}
-                change={(v) => {
-                  setManualCron(v === 'custom');
-                  change('rule', v === 'custom' ? '' : v);
-                  touched.current.add('once');
-                }}
+            <FieldLabel className={field}>
+              跟进指令
+              <Textarea
+                value={fields.prompt}
+                rows={3}
+                maxLength={8192}
+                placeholder="例如，核对本周合并的变更，列出需要复查的部分。"
+                onChange={(e) => change('prompt', e.target.value)}
               />
+            </FieldLabel>
+            <div className="flex flex-wrap items-end gap-2">
+              <div className={field + ' flex-1'}>
+                运行时间
+                <SelectField
+                  label="运行时间"
+                  value={custom ? 'custom' : fields.rule}
+                  options={followPresets}
+                  change={(v) => {
+                    setManualCron(v === 'custom');
+                    change('rule', v === 'custom' ? '' : v);
+                    touched.current.add('once');
+                  }}
+                />
+              </div>
+              {custom && (
+                <FieldLabel className={field + ' flex-1'}>
+                  五段 cron
+                  <Input
+                    aria-label="跟进 cron"
+                    placeholder={defaultRule}
+                    value={fields.rule}
+                    onChange={(e) => change('rule', e.target.value)}
+                  />
+                </FieldLabel>
+              )}
+              {once && (
+                <FieldLabel className={field}>
+                  本机时间
+                  <Input
+                    type="datetime-local"
+                    min={localMinute(new Date(clock))}
+                    aria-invalid={!!fields.once && invalidTime}
+                    value={fields.once}
+                    onChange={(e) => change('once', e.target.value)}
+                  />
+                </FieldLabel>
+              )}
             </div>
-            {custom && (
-              <FieldLabel className={field + ' flex-1'}>
-                五段 cron
-                <Input
-                  aria-label="跟进 cron"
-                  placeholder={defaultRule}
-                  value={fields.rule}
-                  onChange={(e) => change('rule', e.target.value)}
-                />
-              </FieldLabel>
+            {!!fields.once && invalidTime && (
+              <p role="alert" className="text-destructive text-xs">
+                请选择晚于现在的有效本机时间。
+              </p>
             )}
-            {once && (
-              <FieldLabel className={field}>
-                本机时间
-                <Input
-                  type="datetime-local"
-                  min={localMinute(new Date(clock))}
-                  aria-invalid={!!fields.once && invalidTime}
-                  value={fields.once}
-                  onChange={(e) => change('once', e.target.value)}
-                />
-              </FieldLabel>
-            )}
-          </div>
-          {!!fields.once && invalidTime && (
-            <p role="alert" className="text-destructive text-xs">
-              请选择晚于现在的有效本机时间。
+            <Collapsible open className="rounded-lg bg-(--work-field) p-3 text-xs">
+              <CollapsibleTrigger className="cursor-pointer font-medium">高级设置</CollapsibleTrigger>
+              <div className="mt-3 flex flex-col gap-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <div className={field}>
+                    执行智能体
+                    <SelectField
+                      label="执行智能体"
+                      value={agent ?? ''}
+                      options={agents.map((a) => ({ value: a, label: agentLabel(a) }))}
+                      change={(a) => {
+                        const next = agents.find((entry) => entry === a);
+                        if (!next) return;
+                        reset();
+                        select(next);
+                        const list = (shell.catalog[next] ?? []);
+                        choose((list.find((m) => m.default) ?? list[0])?.value ?? '');
+                      }}
+                    />
+                  </div>
+                  <div className={field}>
+                    执行模型
+                    <SelectField
+                      label="执行模型"
+                      value={model}
+                      options={models.map((m) => ({ value: m.value, label: m.label || m.value }))}
+                      change={(m) => {
+                        reset();
+                        choose(m);
+                      }}
+                    />
+                  </div>
+                </div>
+                {!agent && <p className="text-destructive">请先配置可后台执行的 Pi、Claude 或 Codex 模型。</p>}
+                <p className="wrap-anywhere">
+                  结果发到 · {topic.conversation.title} · {profile.name}
+                </p>
+                <p className="text-muted-foreground wrap-anywhere">
+                  {topic.conversation.scope.workspacePath} · {topic.conversation.scope.branch || '本机目录'} · {timezone}
+                </p>
+              </div>
+            </Collapsible>
+          </FieldSet>
+          {preview && (
+            <p role="status" className="flex items-start gap-1.5 text-xs leading-5 wrap-anywhere">
+              <CircleCheck className="mt-0.5 size-4 shrink-0" />
+              {preview.schedule.name} · {once ? '执行' : '下次'} {when(preview.schedule.nextRunAt, timezone)} · 本机后台只读
             </p>
           )}
-          <Collapsible open className="rounded-lg bg-(--work-field) p-3 text-xs">
-            <CollapsibleTrigger className="cursor-pointer font-medium">高级设置</CollapsibleTrigger>
-            <div className="mt-3 flex flex-col gap-2">
-              <div className="grid grid-cols-2 gap-2">
-                <div className={field}>
-                  执行智能体
-                  <SelectField
-                    label="执行智能体"
-                    value={agent ?? ''}
-                    options={agents.map((a) => ({ value: a, label: agentLabel(a) }))}
-                    change={(a) => {
-                      const next = agents.find((entry) => entry === a);
-                      if (!next) return;
-                      reset();
-                      select(next);
-                      const list = (shell.catalog[next] ?? []);
-                      choose((list.find((m) => m.default) ?? list[0])?.value ?? '');
-                    }}
-                  />
-                </div>
-                <div className={field}>
-                  执行模型
-                  <SelectField
-                    label="执行模型"
-                    value={model}
-                    options={models.map((m) => ({ value: m.value, label: m.label || m.value }))}
-                    change={(m) => {
-                      reset();
-                      choose(m);
-                    }}
-                  />
-                </div>
-              </div>
-              {!agent && <p className="text-destructive">请先配置可后台执行的 Pi、Claude 或 Codex 模型。</p>}
-              <p className="wrap-anywhere">
-                结果发到 · {topic.conversation.title} · {profile.name}
-              </p>
-              <p className="text-muted-foreground wrap-anywhere">
-                {topic.conversation.scope.workspacePath} · {topic.conversation.scope.branch || '本机目录'} · {timezone}
-              </p>
-            </div>
-          </Collapsible>
-        </FieldSet>
-        {preview && (
-          <p role="status" className="flex items-start gap-1.5 text-xs leading-5 wrap-anywhere">
-            <CircleCheck className="mt-0.5 size-4 shrink-0" />
-            {preview.schedule.name} · {once ? '执行' : '下次'} {when(preview.schedule.nextRunAt, timezone)} · 本机后台只读
-          </p>
-        )}
-        {error && (
-          <p role="alert" className="text-destructive text-xs wrap-anywhere">
-            {error}
-          </p>
-        )}
-        <DialogFooter>
+          {error && (
+            <p role="alert" className="text-destructive text-xs wrap-anywhere">
+              {error}
+            </p>
+          )}
+        </PanelBody>
+        <PanelFooter>
           <Button size="sm" variant="outline" disabled={busy} onClick={close}>
             取消
           </Button>
           <Button size="sm" disabled={busy || !valid} onClick={() => void submit()}>
             {busy ? '正在核对…' : preview ? '创建' : '预览跟进'}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </PanelFooter>
+      </PanelContent>
+    </Panel>
   );
 }
 

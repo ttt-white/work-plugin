@@ -3383,3 +3383,30 @@
   --color-foreground: var(--foreground);
   --color-background: var(--background);
 }
+
+/* Restore the host palette after the bundled workspace defaults. */
+:root, :host, [data-work-react-root] {
+  --radius: var(--work-radius, 0.5rem);
+  --background: var(--work-background, Canvas);
+  --foreground: var(--work-foreground, CanvasText);
+  --card: var(--work-card, var(--background));
+  --card-foreground: var(--work-card-foreground, var(--foreground));
+  --popover: var(--work-popover, var(--card));
+  --popover-foreground: var(--work-popover-foreground, var(--foreground));
+  --primary: var(--work-primary, var(--foreground));
+  --primary-foreground: var(--work-primary-foreground, var(--background));
+  --secondary: var(--work-secondary, var(--muted));
+  --secondary-foreground: var(--work-secondary-foreground, var(--foreground));
+  --muted: var(--work-muted, color-mix(in srgb, var(--foreground) 6%, var(--background)));
+  --muted-foreground: var(--work-muted-foreground, GrayText);
+  --accent: var(--work-accent, var(--muted));
+  --accent-foreground: var(--work-accent-foreground, var(--foreground));
+  --destructive: var(--work-destructive, MarkText);
+  --border: var(--work-border, color-mix(in srgb, var(--foreground) 12%, transparent));
+  --input: var(--work-input, var(--border));
+  --ring: var(--work-ring, var(--muted-foreground));
+  --sidebar: var(--work-sidebar, var(--muted));
+  --sidebar-border: var(--work-sidebar-border, var(--border));
+  --app-canvas: var(--background);
+  --panel-surface: var(--work-panel-surface, var(--background));
+}
