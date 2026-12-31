@@ -325,7 +325,7 @@
     },
     {
       "id": "ttt-white.test-trial",
-      "description": "用自然语言描述网页操作和通过条件，回看连续录屏、执行步骤与截图，编辑、复跑并导出 Playwright 脚本或另存 Midscene YAML。",
+      "description": "自然语言试跑、录制和编写网页用例，统一回放步骤与视频，管理数据集、回归套件并按行复测。Playwright 与 Midscene 作为外部组件按需准备。",
       "categories": [
         "panels",
         "integrations"
@@ -339,11 +339,11 @@
       "releases": [
         {
           "name": "AI 测试助手",
-          "version": "0.2.0",
-          "commit": "8e6e2acb944f7360b4163bf132adba4cc8da4986",
-          "contentHash": "05f6704608e56265cbd60468ae98f434006df3c3cde78a6d4c10dc3bdf1b10ce",
-          "updatedAt": "2026-12-31T15:10:35+08:00",
-          "changelog": "支持选择 Work 模型和推理强度，在插件内连续录屏、整页放大截图和复跑脚本。试跑前请信任本机 Worker 并在运行环境中准备 Chromium。",
+          "version": "0.2.1",
+          "commit": "4e1db249fb21a11fd3e00fca7cc3e6a89899881a",
+          "contentHash": "3409def52c4bcf4c05e938a8484e85a410b195ddf4f19e35c20fc309286f1b79",
+          "updatedAt": "2026-12-31T21:54:16+08:00",
+          "changelog": "合并网页快速试跑、用例管理与回归测试，共用步骤、截图和视频回放。Playwright 与 Midscene 使用外部组件，支持仅错误节点截图，与录屏开关独立。使用现有可信 Worker，无需宿主补丁。",
           "minimumWork": "0.1.0",
           "pluginApi": 0,
           "execution": "trusted-worker",
@@ -369,6 +369,11 @@
               "kind": "chat",
               "name": "分析试跑失败摘要",
               "detail": "/test-trial-review"
+            },
+            {
+              "kind": "chat",
+              "name": "起草网页测试用例",
+              "detail": "/test-web"
             }
           ],
           "images": {
@@ -390,80 +395,6 @@
                 "alt": "侧栏展示当前任务、AI 试跑进度和停止按钮",
                 "caption": "示例数据 · 在侧栏跟进执行进度",
                 "sha256": "2e069612e6db7b0a8b9eeb703fd0d4b8c5642eacf5626b671b9a7602f264cef4"
-              }
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "id": "ttt-white.test-web",
-      "description": "编写、录制和运行网页测试，管理数据集与回归套件，查看执行证据并按行复测。通过 Work 的网页测试服务执行。",
-      "categories": [
-        "panels"
-      ],
-      "source": {
-        "kind": "git",
-        "url": "https://github.com/ttt-white/work-plugin.git",
-        "ref": "main",
-        "path": "网页自动化测试/src"
-      },
-      "releases": [
-        {
-          "name": "网页自动化测试",
-          "version": "0.2.0",
-          "commit": "8e6e2acb944f7360b4163bf132adba4cc8da4986",
-          "contentHash": "e46749c909ab696c6f7ae13b6e6edbb891ce1d78508796bf7fb84a2303ff5cac",
-          "updatedAt": "2026-12-31T15:10:35+08:00",
-          "changelog": "适配 Work 插件协议 0，整页管理用例、录制、回放和按行复测，侧栏查看批次与停止运行。执行需要 Work 网页测试服务。",
-          "minimumWork": "0.1.0",
-          "pluginApi": 0,
-          "execution": "sandboxed-ui",
-          "capabilities": [
-            "testing:web",
-            "workspace:read",
-            "storage:own",
-            "chat:read",
-            "agent:launch"
-          ],
-          "contributes": [
-            {
-              "kind": "panels",
-              "name": "网页自动化测试",
-              "detail": "左侧菜单 · 网页自动化测试",
-              "icon": "test-web"
-            },
-            {
-              "kind": "chat",
-              "name": "起草网页测试用例",
-              "detail": "/test-web"
-            }
-          ],
-          "images": {
-            "cover": {
-              "path": "网页自动化测试/src/assets/cover.png",
-              "alt": "网页自动化测试整页，用例树、订单查询脚本与运行配置",
-              "caption": "本地订单示例 · 在同一用例中分别编辑 Playwright 和 ego lite 脚本",
-              "sha256": "11c5ac425835c5c7fbb7001ba81b8c0b5d668a995489cddb53b9abbdf83e765f"
-            },
-            "screenshots": [
-              {
-                "path": "网页自动化测试/src/assets/failure.png",
-                "alt": "八项订单查询结果及手机深色失败行的截图",
-                "caption": "从失败行查看步骤、截图与请求，再按原条件复测",
-                "sha256": "e88bba3770bcb408cd4cb140cb70ba7960f06d9ceb3f129e8decb2dea897d55b"
-              },
-              {
-                "path": "网页自动化测试/src/assets/retry.png",
-                "alt": "修复后仅重跑订单 02 的 390×844 深色组合",
-                "caption": "只重跑一个失败组合，保留原批次记录",
-                "sha256": "38048b1a275721c30a4e5bd6e2aa83716742aaeec3a0cb3fb548fbc0e9b7702e"
-              },
-              {
-                "path": "网页自动化测试/src/assets/quality.png",
-                "alt": "订单查询用例的实际质量统计",
-                "caption": "查看首次失败、复测通过和耗时分布",
-                "sha256": "0af7ff697ac533b8f0067ecec2763d1a1c7673a995cf51ce36f8420666c4e7c3"
               }
             ]
           }
