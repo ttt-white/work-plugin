@@ -1,136 +1,7 @@
 {
-  "catalogVersion": 2,
+  "catalogVersion": 0,
   "name": "Work 插件",
   "plugins": [
-    {
-      "id": "ttt-white.work-messages",
-      "description": "在 Work 中与助手对话、处理收件箱、派发任务并定时跟进。",
-      "categories": [
-        "panels",
-        "integrations"
-      ],
-      "source": {
-        "kind": "git",
-        "url": "https://github.com/ttt-white/work-plugin.git",
-        "ref": "main",
-        "path": "消息/src"
-      },
-      "releases": [
-        {
-          "name": "Work Bot",
-          "version": "0.1.3",
-          "commit": "cfb6a0c9d666fbe518cb1b14897dc39c8e28dce3",
-          "contentHash": "5e4b50f2040704662b9e3d7152d6600a95fac8254bf1e788c1c6322e83ffefbb",
-          "updatedAt": "2026-12-30T14:09:11+08:00",
-          "changelog": "同步公共 SDK 1.14.1 的执行验收类型，保留已有会话、任务身份、权限和私有数据。",
-          "minimumWork": "1.13.0",
-          "execution": "trusted-worker",
-          "capabilities": [
-            "storage:own",
-            "workspace:read",
-            "agent:launch",
-            "notifications:show",
-            "chat:read"
-          ],
-          "contributes": [
-            {
-              "kind": "panels",
-              "name": "Work Bot",
-              "detail": "左侧菜单 · Work Bot",
-              "icon": "work-bot"
-            }
-          ],
-          "images": {
-            "cover": {
-              "path": "消息/src/assets/cover.webp",
-              "alt": "Work Bot 主图，展示修复顶部留白后的原 Work 消息界面；内容为示例数据",
-              "sha256": "80a4a88e8aa79a8f5429497acacac05922bd894e646eb6c79dde3f888d022298"
-            },
-            "screenshots": [
-              {
-                "path": "消息/src/assets/messages-light.webp",
-                "alt": "浅色主题的 Work Bot 会话列表、消息气泡与输入区，使用示例数据",
-                "caption": "消息与助手 · 浅色",
-                "sha256": "c62ec207ac55211ca45fb7551924b62c588876657f06e6744cd164e2a5d63f5f"
-              },
-              {
-                "path": "消息/src/assets/messages-dark.webp",
-                "alt": "深色主题的 Work Bot 会话列表、消息气泡与输入区，使用示例数据",
-                "caption": "消息与助手 · 深色",
-                "sha256": "037c5f0a0e0209ea2071ecc2d453d10c64f14f63bdaec7dc256b4acf8096886d"
-              },
-              {
-                "path": "消息/src/assets/settings-light.webp",
-                "alt": "浅色主题中在原 Work 右侧栏设置派单确认和主动提醒，使用示例数据",
-                "caption": "助手偏好 · 浅色",
-                "sha256": "e6080a554bf35266ff1712ddb60ce2ece05b553e1e940ddbda9402bacbc586ff"
-              },
-              {
-                "path": "消息/src/assets/settings-dark.webp",
-                "alt": "深色主题中在原 Work 右侧栏设置派单确认和主动提醒，使用示例数据",
-                "caption": "助手偏好 · 深色",
-                "sha256": "f058554e1e1738c37f43e79f54861d77e5143172e9f774605b78b99ed5babbb6"
-              },
-              {
-                "path": "消息/src/assets/task-approval.webp",
-                "alt": "工作区任务记录与允许本次、拒绝审批入口，使用示例数据",
-                "caption": "任务记录与审批",
-                "sha256": "ecf8805b0d12f3f4d2e6b022cd7a19a9d17d00e91a9073916ce013215c0649fe"
-              },
-              {
-                "path": "消息/src/assets/delivery.webp",
-                "alt": "任务交付的文件差异与验证命令，使用示例数据",
-                "caption": "交付差异与验证",
-                "sha256": "e9de17080e65aa5bfab2b58da9835e39481a9ff887a49e5f7aad584846e54007"
-              }
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "id": "ttt-white.work-md-bot",
-      "description": "由 Markdown 定义角色、路由、依赖和验收的任务分发插件",
-      "categories": [
-        "panels",
-        "integrations"
-      ],
-      "source": {
-        "kind": "git",
-        "url": "https://github.com/ttt-white/work-plugin.git",
-        "ref": "main",
-        "path": "work-md-bot/src"
-      },
-      "releases": [
-        {
-          "name": "Work MD Bot",
-          "version": "0.1.0",
-          "commit": "cfb6a0c9d666fbe518cb1b14897dc39c8e28dce3",
-          "contentHash": "71fcf6319f28b6c8608e7e8be506807f63003bfc8488442d1ed2ded7ed4ffee6",
-          "updatedAt": "2026-12-30T14:09:11+08:00",
-          "changelog": "新增 Markdown 角色、策略和固定依赖图，支持计划预览确认、版本化交付验收、人工确认及有界修复重试。需要 Work 0.3.7。",
-          "minimumWork": "1.14.0",
-          "execution": "trusted-worker",
-          "capabilities": [
-            "storage:own",
-            "workspace:read",
-            "agent:launch",
-            "notifications:show"
-          ],
-          "contributes": [
-            {
-              "kind": "panels",
-              "name": "Work MD Bot",
-              "detail": "左侧菜单 · Work MD Bot",
-              "icon": "work-bot"
-            }
-          ],
-          "images": {
-            "screenshots": []
-          }
-        }
-      ]
-    },
     {
       "id": "ttt-white.chat-dingtalk",
       "description": "按群聊和联系人监听钉钉消息，在本机整理待办和用户资料。从近一个月访问过的 XLSX 中收集问题，核对后可在 Work 中继续处理。",
@@ -142,17 +13,18 @@
         "kind": "git",
         "url": "https://github.com/ttt-white/work-plugin.git",
         "ref": "main",
-        "path": "dingtalk/src"
+        "path": "钉钉助手/src"
       },
       "releases": [
         {
           "name": "钉钉助手",
-          "version": "0.1.3",
-          "commit": "217e4687582c171d13c35cd92897d0c7210eba9a",
-          "contentHash": "61d758c3ff12786bb94606f0ca88e566a9cb74e7977aeefd4c4bdc74da10c442",
-          "updatedAt": "2026-12-30T12:16:38+08:00",
-          "changelog": "缩减六平台通用安装包，原生服务采用 Brotli 压缩，主图和截图改为无损 WebP。保留现有功能、账号、权限和数据。",
-          "minimumWork": "1.4.0",
+          "version": "0.1.4",
+          "commit": "8e6e2acb944f7360b4163bf132adba4cc8da4986",
+          "contentHash": "2e06f21210c82ed5e89dfe154627e3f876e1d57c0a4b6c651fd13afadf7b8b71",
+          "updatedAt": "2026-12-31T15:10:35+08:00",
+          "changelog": "适配 Work 插件协议 0，支持从待办整页和消息面板处理钉钉任务。本次市场安装包包含 macOS arm64 原生服务，仅适用于 Apple 芯片 Mac。",
+          "minimumWork": "0.1.0",
+          "pluginApi": 0,
           "execution": "trusted-worker",
           "capabilities": [
             "notifications:show",
@@ -180,52 +52,52 @@
           ],
           "images": {
             "cover": {
-              "path": "dingtalk/src/assets/cover.webp",
+              "path": "钉钉助手/src/assets/cover.webp",
               "alt": "钉钉助手和一条自动整理了用户资料的示例待办",
               "sha256": "3d3429167e82cc3fa8939dfcb6e54acbc80ff9338a2355b43770b9555819e284"
             },
             "screenshots": [
               {
-                "path": "dingtalk/src/assets/tasks.webp",
-                "alt": "按截止时间查看待办，右侧显示优先级、用户信息和原文",
+                "path": "钉钉助手/src/assets/tasks.webp",
+                "alt": "按截止时间浏览待办，右侧显示待办详情、用户信息和来源消息",
                 "caption": "待办和来源消息",
-                "sha256": "493d63558c4b05e15ef032dfa6d0db5fd28f83a8383dcaa0acfe54cee6fd4c88"
+                "sha256": "db03d7c96cb1f821ae78b0088fed053dcf4f1e946cb8ece306664ada26975a37"
               },
               {
-                "path": "dingtalk/src/assets/groups.webp",
-                "alt": "按群名或群 ID 即时筛选，已选客户反馈群和研发协作群",
+                "path": "钉钉助手/src/assets/groups.webp",
+                "alt": "在右侧新建监听规则，选择客户反馈群和研发协作群",
                 "caption": "一条规则监听多个群聊",
-                "sha256": "e85fc997fa7571e237b462d101024ff37a816e2d1e87e75028e26beaa505d77f"
+                "sha256": "a5dc10dfe9c65543778dfb438213176b9f546ed0d5e3ac3708e03c0a21728e69"
               },
               {
-                "path": "dingtalk/src/assets/sheets.webp",
-                "alt": "表格收集页按文件列出问题、工作表和行号，区分已加入待办与待确认的记录",
+                "path": "钉钉助手/src/assets/sheets.webp",
+                "alt": "按文件核对工作表、行号、问题和待办状态",
                 "caption": "从最近访问的 XLSX 收集问题",
-                "sha256": "6da5c719ab48979be9968e2275cbb85541237fa94299dc9683ba471c06d689f3"
+                "sha256": "dae0d31d1eba77f00320637b6e911b2e7683b773b7064e72dfa14cdb5a126fb6"
               },
               {
-                "path": "dingtalk/src/assets/workflow.webp",
-                "alt": "从待办打开 Work 工作台草稿，确认内容、模型和工作区",
-                "caption": "在工作台、编排或自动化中继续处理",
-                "sha256": "0b2a620aa406315eca49db47653c2e3de0666803b69449f415ee18111834c7ab"
+                "path": "钉钉助手/src/assets/workflow.webp",
+                "alt": "在右侧复制从钉钉消息整理出的任务草稿",
+                "caption": "工作区无法直接打开任务时可复制草稿",
+                "sha256": "fd0b236fcc8cd6469f14e672603c12fd4b7dbf5644f4b6a927aefab234b05f71"
               },
               {
-                "path": "dingtalk/src/assets/inbox-dark.webp",
-                "alt": "深色主题下按联系人和任务状态筛选收到的消息",
+                "path": "钉钉助手/src/assets/inbox-dark.webp",
+                "alt": "在深色主题下查看消息原文和关联待办",
                 "caption": "钉钉消息与关联待办",
-                "sha256": "0e7fcae18396488f9e72840a4e0534fe61ba221f8cafcd7eb1a7e4b9be67fd72"
+                "sha256": "347173db9b7c2711014b0ee12523a7168c57f161501567964b44724646554052"
               },
               {
-                "path": "dingtalk/src/assets/contacts.webp",
-                "alt": "查看用户资料、信息提供人及其关联待办",
+                "path": "钉钉助手/src/assets/contacts.webp",
+                "alt": "查看联系人、用户资料和关联待办",
                 "caption": "联系人和用户资料",
-                "sha256": "b90cf6ee188c5638d1c1292e6ba9d06fd08a6e5df1f66d51231218a586fb0999"
+                "sha256": "5f640738d83d3bdf1234312588d020b88255767a5ae9d99039ada49febfacdbd"
               },
               {
-                "path": "dingtalk/src/assets/rules.webp",
-                "alt": "在监听规则中设置消息来源、关键词和识别方式",
-                "caption": "监听范围和生成方式",
-                "sha256": "61f0841aab4c3b62e59dc9075df6479491267e5d94cce71c996c85ecc4d67612"
+                "path": "钉钉助手/src/assets/rules.webp",
+                "alt": "查看各条规则的监听范围、识别方式和启用状态",
+                "caption": "管理消息监听规则",
+                "sha256": "392404b1c799f5cfeb54a1c41944883719740c42dd04555b4665ce3ac1c35dc4"
               }
             ]
           }
@@ -234,7 +106,7 @@
     },
     {
       "id": "ttt-white.tapd",
-      "description": "按迭代查看 CPS 需求与 Bug，预览需求描述、编辑 Bug、提交评论，从工单或单条评论创建修复任务。",
+      "description": "按迭代查看 CPS 需求与 Bug，编辑字段、提交评论、填写花费并查看日期工时记录。一键修复先生成需求文档，确认后再编码。",
       "categories": [
         "panels",
         "integrations"
@@ -243,17 +115,18 @@
         "kind": "git",
         "url": "https://github.com/ttt-white/work-plugin.git",
         "ref": "main",
-        "path": "tapd/src"
+        "path": "研发协作/src"
       },
       "releases": [
         {
           "name": "TAPD",
-          "version": "0.1.4",
-          "commit": "217e4687582c171d13c35cd92897d0c7210eba9a",
-          "contentHash": "ae533661448948497f5db5de978f815af346620aa285f96c0823470815080f9e",
-          "updatedAt": "2026-12-30T12:16:38+08:00",
-          "changelog": "压缩 Worker 及依赖，截图改为无损 WebP，减少安装包体积。保留现有功能、连接配置、需求和 Bug 草稿。",
-          "minimumWork": "1.11.0",
+          "version": "0.1.5",
+          "commit": "8e6e2acb944f7360b4163bf132adba4cc8da4986",
+          "contentHash": "623ec49a30a72a188b99122e501155de9b846361b0b2d8926947e11503f7522e",
+          "updatedAt": "2026-12-31T15:10:35+08:00",
+          "changelog": "适配 Work 插件协议 0，支持在整页和侧栏浏览迭代、筛选工单、处理评论和编辑字段。",
+          "minimumWork": "0.1.0",
+          "pluginApi": 0,
           "execution": "trusted-worker",
           "capabilities": [
             "storage:own",
@@ -264,57 +137,57 @@
             {
               "kind": "panels",
               "name": "TAPD",
-              "detail": "左侧菜单 · Tapd",
+              "detail": "左侧菜单 · TAPD",
               "icon": "tapd"
             },
             {
               "kind": "chat",
               "name": "一键修复",
-              "detail": "/tapd-fix"
+              "detail": "/tapd-story-doc"
             }
           ],
           "images": {
             "cover": {
-              "path": "tapd/src/assets/cover.jpg",
+              "path": "研发协作/src/assets/cover.jpg",
               "alt": "CPS 项目需求与 Bug 工作台",
               "sha256": "ff155b2bf3fc0d5e2bed5ab958f2a214ff252399ebbc0ab2ef4b0d28fecb18c4"
             },
             "screenshots": [
               {
-                "path": "tapd/src/assets/list.webp",
-                "alt": "左侧 Tapd 菜单和工单列表",
-                "caption": "示例数据 · 独立整页查看需求和 Bug",
-                "sha256": "219b2d726229050cd400b6af3db83f62b21998e7612baa0cab8a5fbdc80ba809"
+                "path": "研发协作/src/assets/list.webp",
+                "alt": "关闭详情后，工单列表占满迭代栏右侧的空间",
+                "caption": "示例数据 · 展开工单列表",
+                "sha256": "9008789d5f2aa94a2f74d5eff042cb6322696ab6f29a0af253591f9e8fb24bd3"
               },
               {
-                "path": "tapd/src/assets/menu.webp",
-                "alt": "Tapd 整页并排显示迭代、工单列表和详情",
-                "caption": "示例数据 · 按迭代查看工单和图片",
-                "sha256": "4bc709c077cbd11d1ab26df589161bf0be208886238b5cdb630fb63f895e2237"
+                "path": "研发协作/src/assets/menu.webp",
+                "alt": "TAPD 整页并排显示迭代、工单列表和需求详情",
+                "caption": "示例数据 · 按迭代查看需求、Bug 和评论",
+                "sha256": "376dcd47aced3c20d8fde14cfe836508c8aced5acbfbde8ea049fc0e5c294f92"
               },
               {
-                "path": "tapd/src/assets/edit.webp",
-                "alt": "编辑需求标题、处理人等字段",
-                "caption": "示例数据 · 编辑需求字段并预览修改",
-                "sha256": "ccd1d5e5fd9e6981036c0a8b7591203249c2e23c3736647e75d38a697fe4cb94"
+                "path": "研发协作/src/assets/edit.webp",
+                "alt": "在右侧编辑需求标题、处理人等字段",
+                "caption": "示例数据 · 编辑工单并预览修改",
+                "sha256": "97a43502dcc993b980b3764dcda3a86b4497bfffeedf20b229184bdd625efd7c"
               },
               {
-                "path": "tapd/src/assets/comments.webp",
-                "alt": "评论输入框、提交按钮、评论列表和单条评论的一键修复入口",
-                "caption": "示例数据 · 提交评论并从评论创建修复任务",
-                "sha256": "9f0774f55ae79208e2c4638faee23baab86e8c99e518346ec46c9e0bbaf92091"
+                "path": "研发协作/src/assets/comments.webp",
+                "alt": "工单评论和一键修复入口",
+                "caption": "示例数据 · 提交评论或发起一键修复",
+                "sha256": "b7f8f8dba53841040d44e7c5cd8eb290ad92480c9062bbac3af6c5699a3f1f80"
               },
               {
-                "path": "tapd/src/assets/task.webp",
-                "alt": "审阅修复草稿并选择工作区和智能体",
-                "caption": "示例数据 · 一键修复与另存为自动化",
-                "sha256": "67554d65754ce6d12a323746dc27d55a321c1b830c3484370173a46ec987848f"
+                "path": "研发协作/src/assets/task.webp",
+                "alt": "在右侧查看并复制一键修复的三行提示词",
+                "caption": "示例数据 · 技能命令、工单标题和链接",
+                "sha256": "e1c13725e6508d573bb581d2443e66bc16584528c34155d7a9324753f54a38da"
               },
               {
-                "path": "tapd/src/assets/screens.webp",
-                "alt": "窄窗口工单列表与详情",
-                "caption": "示例数据 · 窄窗口与工单详情",
-                "sha256": "fb8f2c9739abbb1ddb721bed264adc4325da49faa47fb2355d701b07d147c180"
+                "path": "研发协作/src/assets/screens.webp",
+                "alt": "浅色侧栏、深色窄窗口列表和工单详情",
+                "caption": "示例数据 · 在窄窗口浏览工单",
+                "sha256": "4eb13ae77205f3780a4172a6bb73760182f16ba43e782dc9dea7cf04a29ab34e"
               }
             ]
           }
@@ -322,181 +195,126 @@
       ]
     },
     {
-      "id": "ttt-white.work-calendar",
-      "description": "按天汇总本机各项目的工作台、编排和自动化记录。支持编辑、AI 总结、回到来源与导出 Markdown。",
+      "id": "ttt-white.preview-extension",
+      "description": "在工作区和其他插件中预览 Office 文档、Photoshop 图层、高清图片和音视频。仅在打开对应文件时加载，全程离线。",
       "categories": [
-        "panels"
+        "preview"
       ],
       "source": {
         "kind": "git",
         "url": "https://github.com/ttt-white/work-plugin.git",
         "ref": "main",
-        "path": "工作日历/src"
+        "path": "预览扩展/src"
       },
       "releases": [
         {
-          "name": "工作日历",
-          "version": "0.1.4",
-          "commit": "4a2e75f4ad28784f146a9c8c9621c644b39630ad",
-          "contentHash": "bebb78522d3997a6128626114f19a43ef2866d4536d1cdb76ee183712c3aeb1d",
-          "updatedAt": "2026-12-30T11:11:34+08:00",
-          "changelog": "同步 Work 公共 UI，改善日历编辑、浮层焦点和中文输入，保留工作日志与草稿。",
-          "minimumWork": "1.4.0",
+          "name": "预览扩展",
+          "version": "0.1.0",
+          "commit": "8e6e2acb944f7360b4163bf132adba4cc8da4986",
+          "contentHash": "2f689366ea2f2e06431b300cdfc001bec63beef6cc4848890eaa3e83860bd2f3",
+          "updatedAt": "2026-12-31T15:10:35+08:00",
+          "changelog": "新增 Office、Photoshop、图片和音视频的离线预览，可在工作区及插件内使用。",
+          "minimumWork": "0.1.0",
+          "pluginApi": 0,
+          "fileTypes": [
+            ".docx",
+            ".docm",
+            ".dotx",
+            ".dotm",
+            ".doc",
+            ".xlsx",
+            ".xlsm",
+            ".xltx",
+            ".xltm",
+            ".xls",
+            ".csv",
+            ".tsv",
+            ".pptx",
+            ".pptm",
+            ".ppsx",
+            ".ppsm",
+            ".potx",
+            ".potm",
+            ".ppt",
+            ".psd",
+            ".psb",
+            ".png",
+            ".jpg",
+            ".jpeg",
+            ".gif",
+            ".webp",
+            ".bmp",
+            ".avif",
+            ".ico",
+            ".apng",
+            ".jfif",
+            ".tif",
+            ".tiff",
+            ".heic",
+            ".heif",
+            ".jxl",
+            ".mp4",
+            ".m4v",
+            ".mov",
+            ".webm",
+            ".mkv",
+            ".m4a",
+            ".aac",
+            ".mp3",
+            ".flac",
+            ".wav",
+            ".ogg",
+            ".oga",
+            ".ogv",
+            ".opus"
+          ],
           "execution": "sandboxed-ui",
-          "capabilities": [
-            "worklog:manage",
-            "storage:own"
-          ],
+          "capabilities": [],
           "contributes": [
             {
-              "kind": "panels",
-              "name": "今日工作",
-              "detail": "左侧菜单 · 工作日历",
-              "icon": "work-calendar"
-            }
-          ],
-          "images": {
-            "cover": {
-              "path": "工作日历/src/assets/cover.png",
-              "alt": "工作日历整页的月历、手写补充、AI 总结与工作时间线",
-              "caption": "示例数据 · 按日期查看工作记录",
-              "sha256": "332b07101f684a6a9ab64c350b779f109a587f6dfa9336a31f2960a4ddb0679c"
-            },
-            "screenshots": [
-              {
-                "path": "工作日历/src/assets/panel.png",
-                "alt": "今日工作侧栏的速记、总结与工作记录",
-                "caption": "示例数据 · 在侧栏补充当天进展",
-                "sha256": "4a7af47b0e4ff0c25909139d8a01886b46f9ce93560ecbe7dac82271a56c518b"
-              }
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "id": "ttt-white.build-center",
-      "description": "通过 Jenkins 选择产品或项目流水线，核对参数后发起构建，跟踪进度和日志。支持插件内 MCP 配置、定时构建、巡检、任务成功后构建及离线对照。",
-      "categories": [
-        "panels",
-        "integrations"
-      ],
-      "source": {
-        "kind": "git",
-        "url": "https://github.com/ttt-white/work-plugin.git",
-        "ref": "main",
-        "path": "构建中心/src"
-      },
-      "releases": [
-        {
-          "name": "构建中心",
-          "version": "0.3.2",
-          "commit": "4a2e75f4ad28784f146a9c8c9621c644b39630ad",
-          "contentHash": "83bbbadb6fc5b5b9cdfae21419bd9859dc7e0facab442090ad382fbfddcd4383",
-          "updatedAt": "2026-12-30T11:11:34+08:00",
-          "changelog": "同步公共控件与浮层，保留插件内 Jenkins MCP 连接、手动构建及自动化配置。",
-          "minimumWork": "1.8.0",
-          "execution": "trusted-worker",
-          "capabilities": [
-            "storage:own",
-            "agent:launch",
-            "build:automation"
-          ],
-          "contributes": [
-            {
-              "kind": "panels",
-              "name": "构建中心",
-              "detail": "左侧菜单 · 构建中心",
-              "icon": "jenkins"
+              "kind": "previewProviders",
+              "name": "Word 文档",
+              "detail": ".docx · .docm · .dotx · .dotm · .doc"
             },
             {
-              "kind": "chat",
-              "name": "审阅构建中心",
-              "detail": "/build-center"
-            }
-          ],
-          "images": {
-            "cover": {
-              "path": "构建中心/src/assets/overview.png",
-              "alt": "构建中心产品流水线与参数",
-              "caption": "示例数据 · 选择流水线和构建组件",
-              "sha256": "97d4053a85d3cd6f818444dd8f3cec366aad9c11c61963298c2e1cccb059aab2"
-            },
-            "screenshots": [
-              {
-                "path": "构建中心/src/assets/picker.png",
-                "alt": "构建中心侧栏切换流水线",
-                "caption": "示例数据 · 在列表中搜索和切换流水线",
-                "sha256": "43cef710cf7e242ee2b97159429230bd48837bedbb08c67267dfa33231768558"
-              },
-              {
-                "path": "构建中心/src/assets/panel.png",
-                "alt": "构建中心深色侧栏",
-                "caption": "示例数据 · 核对构建范围",
-                "sha256": "e5f811fc9234d36bc0bf2760e98fa519337e052553864782f2a580aec7a945e0"
-              },
-              {
-                "path": "构建中心/src/assets/history.png",
-                "alt": "构建执行记录与日志",
-                "caption": "示例数据 · 查看构建结果和失败日志",
-                "sha256": "c088830a4543ef972f1cc189f33b76263e0041addbd2986bd99793e6d83bb846"
-              }
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "id": "ttt-white.knowledge-base",
-      "description": "结合业务文档和关联项目源码进行问答。可核对流程步骤、点击文件名预览原文，支持本地模型和 Work 流式回答。",
-      "categories": [
-        "panels",
-        "integrations"
-      ],
-      "source": {
-        "kind": "git",
-        "url": "https://github.com/ttt-white/work-plugin.git",
-        "ref": "main",
-        "path": "知识库/src"
-      },
-      "releases": [
-        {
-          "name": "知识库",
-          "version": "0.8.1",
-          "commit": "cfb6a0c9d666fbe518cb1b14897dc39c8e28dce3",
-          "contentHash": "f93af41d73c75708c0acc92c5c4200c9ab3700212c9405b39533ab18573ad632",
-          "updatedAt": "2026-12-30T14:09:11+08:00",
-          "changelog": "改用插件内问答与结果侧栏，集中呈现结论、流程和引用，改善窄屏布局、目录管理与模型设置。保留多目录资料和 MCP。",
-          "minimumWork": "1.14.0",
-          "execution": "trusted-worker",
-          "capabilities": [
-            "workspace:read",
-            "storage:own",
-            "agent:launch",
-            "automation:run"
-          ],
-          "contributes": [
-            {
-              "kind": "panels",
-              "name": "知识库",
-              "detail": "左侧菜单 · 知识库",
-              "icon": "knowledge-base"
+              "kind": "previewProviders",
+              "name": "Excel 表格",
+              "detail": ".xlsx · .xlsm · .xltx · .xltm · .xls · .csv · .tsv"
             },
             {
-              "kind": "panels",
-              "name": "知识库资料与设置",
-              "detail": "侧栏面板",
-              "icon": "knowledge-base"
+              "kind": "previewProviders",
+              "name": "PowerPoint 演示",
+              "detail": ".pptx · .pptm · .ppsx · .ppsm · .potx · .potm · .ppt"
             },
             {
-              "kind": "chat",
-              "name": "基于知识库证据创建任务",
-              "detail": "/kb-evidence"
+              "kind": "previewProviders",
+              "name": "Photoshop 图层",
+              "detail": ".psd · .psb"
             },
             {
-              "kind": "mcpServers",
-              "name": "知识库 MCP · 辅助代码编写",
-              "detail": "对话工具 · 默认关闭"
+              "kind": "previewProviders",
+              "name": "图片查看",
+              "detail": ".png · .jpg · .jpeg · .gif · .webp · .bmp · .avif · .ico · .apng · .jfif"
+            },
+            {
+              "kind": "previewProviders",
+              "name": "多页 TIFF",
+              "detail": ".tif · .tiff"
+            },
+            {
+              "kind": "previewProviders",
+              "name": "HEIF 图片",
+              "detail": ".heic · .heif"
+            },
+            {
+              "kind": "previewProviders",
+              "name": "JPEG XL",
+              "detail": ".jxl"
+            },
+            {
+              "kind": "previewProviders",
+              "name": "影音播放",
+              "detail": ".mp4 · .m4v · .mov · .webm · .mkv · .m4a · .aac · .mp3 · .flac · .wav · .ogg · .oga · .ogv · .opus"
             }
           ],
           "images": {
@@ -506,63 +324,72 @@
       ]
     },
     {
-      "id": "ttt-white.test-api",
-      "description": "导入 OpenAPI 或手写 HTTP 请求，调试断言，按数据行回归接口和网页调用动线，查看脱敏报告。",
+      "id": "ttt-white.test-trial",
+      "description": "用自然语言描述网页操作和通过条件，回看连续录屏、执行步骤与截图，编辑、复跑并导出 Playwright 脚本或另存 Midscene YAML。",
       "categories": [
-        "panels"
+        "panels",
+        "integrations"
       ],
       "source": {
         "kind": "git",
         "url": "https://github.com/ttt-white/work-plugin.git",
         "ref": "main",
-        "path": "test-api/src"
+        "path": "智能测试助手/src"
       },
       "releases": [
         {
-          "name": "接口测试",
-          "version": "0.1.2",
-          "commit": "4a2e75f4ad28784f146a9c8c9621c644b39630ad",
-          "contentHash": "759f5663ee274d55b5ab6fac2e1803608bf4c023841b1b18e214abdb8a90dbb3",
-          "updatedAt": "2026-12-30T11:11:34+08:00",
-          "changelog": "同步公共 UI 与共享测试服务。配合 Work 0.3.5 将凭据保存在本地文件，按项目隔离，不再访问系统钥匙串；旧认证需重新保存，用例与报告保留。",
-          "minimumWork": "1.6.0",
-          "execution": "sandboxed-ui",
+          "name": "AI 测试助手",
+          "version": "0.2.0",
+          "commit": "8e6e2acb944f7360b4163bf132adba4cc8da4986",
+          "contentHash": "05f6704608e56265cbd60468ae98f434006df3c3cde78a6d4c10dc3bdf1b10ce",
+          "updatedAt": "2026-12-31T15:10:35+08:00",
+          "changelog": "支持选择 Work 模型和推理强度，在插件内连续录屏、整页放大截图和复跑脚本。试跑前请信任本机 Worker 并在运行环境中准备 Chromium。",
+          "minimumWork": "0.1.0",
+          "pluginApi": 0,
+          "execution": "trusted-worker",
           "capabilities": [
+            "workspace:read",
+            "storage:own",
             "chat:read",
             "agent:launch"
           ],
           "contributes": [
             {
               "kind": "panels",
-              "name": "接口测试",
-              "detail": "左侧菜单 · 接口测试",
-              "icon": "test-api"
+              "name": "AI 测试助手",
+              "detail": "左侧菜单 · AI 测试助手",
+              "icon": "test-trial"
             },
             {
               "kind": "chat",
-              "name": "起草接口请求或断言",
-              "detail": "/test-api"
+              "name": "整理为网页试跑草稿",
+              "detail": "/test-trial"
+            },
+            {
+              "kind": "chat",
+              "name": "分析试跑失败摘要",
+              "detail": "/test-trial-review"
             }
           ],
           "images": {
             "cover": {
-              "path": "test-api/src/assets/cover.png",
-              "alt": "接口测试深色整页，查看查询订单的两条断言和本次调试响应",
-              "caption": "本地订单示例 · 先调试一行，再把返回字段加入断言",
-              "sha256": "08ba850c115acdac3b9cbc28d20eda9230e936be0a755fed17075c07a8701a3e"
+              "path": "智能测试助手/src/assets/cover.png",
+              "alt": "AI 测试助手整页，左侧填写网页任务，右侧回放待办示例",
+              "caption": "示例数据 · 核对任务并按步骤查看截图",
+              "sha256": "89a4c6f3516cbb446f52048e6fc1b8939a2fd66a116b66d9b20321f15567985c"
             },
             "screenshots": [
               {
-                "path": "test-api/src/assets/report.png",
-                "alt": "两行订单回归中，第二行字段校验失败，时间轴展示失败位置",
-                "caption": "本地订单示例 · 核对失败字段，按行复测",
-                "sha256": "f7c884a7f532e8f0725eb6e5f379fe8eee2a7d5a80fa7d6eeb357dd6d14f791f"
+                "path": "智能测试助手/src/assets/script.png",
+                "alt": "深色模式下审阅 Playwright 脚本和可见文本断言",
+                "caption": "示例数据 · 按版本复跑脚本或导出测试文件",
+                "sha256": "ffe37dfc394af06d5bed22f8b6f9fb843f4b91b62eff5b4b6f664dc2c9ce74dc"
               },
               {
-                "path": "test-api/src/assets/panel.png",
-                "alt": "右侧面板展示订单批次的行进度、排队数和停止按钮",
-                "caption": "示例数据 · 在侧栏查看进度或停止运行",
-                "sha256": "504b83bcd67708b6124879d5231c5fd65053893bed326598c043707fd7cc3a94"
+                "path": "智能测试助手/src/assets/panel.png",
+                "alt": "侧栏展示当前任务、AI 试跑进度和停止按钮",
+                "caption": "示例数据 · 在侧栏跟进执行进度",
+                "sha256": "2e069612e6db7b0a8b9eeb703fd0d4b8c5642eacf5626b671b9a7602f264cef4"
               }
             ]
           }
@@ -571,7 +398,7 @@
     },
     {
       "id": "ttt-white.test-web",
-      "description": "编写、录制和运行网页测试，查看证据与复测。运行环境在本地准备一次，所有测试插件共享，优先复用满足最低版本的本机组件。",
+      "description": "编写、录制和运行网页测试，管理数据集与回归套件，查看执行证据并按行复测。通过 Work 的网页测试服务执行。",
       "categories": [
         "panels"
       ],
@@ -579,17 +406,18 @@
         "kind": "git",
         "url": "https://github.com/ttt-white/work-plugin.git",
         "ref": "main",
-        "path": "test-web/src"
+        "path": "网页自动化测试/src"
       },
       "releases": [
         {
           "name": "网页自动化测试",
-          "version": "0.1.4",
-          "commit": "cfb6a0c9d666fbe518cb1b14897dc39c8e28dce3",
-          "contentHash": "a70d1d50c0ba1d46b6d102ff1f10ee55094cb34ef86f75400b778b45e615c42f",
-          "updatedAt": "2026-12-30T14:09:11+08:00",
-          "changelog": "配合 Work 0.3.7 按需下载固定摘要的共享运行服务，优先使用本机组件，减少独立运行包体积。",
-          "minimumWork": "1.12.0",
+          "version": "0.2.0",
+          "commit": "8e6e2acb944f7360b4163bf132adba4cc8da4986",
+          "contentHash": "e46749c909ab696c6f7ae13b6e6edbb891ce1d78508796bf7fb84a2303ff5cac",
+          "updatedAt": "2026-12-31T15:10:35+08:00",
+          "changelog": "适配 Work 插件协议 0，整页管理用例、录制、回放和按行复测，侧栏查看批次与停止运行。执行需要 Work 网页测试服务。",
+          "minimumWork": "0.1.0",
+          "pluginApi": 0,
           "execution": "sandboxed-ui",
           "capabilities": [
             "testing:web",
@@ -613,166 +441,29 @@
           ],
           "images": {
             "cover": {
-              "path": "test-web/src/assets/cover.png",
+              "path": "网页自动化测试/src/assets/cover.png",
               "alt": "网页自动化测试整页，用例树、订单查询脚本与运行配置",
               "caption": "本地订单示例 · 在同一用例中分别编辑 Playwright 和 ego lite 脚本",
               "sha256": "11c5ac425835c5c7fbb7001ba81b8c0b5d668a995489cddb53b9abbdf83e765f"
             },
             "screenshots": [
               {
-                "path": "test-web/src/assets/failure.png",
+                "path": "网页自动化测试/src/assets/failure.png",
                 "alt": "八项订单查询结果及手机深色失败行的截图",
                 "caption": "从失败行查看步骤、截图与请求，再按原条件复测",
                 "sha256": "e88bba3770bcb408cd4cb140cb70ba7960f06d9ceb3f129e8decb2dea897d55b"
               },
               {
-                "path": "test-web/src/assets/retry.png",
+                "path": "网页自动化测试/src/assets/retry.png",
                 "alt": "修复后仅重跑订单 02 的 390×844 深色组合",
                 "caption": "只重跑一个失败组合，保留原批次记录",
                 "sha256": "38048b1a275721c30a4e5bd6e2aa83716742aaeec3a0cb3fb548fbc0e9b7702e"
               },
               {
-                "path": "test-web/src/assets/quality.png",
+                "path": "网页自动化测试/src/assets/quality.png",
                 "alt": "订单查询用例的实际质量统计",
                 "caption": "查看首次失败、复测通过和耗时分布",
                 "sha256": "0af7ff697ac533b8f0067ecec2763d1a1c7673a995cf51ce36f8420666c4e7c3"
-              }
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "id": "ttt-white.test-trial",
-      "description": "用自然语言描述网页操作和通过条件，回看连续录屏、执行步骤与截图，编辑、复跑并导出 Playwright 脚本或另存 Midscene YAML。",
-      "categories": [
-        "panels"
-      ],
-      "source": {
-        "kind": "git",
-        "url": "https://github.com/ttt-white/work-plugin.git",
-        "ref": "main",
-        "path": "test-trial/src"
-      },
-      "releases": [
-        {
-          "name": "AI 测试助手",
-          "version": "0.1.4",
-          "commit": "4a2e75f4ad28784f146a9c8c9621c644b39630ad",
-          "contentHash": "928a611d66e5b8414f301ab9b636a23c6606d747f96fa30cdc0e283e1681ebae",
-          "updatedAt": "2026-12-30T11:11:34+08:00",
-          "changelog": "同步公共 UI，与网页测试共用运行组件。配合 Work 0.3.5 使用按项目及入口隔离的本地凭据，不再访问系统钥匙串；旧登录和模型认证需重新保存。",
-          "minimumWork": "1.12.0",
-          "execution": "sandboxed-ui",
-          "capabilities": [
-            "workspace:read",
-            "storage:own",
-            "chat:read",
-            "agent:launch",
-            "testing:trial"
-          ],
-          "contributes": [
-            {
-              "kind": "panels",
-              "name": "AI 测试助手",
-              "detail": "左侧菜单 · AI 测试助手",
-              "icon": "test-trial"
-            },
-            {
-              "kind": "chat",
-              "name": "整理为网页试跑草稿",
-              "detail": "/test-trial"
-            },
-            {
-              "kind": "chat",
-              "name": "分析试跑失败摘要",
-              "detail": "/test-trial-review"
-            }
-          ],
-          "images": {
-            "cover": {
-              "path": "test-trial/src/assets/cover.png",
-              "alt": "AI 测试助手整页，左侧填写网页任务，右侧回放待办示例",
-              "caption": "示例数据 · 核对任务并按步骤查看截图",
-              "sha256": "89a4c6f3516cbb446f52048e6fc1b8939a2fd66a116b66d9b20321f15567985c"
-            },
-            "screenshots": [
-              {
-                "path": "test-trial/src/assets/script.png",
-                "alt": "深色模式下审阅 Playwright 脚本和可见文本断言",
-                "caption": "示例数据 · 按版本复跑脚本或导出测试文件",
-                "sha256": "ffe37dfc394af06d5bed22f8b6f9fb843f4b91b62eff5b4b6f664dc2c9ce74dc"
-              },
-              {
-                "path": "test-trial/src/assets/panel.png",
-                "alt": "侧栏展示当前任务、AI 试跑进度和停止按钮",
-                "caption": "示例数据 · 在侧栏跟进执行进度",
-                "sha256": "2e069612e6db7b0a8b9eeb703fd0d4b8c5642eacf5626b671b9a7602f264cef4"
-              }
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "id": "ttt-white.test-desktop",
-      "description": "选择 macOS 应用窗口，用中文编排填写、滚动、点击和检查。经 Work 审阅后执行，按项目保存方案和脱敏记录。",
-      "categories": [
-        "panels"
-      ],
-      "source": {
-        "kind": "git",
-        "url": "https://github.com/ttt-white/work-plugin.git",
-        "ref": "main",
-        "path": "test-desktop/src"
-      },
-      "releases": [
-        {
-          "name": "本机应用测试",
-          "version": "0.1.3",
-          "commit": "4a2e75f4ad28784f146a9c8c9621c644b39630ad",
-          "contentHash": "f52a467d9e2b8f32df6c948b55ecf2893c41210acdc69337b4f5013008c1b372",
-          "updatedAt": "2026-12-30T11:11:34+08:00",
-          "changelog": "同步公共 UI、目标选择与窄屏步骤编辑，保留原有授权、方案和脱敏记录；配合 Work 0.3.5 使用不依赖钥匙串的宿主。",
-          "minimumWork": "1.12.0",
-          "execution": "sandboxed-ui",
-          "capabilities": [
-            "testing:desktop",
-            "chat:read",
-            "agent:launch"
-          ],
-          "contributes": [
-            {
-              "kind": "panels",
-              "name": "本机应用测试",
-              "detail": "左侧菜单 · 本机应用测试",
-              "icon": "test-desktop"
-            },
-            {
-              "kind": "chat",
-              "name": "起草本机测试步骤",
-              "detail": "/test-desktop"
-            }
-          ],
-          "images": {
-            "cover": {
-              "path": "test-desktop/src/assets/cover.png",
-              "alt": "本机应用测试整页，左侧窗口控件和右侧中文五步样例",
-              "caption": "示例数据 · 从窗口控件追加操作，确认前核对每一步",
-              "sha256": "ec5740bd999e41417c6637262b25bfc47360ac5b91bd43e672a6ed355689b841"
-            },
-            "screenshots": [
-              {
-                "path": "test-desktop/src/assets/history.png",
-                "alt": "运行记录中的五步时间轴、各步耗时和状态",
-                "caption": "示例数据 · 回看运行记录时隐藏填写值和控件名称",
-                "sha256": "c00fa772327e4651352a81cc6a26aa89a433fe794e88881c7a0e0d6ad4de4649"
-              },
-              {
-                "path": "test-desktop/src/assets/panel.png",
-                "alt": "深色侧栏中的测试进度和停止入口",
-                "caption": "示例数据 · 从侧栏查看进度和停止后续操作",
-                "sha256": "6dd01593a62de7a565c3dcb25e76d337ff47d463dd42863aba74ee5fd669bbc0"
               }
             ]
           }

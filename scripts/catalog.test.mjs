@@ -10,14 +10,27 @@ const folders = new Map(packages.map(folder => {
   return ['ttt-white.' + manifest.id, folder];
 }));
 
-test('市场面板图标与安装包清单一致，封面与截图保持独立', () => {
-  const { plugins } = JSON.parse(readFileSync(join(import.meta.dirname, '../work-catalog.json')));
-  for (const { id, source, releases: [release] } of plugins) {
+test('协议 0 市场仅包含当前构建的插件，版本、入口、图标和预览与安装包一致', () => {
+  const { catalogVersion, plugins } = JSON.parse(readFileSync(join(root, 'work-catalog.json')));
+  assert.equal(catalogVersion, 0);
+  assert.equal(plugins.length, packages.length);
+  assert.deepEqual(plugins.map(({ id }) => id), [...folders.keys()]);
+  for (const { id, source, releases } of plugins) {
     const folder = folders.get(id);
-    const manifest = JSON.parse(folder
-      ? readFileSync(join(root, folder, 'src/work-plugin.json'))
-      : execFileSync('git', ['show', release.commit + ':' + source.path + '/work-plugin.json'], { cwd: root }));
+    const manifest = JSON.parse(readFileSync(join(root, folder, 'src/work-plugin.json')));
+    assert.deepEqual(source, {
+      kind: 'git', url: 'https://github.com/ttt-white/work-plugin.git', ref: 'main', path: folder + '/src',
+    });
+    assert.equal(releases.length, 1, id);
+    const [release] = releases;
     assert.equal('ttt-white.' + manifest.id, id);
+    assert.equal(release.version, manifest.version, id);
+    assert.equal(release.pluginApi, 0, id);
+    assert.equal(release.minimumWork, '0.1.0', id);
+    assert.equal(release.execution, manifest.execution, id);
+    assert.ok(release.changelog?.trim(), id + ' 缺少更新说明');
+    assert.match(release.commit, /^[0-9a-f]{40}$/);
+    assert.match(release.contentHash, /^[0-9a-f]{64}$/);
     const panels = release.contributes.filter((item) => item.kind === 'panels');
     assert.deepEqual(
       panels.map((item) => item.icon),
@@ -56,14 +69,14 @@ test('发布目录固定已提交的文件，拒绝未提交的包和复用旧�
   const run = (...args) =>
     spawnSync(process.execPath, ['scripts/catalog.mjs', ...args], { cwd, encoding: 'utf8' });
   const catalog = () => JSON.parse(readFileSync(join(cwd, 'work-catalog.json'))).plugins;
-  const version = (name, id, version) => {
+  const version = (name, id, version, work = '>=0.1.0') => {
     const m = {
       manifestVersion: 0,
       pluginApi: 0,
       id,
       name,
       version,
-      engines: { work: '>=0.1.0' },
+      engines: { work },
       execution: 'sandboxed-ui',
       contributes: { panels: [{ id: 'main', title: name, entry: 'panel.html' }] },
     };
@@ -74,9 +87,8 @@ test('发布目录固定已提交的文件，拒绝未提交的包和复用旧�
   mkdirSync(join(cwd, 'scripts'));
   copyFileSync(join(import.meta.dirname, 'catalog.mjs'), join(cwd, 'scripts/catalog.mjs'));
   copyFileSync(join(import.meta.dirname, 'plugins.mjs'), join(cwd, 'scripts/plugins.mjs'));
-  const { plugins } = JSON.parse(readFileSync(join(import.meta.dirname, '../work-catalog.json')));
-  const archived = plugins.filter(item => !folders.has(item.id));
-  writeFileSync(join(cwd, 'work-catalog.json'), JSON.stringify({ plugins: archived }));
+  const archived = { id: 'ttt-white.retired', releases: [{ version: '0.1.0', pluginApi: 2 }] };
+  writeFileSync(join(cwd, 'work-catalog.json'), JSON.stringify({ catalogVersion: 2, plugins: [archived] }));
   for (const [id, dir] of folders) {
     mkdirSync(join(cwd, dir, 'src'), { recursive: true });
     version(dir, id.split('.')[1], '0.1.9');
@@ -85,17 +97,20 @@ test('发布目录固定已提交的文件，拒绝未提交的包和复用旧�
   const first = commit();
   assert.equal(run().status, 0);
   const before = catalog();
-  assert.deepEqual(before.slice(0, archived.length), archived);
-  const active = before.slice(archived.length);
-  assert.equal(active.length, packages.length);
-  assert.ok(active.every((item) => item.releases[0].commit === first));
-  assert.ok(active.every((item) => !('icon' in item.releases[0].contributes[0])));
+  assert.equal(JSON.parse(readFileSync(join(cwd, 'work-catalog.json'))).catalogVersion, 0);
+  assert.deepEqual(before.map(({ id }) => id), [...folders.keys()]);
+  assert.ok(before.every((item) => item.releases[0].commit === first));
+  assert.ok(before.every((item) => !('icon' in item.releases[0].contributes[0])));
   commit();
   assert.equal(run('--check').status, 0);
   writeFileSync(join(cwd, '研发协作/src/panel.html'), '<main>新版</main>');
   assert.match(run().stderr, /请先提交/);
   commit();
   assert.match(run().stderr, /版本升至/);
+  assert.deepEqual(catalog(), before);
+  version('研发协作', 'tapd', '0.1.10', '>=1.11.0');
+  commit();
+  assert.match(run().stderr, /请核对插件清单、接口和版本/);
   assert.deepEqual(catalog(), before);
   version('研发协作', 'tapd', '0.1.10');
   const latest = commit();

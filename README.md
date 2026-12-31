@@ -1,41 +1,24 @@
 # Work 插件目录
 
-## 当前开发版
+## 插件市场
 
-本地维护 [钉钉助手](钉钉助手/README.md) 和 [TAPD](研发协作/README.md)。两者使用当前目录中的 [work-plugin](work-plugin/README.md) 作为 SDK 和界面参考，要求 Work 插件协议 `0`、接口 `>=0.1.0`。参考包中的「随手记」示例不参与本地构建。
+[市场目录](work-catalog.json)提供以下五个插件，要求 Work 支持插件协议 `0` 和接口 `>=0.1.0`。接口版本与桌面应用版本独立。仅支持旧目录协议的 Work 无法加载此目录。
 
-在 Work 的「添加插件 → 从文件夹」分别选择 [钉钉助手/dist](钉钉助手/dist/) 和 [研发协作/dist](研发协作/dist/)。两个插件都需要 Node.js 24 以上版本。钉钉还包含与系统架构匹配的 Go 服务。安装前请核对来源、权限和 Worker 信任。
+在 Work 的「插件市场」选择插件，核对版本、来源和权限后安装。也可以[在本地构建](#本地安装与开发)，在「添加插件 → 从文件夹」中选择[对应插件的安装目录](docs/packaging.md#安装位置)。
 
-| 插件 | 左侧菜单 | 右侧面板 | 任务命令 |
+| 插件 | 版本 | 市场标识 | 入口与功能 |
 | --- | --- | --- | --- |
-| 钉钉助手 | 待办、消息、资料和表格 | 钉钉任务待办、钉钉消息监听 | `/ding-task` |
-| TAPD | 迭代、工单列表与详情 | 工单筛选及处理 | `/tapd-story-doc` |
+| [钉钉助手](钉钉助手/README.md) | 0.1.4 | `ttt-white.chat-dingtalk` | 整理待办、消息、资料和表格，支持 `/ding-task` |
+| [TAPD](研发协作/README.md) | 0.1.5 | `ttt-white.tapd` | 浏览迭代、筛选和处理工单，支持 `/tapd-story-doc` |
+| [预览扩展](预览扩展/README.md) | 0.1.0 | `ttt-white.preview-extension` | 从文件预览入口离线查看 Office、PSD、图片及音视频 |
+| [AI 测试助手](智能测试助手/README.md) | 0.2.0 | `ttt-white.test-trial` | 网页试跑、录屏、回放和脚本复跑，支持 `/test-trial`、`/test-trial-review` |
+| [网页自动化测试](网页自动化测试/README.md) | 0.2.0 | `ttt-white.test-web` | 管理用例、数据集和回归套件，录制操作、按行复测，支持 `/test-web` |
 
-各入口在宿主「插件功能」中独立开关。页面和侧栏分别排版，整页的编辑、设置和确认操作从右侧展开。构建与检查见[本地安装与开发](#本地安装与开发)。
+- 钉钉助手和 TAPD 需要 Node.js 24 或更高版本。钉钉助手的市场包只包含 macOS arm64 原生服务，适用于 Apple 芯片 Mac。Windows x64 需在对应平台构建后从文件夹安装。
+- AI 测试助手通过本机 Worker 运行内置的 Playwright 和 Midscene。启用前请核对 Worker 信任。在「运行环境」中选择 Work 模型或自定义模型，按需准备 Chromium 和开启连续录屏。
+- 网页自动化测试通过 Work 的网页测试服务录制和执行。在整页「测试设置 → 检查运行组件」中按需准备。两个测试插件都可从侧栏查看进度和停止运行。
 
-## 市场版本记录
-
-下表记录 [work-catalog.json](work-catalog.json) 中的历史版本及其接口要求。本地重构尚未发布。
-
-在 [Work](https://github.com/ttt-white/work) 桌面端打开「插件市场」，搜索下表中的插件。选择「安装」后核对来源、版本和权限。表中的最低版本指 Work 插件接口版本，与桌面应用版本分开管理。
-
-市场中 11 个业务插件及公共 SDK／随手记示例的完整功能、权限与运行条件，见[插件功能与统一授权规则](docs/plugin-permissions-and-features.md)。
-
-| 插件 | 市场标识 | 版本 | 最低接口版本 | 用途 |
-| --- | --- | --- | --- | --- |
-| [钉钉助手](钉钉助手/README.md) | `ttt-white.chat-dingtalk` | 0.1.3 | 1.4.0 | 从群聊、单聊和近期表格中整理待办 |
-| [TAPD](研发协作/README.md) | `ttt-white.tapd` | 0.1.4 | 1.11.0 | 浏览迭代、需求和 Bug，处理评论及修复草稿 |
-| 工作日历 | `ttt-white.work-calendar` | 0.1.4 | 1.4.0 | 记录工作、补充日志、生成总结和导出 Markdown |
-| 构建中心 | `ttt-white.build-center` | 0.3.2 | 1.8.0 | 手动或定时构建、只读巡检、任务成功后构建、查看结果和日志 |
-| 知识库 | `ttt-white.knowledge-base` | 0.8.1 | 1.14.0 | 独立多目录 Markdown、知识库 MCP、原文预览和定时巡检 |
-| Work Bot | `ttt-white.work-messages` | 0.1.3 | 1.13.0 | 助手对话、收件箱、任务派发、审批、交付和定时跟进 |
-| Work MD Bot | `ttt-white.work-md-bot` | 0.1.0 | 1.14.0 | 用 Markdown 定义角色与流程，预览确认后执行并验收 |
-| 接口测试 | `ttt-white.test-api` | 0.1.2 | 1.6.0 | 导入 OpenAPI，编辑 HTTP 请求和断言，复制 JSON |
-| 网页自动化测试 | `ttt-white.test-web` | 0.1.4 | 1.12.0 | 编写网页用例，管理数据集和回归套件 |
-| AI 测试助手 | `ttt-white.test-trial` | 0.1.4 | 1.12.0 | 编排网页任务，确认试跑，查看回放并导出脚本 |
-| 本机应用测试 | `ttt-white.test-desktop` | 0.1.3 | 1.12.0 | 在 macOS 上选择窗口，编排并确认执行应用操作 |
-
-历史版的功能、授权、宿主补丁和安装包体积可查阅[授权记录](docs/unified-file-permissions.md)、[宿主集成计划](docs/work-plugin-host-optimization.md)和[安装包体积记录](docs/plugin-package-size.md)。市场目录固定到原提交，其他插件移出工作目录后仍保留其发布记录、路径和预览图。
+各入口可以在「插件功能」中独立开关。整页和侧栏分别排版，整页的编辑、设置和确认操作从右侧展开。
 
 ## 添加目录与检查更新
 
@@ -50,9 +33,9 @@ https://github.com/ttt-white/work-plugin.git
 
 ## 本地安装与开发
 
-[开发目标](scripts/plugins.mjs)限定为「钉钉助手」和「研发协作」。宿主 SDK、组件快照和基础主题来自 `work-plugin/`。共用搜索、状态、空态和面板组合由 [shared/plugin-ui](shared/plugin-ui/README.md) 维护。界面规范见[桌面界面说明](docs/desktop-plugin-ui.md)和[界面设计记录](docs/plugin-design-system.md)。
+[开发目标](scripts/plugins.mjs)包括「钉钉助手」「研发协作」「预览扩展」「智能测试助手」和「网页自动化测试」。宿主 SDK、组件快照和基础主题来自 `work-plugin/`。共用搜索、状态、空态和面板组合由 [shared/plugin-ui](shared/plugin-ui/README.md) 维护。界面规范见[桌面界面说明](docs/desktop-plugin-ui.md)和[界面设计记录](docs/plugin-design-system.md)。
 
-在仓库根目录执行以下命令，同步公共源码后构建并核对两个插件。
+在仓库根目录执行以下命令，同步公共源码后构建并核对全部插件。
 
 ```sh
 node scripts/sync-plugin-ui.mjs
@@ -73,13 +56,13 @@ pnpm check:ui
 pnpm typecheck
 pnpm build
 pnpm test
-pnpm test:ui
+# 有界面测试脚本的插件还需运行 pnpm test:ui
 ```
 
 ## 发布新版本
 
-1. 同步提高插件 `package.json` 和 `src/work-plugin.json` 中的版本，完成构建、测试并先提交插件代码。保持目录中的 ID、仓库地址和分支稳定；源码目录更名时，同步调整生成器中的路径，并在提交后重新生成清单。
-2. 在 [scripts/catalog.mjs](scripts/catalog.mjs) 中补充对应版本的更新说明。新增插件时在 [scripts/plugins.mjs](scripts/plugins.mjs) 登记目录。使用完整 Git 历史，在仓库根目录生成和检查清单。
+1. 同步提高插件 `package.json` 和 `src/work-plugin.json` 中的版本，完成构建、测试并先提交插件代码。保持目录中的 ID、仓库地址和分支稳定。源码目录更名时，同步调整生成器中的路径，并在提交后重新生成清单。
+2. 在 [scripts/catalog.mjs](scripts/catalog.mjs) 中补充对应版本的更新说明。在 [scripts/plugins.mjs](scripts/plugins.mjs) 登记要发布的插件。生成器只列出已登记的插件，删除登记后下次发布将从市场移除对应条目。使用完整 Git 历史，在仓库根目录生成和检查清单。
 
    ```sh
    node scripts/catalog.mjs
@@ -94,9 +77,3 @@ pnpm test:ui
    ```
 
 4. 将 `work-catalog.json` 和更新说明另行提交，再把两次提交一起推送到 `main`。生成器按插件读取最后修改 `src/` 的 Git 提交和原始文件，计算包与预览图的 SHA-256。只改了说明的提交不会改变插件版本。
-
-## Work Bot 历史记录
-
-Work Bot 提供助手对话、收件箱、任务派发与定时跟进，使用青绿色对话机器人图标，需要 Work 接口 1.13.0。可从市场安装，也可从对应提交构建后安装。首次启用备份并迁移旧数据；更名保留插件标识与数据路径。
-
-此前配合 Work 0.3.7 发布的版本中，新增 Work MD Bot 0.1.0；知识库 0.8.1 提供结论式问答与统一结果侧栏；Work Bot 为 0.1.3，公共 SDK 为 1.14.1。网页测试 0.1.4 采用按需下载的独立共享运行服务 testing-runtime-v0.1.1（13.67 MB），优先使用本机组件，不包含在 Work 主安装包中。测试凭据继续使用隔离的本地文件。
