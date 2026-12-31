@@ -4,7 +4,7 @@
   "publisher": "local",
   "id": "tapd",
   "name": "TAPD",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "按迭代查看 CPS 需求与 Bug，编辑字段、提交评论、填写花费并查看日期工时记录。一键修复先生成需求文档，确认后再编码。",
   "engines": {
     "work": ">=0.1.0"

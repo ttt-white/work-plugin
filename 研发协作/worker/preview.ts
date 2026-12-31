@@ -1,9 +1,9 @@
-import { parseDocument } from 'htmlparser2';
+import { parseFragment, defaultTreeAdapter as dom, type DefaultTreeAdapterTypes as Tree } from 'parse5';
 import MarkdownIt from 'markdown-it';
 import { previewTags, type Block, type DescriptionPreview, type PreviewNode } from '../shared/protocol.ts';
 import { hidden } from './description.ts';
 
-type Node = ReturnType<typeof parseDocument>['children'][number];
+type Node = Tree.ChildNode;
 type Tag = (typeof previewTags)[number];
 const supported = new Set<string>(previewTags);
 const alias = new Map<string, Tag>([
@@ -46,8 +46,8 @@ export function descriptionPreview(input: unknown, image: (src: string, alt: str
         truncated = true;
         break;
       }
-      if (node.type === 'text') {
-        const text = safeText(node.data.replaceAll('\u00a0', ' '));
+      if (dom.isTextNode(node)) {
+        const text = safeText(node.value.replaceAll('\u00a0', ' '));
         if (!text.trim() && /[\r\n]/.test(text)) continue;
         if (text.length > remaining) truncated = true;
         const visible = text.slice(0, remaining);
@@ -56,8 +56,9 @@ export function descriptionPreview(input: unknown, image: (src: string, alt: str
         remaining -= text.length;
         continue;
       }
-      if (!('attribs' in node) || hidden.has(node.name)) continue;
-      const { name, attribs } = node;
+      if (!dom.isElementNode(node) || hidden.has(node.tagName)) continue;
+      const name = node.tagName;
+      const attribs = Object.fromEntries(node.attrs.map(({ name, value }) => [name, value]));
       if (name === 'img') {
         if (++images > 200) {
           truncated = true;
@@ -70,26 +71,11 @@ export function descriptionPreview(input: unknown, image: (src: string, alt: str
         }
         continue;
       }
-      const children = collect(node.children, depth + 1);
+      const children = collect(node.childNodes, depth + 1);
       const tag = alias.get(name) ?? name;
       if (!supported.has(tag)) {
         result.push(...children);
         continue;
-      }
-      if (tag === 'table' && children.some((c) => typeof c !== 'string' && c.type === 'element' && c.tag === 'tr')) {
-        // htmlparser2 does not insert implicit table sections.
-        let body: PreviewNode[] | undefined;
-        const rows = children.splice(0);
-        for (const row of rows) {
-          if (typeof row === 'string' && !row.trim()) continue;
-          if (typeof row !== 'string' && row.type === 'element' && row.tag === 'tr') {
-            if (!body) children.push({ type: 'element', tag: 'tbody', children: (body = []) });
-            body.push(row);
-          } else {
-            body = undefined;
-            children.push(row);
-          }
-        }
       }
       result.push({
         type: 'element',
@@ -104,6 +90,6 @@ export function descriptionPreview(input: unknown, image: (src: string, alt: str
     }
     return result;
   }
-  const nodes = collect(parseDocument(html).children, 0);
+  const nodes = collect(parseFragment(html).childNodes, 0);
   return { nodes: hasContent ? nodes : [], truncated };
 }

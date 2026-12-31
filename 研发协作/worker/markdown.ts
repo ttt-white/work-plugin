@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
-import { parseDocument, DomUtils } from 'htmlparser2';
+import { parseFragment, defaultTreeAdapter as dom, type DefaultTreeAdapterTypes as Tree } from 'parse5';
 import MarkdownIt from 'markdown-it';
 import { edits } from '../shared/changes.ts';
 import { parseDescription, hidden } from './description.ts';
 import { TapdError } from './errors.ts';
 
-type Node = ReturnType<typeof parseDocument>['children'][number];
-type Tag = Extract<Node, { name: string; attribs: Record<string, string> }>;
-const tag = (n: Node): n is Tag => 'attribs' in n;
+type Node = Tree.ChildNode;
+type Tag = Tree.Element;
+const tag = dom.isElementNode;
 const tick = String.fromCharCode(96);
 const escaped = (text: string) =>
   text
@@ -30,13 +30,21 @@ const mediaId = (v: string) => {
 // Only the Worker holds source attributes. The edit dialog receives stable
 // ordinal references instead of image paths or signed links.
 function convert(html: string) {
-  const tree = parseDocument(html, { withStartIndices: true, withEndIndices: true });
+  const tree = parseFragment(html, { sourceCodeLocationInfo: true });
   const images: { html: string; src: string; alt: string }[] = [],
     links: string[] = [];
   const pieces = new Map<string, string | null>();
   let unsupported = false;
   function source(el: Tag) {
-    return html.slice(el.startIndex!, el.endIndex! + 1);
+    const location = el.sourceCodeLocation;
+    if (!location) throw new TapdError('描述格式有误，请在 TAPD 中编辑描述。');
+    return html.slice(location.startOffset, location.endOffset);
+  }
+  function codeText(node: Node, depth: number): string {
+    if (depth > 100) throw new TapdError('描述嵌套过深，请在 TAPD 中编辑描述。');
+    if (dom.isTextNode(node)) return node.value;
+    if (!tag(node) || hidden.has(node.tagName)) return '';
+    return node.childNodes.map((child) => codeText(child, depth + 1)).join('');
   }
   // An editor often puts the whole document inside a layout div. Keep
   // independent blocks inside such wrappers eligible for verbatim reuse.
@@ -45,7 +53,8 @@ function convert(html: string) {
     if (
       tag(node) &&
       result.trim() &&
-      /^(p|div|section|article|h[1-6]|ul|ol|table|blockquote|pre|hr|img)$/.test(node.name)
+      node.sourceCodeLocation &&
+      /^(p|div|section|article|h[1-6]|ul|ol|table|blockquote|pre|hr|img)$/.test(node.tagName)
     ) {
       const key = result.trim().replace(/\n{3,}/g, '\n\n');
       // Don't guess which original to keep for visually identical siblings.
@@ -54,19 +63,19 @@ function convert(html: string) {
     return result;
   }
   function children(el: Tag, depth: number) {
-    const wrapped = /^(div|section|article)$/.test(el.name) && el.children.filter(tag).length > 1;
-    return el.children.map((n) => (wrapped ? track(n, depth + 1) : visit(n, depth + 1))).join('');
+    const wrapped = /^(div|section|article)$/.test(el.tagName) && el.childNodes.filter(tag).length > 1;
+    return el.childNodes.map((n) => (wrapped ? track(n, depth + 1) : visit(n, depth + 1))).join('');
   }
   function table(el: Tag, depth: number) {
-    const rows = el.children
+    const rows = el.childNodes
       .filter(tag)
-      .flatMap((n) => (n.name === 'tr' ? [n] : n.children.filter(tag).filter((x) => x.name === 'tr')));
+      .flatMap((n) => (n.tagName === 'tr' ? [n] : n.childNodes.filter(tag).filter((x) => x.tagName === 'tr')));
     const cells = rows.map((row) =>
-      row.children
+      row.childNodes
         .filter(tag)
-        .filter((c) => c.name === 'td' || c.name === 'th')
+        .filter((c) => c.tagName === 'td' || c.tagName === 'th')
         .map((c) => {
-          if (Number(c.attribs.colspan) > 1 || Number(c.attribs.rowspan) > 1) unsupported = true;
+          if (c.attrs.some(({ name, value }) => /^(colspan|rowspan)$/.test(name) && Number(value) > 1)) unsupported = true;
           return children(c, depth + 2)
             .trim()
             .replace(/\n+/g, '<br>')
@@ -82,9 +91,10 @@ function convert(html: string) {
   }
   function visit(node: Node, depth: number): string {
     if (depth > 100) throw new TapdError('描述嵌套过深，请在 TAPD 中编辑描述。');
-    if (node.type === 'text') return escaped(publicLabel(node.data.replaceAll('\u00a0', ' ').replace(/\r\n?/g, '\n')));
-    if (!tag(node) || hidden.has(node.name)) return '';
-    const { name, attribs: a } = node;
+    if (dom.isTextNode(node)) return escaped(publicLabel(node.value.replaceAll('\u00a0', ' ').replace(/\r\n?/g, '\n')));
+    if (!tag(node) || hidden.has(node.tagName)) return '';
+    const name = node.tagName;
+    const a = Object.fromEntries(node.attrs.map(({ name, value }) => [name, value]));
     if (name === 'br') return '\n';
     if (name === 'hr') return block('---');
     if (name === 'img') {
@@ -100,9 +110,9 @@ function convert(html: string) {
     if (name === 'ul' || name === 'ol') {
       let i = Number(a.start) || 1;
       return block(
-        node.children
+        node.childNodes
           .filter(tag)
-          .filter((x) => x.name === 'li')
+          .filter((x) => x.tagName === 'li')
           .map((li) => {
             const marker = name === 'ol' ? i++ + '. ' : '- ';
             return (
@@ -116,7 +126,7 @@ function convert(html: string) {
       );
     }
     if (name === 'pre' || name === 'code') {
-      const text = publicLabel(DomUtils.textContent(node));
+      const text = publicLabel(codeText(node, depth));
       const fence = tick.repeat(
         Math.max(name === 'pre' ? 3 : 1, ...(text.match(/\x60+/g) ?? []).map((s) => s.length + 1)),
       );
@@ -152,7 +162,7 @@ function convert(html: string) {
     if (mark && content.trim()) return content.replace(/^(\s*)([\s\S]*?)(\s*)$/, '$1' + mark + '$2' + mark + '$3');
     return content;
   }
-  const markdown = tree.children
+  const markdown = tree.childNodes
     .map((node) => track(node, 0))
     .join('')
     .trim()
