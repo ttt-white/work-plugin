@@ -1,6 +1,6 @@
 {
   "name": "work-preview-extension",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "在 Work 内离线预览 Office、PSD、图片和音视频，供宿主与插件共用。",
   "type": "module",
   "scripts": {

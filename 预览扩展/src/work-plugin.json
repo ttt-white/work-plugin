@@ -4,7 +4,7 @@
   "publisher": "local",
   "id": "preview-extension",
   "name": "预览扩展",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "在工作区和其他插件中预览 Office 文档、Photoshop 图层、高清图片和音视频。仅在打开对应文件时加载，全程离线。",
   "execution": "sandboxed-ui",
   "engines": {
