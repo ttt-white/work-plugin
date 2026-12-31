@@ -27,5 +27,8 @@
     "src/**/*.ts",
     "ui/**/*.ts",
     "ui/**/*.tsx"
+  ],
+  "exclude": [
+    "src/web-runtime/runner"
   ]
 }

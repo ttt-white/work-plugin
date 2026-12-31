@@ -1,0 +1,52 @@
+[
+  {
+    "id": "todo-add",
+    "name": "新增待办",
+    "url": "https://demo.playwright.dev/todomvc/",
+    "steps": "在待办输入框中输入 Test\n按下回车键，添加待办事项",
+    "expected": "待办列表中出现一条名为 Test 的未完成任务",
+    "mode": "ai",
+    "script": "const input = page.getByPlaceholder('What needs to be done?')\nawait input.fill('Test')\nawait input.press('Enter')\nconst row = page.getByTestId('todo-item').filter({ hasText: 'Test' })\nawait expect(row).toBeVisible()\nawait expect(row.getByRole('checkbox')).not.toBeChecked()",
+    "egoScript": "await page.snapshot()\nconst input = 'input.new-todo'\nconst add = async (label: string) => {\n  await page.fill(input, label)\n  await page.press(input, 'Enter')\n  await page.waitForSelector('text=\"' + label + '\"')\n}\nawait add('Test')\nassert.ok(await page.evaluate(() => Array.from(document.querySelectorAll('.todo-list li')).some(row => row.textContent.trim() === 'Test' && !row.querySelector('input').checked)))"
+  },
+  {
+    "id": "todo-complete",
+    "name": "完成待办",
+    "url": "https://demo.playwright.dev/todomvc/",
+    "steps": "在待办输入框中输入 Review 并按回车\n勾选 Review 左侧的复选框",
+    "expected": "Review 已被标记为完成，文字带有删除线，剩余待办数为 0",
+    "mode": "ai",
+    "script": "const input = page.getByPlaceholder('What needs to be done?')\nawait input.fill('Review')\nawait input.press('Enter')\nconst row = page.getByTestId('todo-item').filter({ hasText: 'Review' })\nawait row.getByRole('checkbox').check()\nawait expect(row).toHaveClass(/completed/)\nawait expect(row.getByTestId('todo-title')).toHaveCSS('text-decoration-line', 'line-through')\nawait expect(page.locator('.todo-count')).toContainText('0 items left')",
+    "egoScript": "await page.snapshot()\nconst input = 'input.new-todo'\nconst add = async (label: string) => {\n  await page.fill(input, label)\n  await page.press(input, 'Enter')\n  await page.waitForSelector('text=\"' + label + '\"')\n}\nawait add('Review')\nawait page.click('li:has-text(\"Review\") .toggle >> nth=-1')\nawait page.waitForSelector('li.completed:has-text(\"Review\")')\nassert.ok(await page.evaluate(() => Array.from(document.querySelectorAll('li.completed')).some(row => row.textContent.trim() === 'Review')))"
+  },
+  {
+    "id": "todo-filter",
+    "name": "筛选待办",
+    "url": "https://demo.playwright.dev/todomvc/",
+    "steps": "在待办输入框中输入 Read 并按回车\n再输入 Write 并按回车\n勾选 Read 左侧的复选框\n点击底部的 Active 筛选项",
+    "expected": "当前列表仅显示 Write，已完成的 Read 不在列表中",
+    "mode": "ai",
+    "script": "const input = page.getByPlaceholder('What needs to be done?')\nfor (const task of ['Read', 'Write']) {\n  await input.fill(task)\n  await input.press('Enter')\n}\nconst rows = page.getByTestId('todo-item')\nawait rows.filter({ hasText: 'Read' }).getByRole('checkbox').check()\nawait page.getByRole('link', { name: 'Active' }).click()\nawait expect(rows).toHaveCount(1)\nawait expect(rows).toHaveText('Write')",
+    "egoScript": "await page.snapshot()\nconst input = 'input.new-todo'\nconst add = async (label: string) => {\n  await page.fill(input, label)\n  await page.press(input, 'Enter')\n  await page.waitForSelector('text=\"' + label + '\"')\n}\nawait add('Read')\nawait add('Write')\nawait page.click('li:has-text(\"Read\") .toggle >> nth=-1')\nawait page.click('role:link[name=\"Active\"]')\nawait page.waitForFunction(() => location.hash.includes('active'))\nconst visible = await page.evaluate(() => Array.from(document.querySelectorAll('.todo-list li')).filter(row => row.getClientRects().length).map(row => row.textContent.trim()))\nassert.ok(visible.includes('Write') && !visible.includes('Read'))"
+  },
+  {
+    "id": "web-form",
+    "name": "表单填写",
+    "url": "https://www.selenium.dev/selenium/web/web-form.html",
+    "steps": "在 Text input 中输入 Test\n在 Dropdown (select) 中选择 Two\n点击 Submit 提交表单",
+    "expected": "页面显示 Form submitted 和 Received!",
+    "mode": "ai",
+    "script": "await page.locator('#my-text-id').fill('Test')\nawait page.locator('select[name=\"my-select\"]').selectOption({ label: 'Two' })\nawait page.getByRole('button', { name: 'Submit' }).click()\nawait expect(page.getByRole('heading')).toHaveText('Form submitted')\nawait expect(page.getByText('Received!', { exact: true })).toBeVisible()",
+    "egoScript": "await page.snapshot()\nawait page.fill('#my-text-id', 'Test')\nawait page.selectOption('select[name=\"my-select\"]', { label: 'Two' })\nawait page.click('role:button[name=\"Submit\"]')\nawait page.waitForSelector('text=\"Received!\"')\nassert.ok(await page.evaluate(() => document.body.innerText.includes('Form submitted')))"
+  },
+  {
+    "id": "checkboxes",
+    "name": "复选框操作",
+    "url": "https://the-internet.herokuapp.com/checkboxes",
+    "steps": "勾选 checkbox 1\n取消勾选 checkbox 2",
+    "expected": "第一个复选框已选中，第二个复选框未选中",
+    "mode": "ai",
+    "script": "const boxes = page.getByRole('checkbox')\nawait boxes.nth(0).check()\nawait boxes.nth(1).uncheck()\nawait expect(boxes.nth(0)).toBeChecked()\nawait expect(boxes.nth(1)).not.toBeChecked()",
+    "egoScript": "await page.snapshot()\nawait page.click('role:checkbox >> nth=0')\nawait page.click('role:checkbox >> nth=1')\nconst states = await page.evaluate(() => Array.from(document.querySelectorAll('input[type=checkbox]'), box => box.checked))\nassert.deepEqual(states, [true, false])"
+  }
+]

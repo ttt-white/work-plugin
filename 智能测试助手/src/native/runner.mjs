@@ -60,9 +60,9 @@ async function draftAction(page, action, param) {
   return unfinished(labels[action] || '网页操作');
 }
 
-async function execute({ modules, dir, request, choice, video }) {
-  const runtime = engine(modules);
-  const { trial, browser: mode } = request;
+async function execute({ runtime:configuration, dir, request, choice, video }) {
+  const runtime = engine(configuration);
+  const { trial, browser: mode, screenshotPolicy = 'all' } = request;
   const script = !!trial.script;
   const capture = join(dir, 'capture');
   let recording, videoStarted, videoMs = 0, videoError, stage = '浏览器', seq = 0, tokens = 0, replans = 0;
@@ -76,7 +76,7 @@ async function execute({ modules, dir, request, choice, video }) {
       frame.x = point[0] / 1920;
       frame.y = point[1] / 1080;
     }
-    if (page && !page.isClosed() && !signal.aborted) {
+    if ((screenshotPolicy === 'all' || failed) && page && !page.isClosed() && !signal.aborted) {
       try {
         const bytes = await page.screenshot({ type:'jpeg', quality:72, timeout:4000 });
         await writeFile(join(dir, frame.seq + '.jpg'), bytes, { mode:0o600 });
@@ -115,7 +115,7 @@ async function execute({ modules, dir, request, choice, video }) {
       await step('脚本复跑与断言', at);
     } else {
       stage = '模型';
-      const { PlaywrightAgent } = runtime.require('./midscene.cjs');
+      const { PlaywrightAgent } = runtime.require('@midscene/web/playwright/agent');
       const limit = trial.replanningLimit ?? 16;
       agent = new PlaywrightAgent(page, { ...modelOptions(choice, signal), cache:false, generateReport:false, autoPrintReportMsg:false,
         replanningCycleLimit:limit || Infinity, onLLMUsage: (usage) => { tokens += Number(usage.total_tokens || usage.totalTokens || 0); } });

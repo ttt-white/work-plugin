@@ -130,7 +130,11 @@ try {
     [main, 20],
     [panel, 16],
   ]) {
-    const mark = surface.locator('main > header img[aria-hidden="true"][alt=""]');
+    const mark = surface.locator('header img[aria-hidden="true"][alt=""]').first();
+    await mark.waitFor({ state: 'attached' }).catch(async (error) => {
+      process.stderr.write(JSON.stringify({ errors, body: await surface.locator('body').innerText() }) + '\n');
+      throw error;
+    });
     const dimensions = await mark.evaluate(async (image) => {
       await image.decode();
       return [image.src.startsWith('data:image/svg+xml'), image.width, image.height];

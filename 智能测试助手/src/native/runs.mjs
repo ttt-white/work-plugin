@@ -62,6 +62,8 @@ export class Runs {
   preview(request, library, model, owner) {
     const { trial, browser, workers, environmentID } = request;
     if (!trial || workers !== 1 || !['headed','headless'].includes(browser) || environmentID !== 'original') throw Error('请先检查试跑参数。');
+    const screenshotPolicy = request.screenshotPolicy === undefined ? 'all' : request.screenshotPolicy;
+    if (!['all','failure'].includes(screenshotPolicy)) throw Error('截图方式无效。');
     validateTask(trial);
     const limit = trial.replanningLimit ?? 16;
     if (!Number.isSafeInteger(limit) || limit < 0) throw Error('重规划轮数无效。');
@@ -72,13 +74,15 @@ export class Runs {
         throw Error('请先用相同任务和浏览器通过 AI 试跑。');
       if (typeof trial.script !== 'string' || !/\bexpect\s*(?:\.(?:soft|poll)\s*)?\(/.test(trial.script)) throw Error('请先补充脚本断言。');
     } else if (!model) throw Error('请先配置测试模型。');
+    if (!script && !this.runtime.status().midscene) throw Error('请先在「运行环境」中准备 Midscene。');
     this.runtime.executable(browser, library.video);
     const previewId = randomUUID();
     const now = Date.now();
     for (const [id, p] of this.previews) if (p.expires < now) this.previews.delete(id);
     if (this.previews.size >= 32) this.previews.delete(this.previews.keys().next().value);
+    request = { ...request, trial:{ ...trial }, screenshotPolicy };
     this.previews.set(previewId, { request, model, owner, revision:library.revision, expires:now + 600000 });
-    return { previewId, total:1, script, video:library.video, plan:{ workers, browser, model, replanningLimit:script ? undefined : limit,
+    return { previewId, total:1, script, video:library.video, screenshotPolicy, plan:{ workers, browser, model, screenshotPolicy, replanningLimit:script ? undefined : limit,
       cases:[{ url:trial.url, version:digest(JSON.stringify(request)).slice(0,12), usesAI:!script, mode:script ? 'script' : 'ai' }] } };
   }
   start({ requestId, previewId }, library, choice, owner, closed) {
@@ -90,11 +94,12 @@ export class Runs {
     if (!preview || preview.expires < Date.now() || preview.owner !== owner || preview.revision !== library.revision) throw Error('预览已失效，请重新核对。');
     if (this.current) throw Error('当前项目正在执行，请先等待完成或停止。');
     const { request, model } = preview;
-    const { browser, trial } = request;
+    const { browser, trial, screenshotPolicy } = request;
     if (!trial.script && (!choice || model !== (choice.ref || choice.model))) throw Error('模型已变更，请重新核对。');
+    if (!trial.script && !this.runtime.status().midscene) throw Error('请先在「运行环境」中准备 Midscene。');
     this.runtime.executable(browser, library.video);
     const row = { rowId:randomUUID(), status:'running', mode:trial.script ? 'script' : 'ai', index:0 };
-    const run = { runId, name:Array.from(trial.steps.split('\n')[0]).slice(0,48).join(''), status:'running', browser, model, started:Date.now(),
+    const run = { runId, name:Array.from(trial.steps.split('\n')[0]).slice(0,48).join(''), status:'running', browser, model, screenshotPolicy, started:Date.now(),
       rows:[row], total:1, last:'启动浏览器' };
     const record = { run, input:fingerprint(request), items:[] };
     const cwd = join(dir, 'work');
@@ -146,7 +151,7 @@ export class Runs {
         if (Number.isFinite(message.replans)) row.replans = message.replans;
       });
       child.once('error', finish).once('close', finish);
-      child.send({ dir, modules:this.runtime.modules, request, choice:trial.script ? undefined : choice, video:library.video });
+      child.send({ dir, runtime:this.runtime.snapshot(), request, choice:trial.script ? undefined : choice, video:library.video });
       timeout = setTimeout(() => this.cancel(true), 180000).unref();
     } catch { child?.kill(); finish(); }
     return { runId };

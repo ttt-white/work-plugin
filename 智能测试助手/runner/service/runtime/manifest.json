@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "node": 24,
+  "playwright": "1.66.1",
+  "midscene": "1.21.2",
+  "base": "4.3.3-17.4.2"
+}

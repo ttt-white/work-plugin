@@ -5,6 +5,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { chromium, webkit } from 'playwright';
 import { fixture, methods, sampleCode } from './fixture.mjs';
 import { sandbox } from './sandbox.mjs';
+import { previewData } from './web/fixture.mjs';
 
 const button = (frame, name) => frame.getByRole('button', { name, exact: true });
 const click = async (frame, name) => button(frame, name).click();
@@ -26,6 +27,7 @@ const start = async (frame) => {
 async function drawer(frame, width = 560) {
   const panel = frame.locator('[data-panel-surface="drawer"][data-state="open"]');
   await panel.waitFor();
+  await panel.evaluate((node) => Promise.all(node.getAnimations().map((animation) => animation.finished.catch(() => {}))));
   const size = await panel.evaluate((node) => [node.offsetWidth, innerWidth]);
   assert.equal(size[0], Math.min(width, size[1]));
   assert.equal(await panel.getAttribute('data-side'), 'right');
@@ -41,6 +43,24 @@ async function dimensions(frame) {
     JSON.stringify(widths),
   );
 }
+function combinedFixture() {
+  const f = fixture({ slow: true }), web = previewData();
+  const handlers = {
+    ...web.methods,
+    'work.setProjectSwitchBlocked': () => true,
+    'work.enableProjectUpdates': () => true,
+  };
+  for (const method of Object.keys(handlers)) f.available.add(method);
+  f.intercept = (method, args) => handlers[method]?.(args);
+  return { f, web, handlers };
+}
+async function until(check) {
+  const started = Date.now();
+  while (!check()) {
+    if (Date.now() - started > 3500) throw Error('等待宿主状态超时');
+    await wait(20);
+  }
+}
 for (const engine of [chromium, webkit]) {
   describe(engine.name() + ' · Work 安装包', () => {
     let browser;
@@ -50,7 +70,119 @@ for (const engine of [chromium, webkit]) {
     after(async () => {
       await browser?.close();
     });
-    test('22 步回放仅滚动列表，定位失败和尺寸变化后当前步仍完整可见', async (t) => {
+    test('合并入口在 320、900、1440px 切换保留两份草稿，隐藏草稿持续拦截项目切换', async (t) => {
+      for (const width of [320, 900, 1440]) {
+        const { f } = combinedFixture();
+        const { frame, emit, shot } = await mounted(t, browser, f, { width, height: 850 });
+        const guard = () => f.calls.filter((call) => call.method === 'work.setProjectSwitchBlocked').at(-1)?.args.blocked;
+        await click(frame, '填入示例');
+        const prompt = '保留快速试跑草稿 ' + width;
+        await frame.locator('#prompt').fill(prompt);
+        await visible(frame, '草稿已保存');
+        await tab(frame, '用例与回归');
+        const name = frame.getByRole('textbox', { name: '用例名称', exact: true });
+        await name.waitFor();
+        const title = '保留回归用例草稿 ' + width;
+        await name.fill(title);
+        await until(() => guard() === true);
+        await dimensions(frame);
+        await shot(engine.name() + '-merged-' + width);
+        await tab(frame, '快速试跑');
+        assert.equal(await frame.locator('#prompt').inputValue(), prompt);
+        await until(() => guard() === true);
+        await dimensions(frame);
+        await tab(frame, '用例与回归');
+        assert.equal(await name.inputValue(), title);
+        await click(frame, '保存用例');
+        await until(() => guard() === false);
+        await click(frame, '测试设置');
+        await drawer(frame);
+        const budget = frame.getByRole('spinbutton', { name: '每月 Token 提醒额度', exact: true });
+        await budget.fill('123');
+        await until(() => guard() === true);
+        await emit('visibility.changed', { visible: false });
+        await frame.getByRole('dialog').waitFor({ state: 'hidden' });
+        await emit('visibility.changed', { visible: true });
+        await drawer(frame);
+        assert.equal(await budget.inputValue(), '123');
+        await until(() => guard() === true);
+        await frame.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).click();
+        await until(() => guard() === false);
+        await dimensions(frame);
+      }
+    });
+    test('切换模式只轮询当前工作区，整页隐藏后两个模式停止读取', async (t) => {
+      const { f, web } = combinedFixture();
+      web.run.status = 'running';
+      const { frame, emit } = await mounted(t, browser, f);
+      const count = (prefix) => f.calls.filter((call) => call.method.startsWith(prefix)).length;
+      await click(frame, '填入示例');
+      await start(frame);
+      await visible(frame, '运行中');
+      await tab(frame, '用例与回归');
+      await frame.getByRole('textbox', { name: '用例名称', exact: true }).waitFor();
+      await wait(120);
+      const trial = count('trial.runs.get'), webBefore = count('testing.reports.list');
+      await wait(1250);
+      assert.equal(count('trial.runs.get'), trial);
+      assert.ok(count('testing.reports.list') > webBefore);
+      await tab(frame, '快速试跑');
+      await visible(frame, '运行中');
+      await wait(120);
+      const webHidden = count('testing.reports.list'), trialBefore = count('trial.runs.get');
+      await wait(1250);
+      assert.equal(count('testing.reports.list'), webHidden);
+      assert.ok(count('trial.runs.get') > trialBefore);
+      await emit('visibility.changed', { visible: false });
+      await wait(120);
+      const hidden = f.calls.length;
+      await wait(1250);
+      assert.equal(f.calls.length, hidden);
+      assert.equal(f.starts, 1);
+    });
+    test('回归证据使用共享录屏播放器，切换模式和隐藏页面释放播放会话', async (t) => {
+      const { f, web, handlers } = combinedFixture();
+      for (const row of web.run.rows) row.hasVideo = true;
+      const png = readFileSync(new URL('../ui/example/done.png', import.meta.url)).toString('base64');
+      handlers['testing.replay.list'] = () => ({ videoStarted: 1000, items: [
+        { seq: 1, title: '录屏步骤', status: 'passed', source: 'playwright', at: 4100, duration: 5000 },
+      ] });
+      handlers['testing.video.read'] = () => ({ total: 20000, token: 'web-recording', done: false, parts: [
+        { time: 5100, data: png, complete: true },
+        { time: 19000, data: png, complete: true },
+      ] });
+      handlers['testing.video.close'] = () => true;
+      f.available.add('testing.video.read');
+      f.available.add('testing.video.close');
+      const { frame, emit } = await mounted(t, browser, f);
+      const videoCalls = (method) => f.calls.filter((call) => call.method === method);
+      await tab(frame, '用例与回归');
+      await click(frame, '执行证据');
+      await click(frame, '从此步播放视频');
+      await frame.getByAltText('连续录屏画面').waitFor();
+      assert.equal(videoCalls('testing.video.read')[0].args.offsetMs, 5100);
+      assert.equal(await button(frame, '导出视频').count(), 0);
+      await click(frame, '放大录屏');
+      await drawer(frame, 800);
+      await tab(frame, '快速试跑').catch(async () => {
+        await click(frame.getByRole('dialog'), '返回回放');
+        await tab(frame, '快速试跑');
+      });
+      await until(() => videoCalls('testing.video.close').length >= 1);
+      const hiddenReads = videoCalls('testing.video.read').length;
+      await wait(100);
+      assert.equal(videoCalls('testing.video.read').length, hiddenReads);
+      await tab(frame, '用例与回归');
+      await frame.getByAltText('连续录屏画面').waitFor();
+      const closed = videoCalls('testing.video.close').length;
+      await emit('visibility.changed', { visible: false });
+      await until(() => videoCalls('testing.video.close').length > closed);
+      await frame.getByRole('dialog').waitFor({ state: 'hidden' });
+      const pageHiddenReads = videoCalls('testing.video.read').length;
+      await wait(100);
+      assert.equal(videoCalls('testing.video.read').length, pageHiddenReads);
+    });
+    test('22 步回放定位失败和尺寸变化后当前步完整可见，窄窗口上下布局', async (t) => {
       const image =
         'data:image/png;base64,' + readFileSync(new URL('../ui/example/done.png', import.meta.url)).toString('base64');
       const items = Array.from({ length: 22 }, (_, i) => ({
@@ -74,9 +206,10 @@ for (const engine of [chromium, webkit]) {
       await click(frame, '填入示例');
       await start(frame);
       await visible(frame, '19 / 22');
-      await frame.locator('article img').waitFor();
+      await frame.getByRole('img', { name: '检查待办列表', exact: true }).waitFor();
       const list = frame.getByRole('list', { name: '执行步骤' });
       async function checkStep() {
+        await list.scrollIntoViewIfNeeded();
         await frame.waitForFunction(() => {
           const list = document.querySelector('article ol');
           const current = list?.querySelector('[aria-current="step"]');
@@ -90,11 +223,22 @@ for (const engine of [chromium, webkit]) {
             box.bottom <= innerHeight + 1
           );
         });
-        assert.equal(await frame.locator('article').evaluate((el) => el.scrollTop), 0);
+        const areas = await frame.locator('.replay-workbench').evaluate((el) => {
+          const stage = el.querySelector('.replay-stage').getBoundingClientRect();
+          const report = el.querySelector('.replay-report').getBoundingClientRect();
+          const picture = el.querySelector('.replay-picture').getBoundingClientRect();
+          const controls = el.querySelector('[aria-label="播放控制"]').getBoundingClientRect();
+          return { stacked: report.top >= stage.bottom, separate: picture.bottom <= controls.top + 1, pictureHeight: picture.height };
+        });
+        assert.ok(areas.separate, JSON.stringify(areas));
+        assert.ok(areas.pictureHeight >= 100, JSON.stringify(areas));
         await dimensions(frame);
       }
       await checkStep();
       await shot(engine.name() + '-steps-19');
+      await click(frame, '定位第 22 步 · 检查待办列表');
+      await visible(frame, '22 / 22');
+      assert.equal(await button(frame, '定位第 22 步 · 检查待办列表').getAttribute('aria-pressed'), 'true');
       await list.evaluate((el) => {
         el.scrollTop = 0;
       });
@@ -181,11 +325,12 @@ for (const engine of [chromium, webkit]) {
       await button(frame, '重读步骤').waitFor();
       await click(frame, '播放视频');
       await frame.getByAltText('连续录屏画面').waitFor();
-      await click(frame, '全屏播放');
+      await click(frame, '放大录屏');
       const dialog = frame.getByRole('dialog', { name:'连续录屏' });
       await dialog.waitFor();
-      assert.equal(await dialog.getAttribute('data-panel-surface'), null);
-      await click(frame, '退出全屏');
+      assert.equal(await dialog.getAttribute('data-panel-surface'), 'drawer');
+      await drawer(frame, 800);
+      await click(dialog, '退出放大');
       await click(frame, '关闭录屏');
       broken = false;
       await click(frame, '重读步骤');
@@ -375,8 +520,8 @@ for (const engine of [chromium, webkit]) {
       await click(frame, '放大截图');
       const preview = frame.getByRole('dialog', { name: /第 4 步/ });
       await preview.waitFor();
-      assert.equal(await frame.locator('[data-panel-surface="drawer"]').count(), 0);
-      assert.deepEqual(await preview.boundingBox(), { x: 0, y: 0, width: 1200, height: 823 });
+      await drawer(frame, 800);
+      assert.deepEqual(await preview.boundingBox(), { x: page.viewportSize().width - 800, y: 0, width: 800, height: 823 });
       assert.ok((await preview.getByRole('img').boundingBox()).width > thumbnail.width);
       await shot(engine.name() + '-screenshot-expanded');
       await page.keyboard.press('Escape');
@@ -468,6 +613,7 @@ for (const engine of [chromium, webkit]) {
       await frame.getByRole('button', { name: /脚本复跑 V1/ }).click();
       await visible(frame, '历史记录 · 只读');
       await click(frame, '返回当前任务');
+      await click(frame, '展开任务设置');
       await frame.locator('#outcome').fill('其他条件');
       await tab(frame, /脚本草稿/);
       assert.equal(await button(frame, '复跑脚本').isDisabled(), true);
@@ -488,6 +634,7 @@ for (const engine of [chromium, webkit]) {
       f.available.delete('work.openTask');
       f.available.delete('testing.drafts.importSelection');
       await emit('host.methodsChanged', [...f.available]);
+      await click(frame, '展开任务设置');
       await visible(frame, '粘贴需求');
       await tab(frame, /脚本草稿/);
       await click(frame, '另存用例');
@@ -731,6 +878,7 @@ for (const engine of [chromium, webkit]) {
         if (method === 'trial.runs.get') {
           const run = structuredClone(f.runs.get(args.runId));
           run.rows[0].tokens = 0;
+          run.tokens = 0;
           return run;
         }
       };
@@ -738,7 +886,7 @@ for (const engine of [chromium, webkit]) {
       await click(frame, '填入示例');
       await start(frame);
       await visible(frame, '截图不可用，仍可查看执行步骤。');
-      await visible(frame, '用量未知');
+      await frame.getByText(/^用量未知(?: · 重规划 \d+ 次)?$/).waitFor();
       await visible(frame, '已记录步骤');
       await tab(frame, /脚本草稿/);
       await click(frame, '重新读取');

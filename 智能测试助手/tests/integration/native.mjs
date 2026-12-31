@@ -12,7 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { randomBytes } from 'node:crypto';
 import { buffer } from 'node:stream/consumers';
 import { activate } from '../../dist/worker.mjs';
-import { digest, engine, installEngine, startInstall } from '../../dist/native/runtime.mjs';
+import { digest, engine, startInstall } from '../../dist/native/runtime.mjs';
 import { Playback } from '../../dist/native/video.mjs';
 import { localSite } from './local-site.mjs';
 
@@ -56,6 +56,14 @@ function setup(dir) {
 // at the exact relative path expected by this locked Playwright release. The
 // real installation CLI and downloader run without touching the user's cache.
 test('普通/无头 Chromium 都包含录制能力，部分缺失时同一操作可修复', async (t) => {
+  // Playwright captures its cache location on the first require. Run this
+  // isolated mirror in a child so later real-browser tests use their own cache.
+  if (process.env.TRIAL_NATIVE_INSTALL_CHILD !== '1') {
+    execFileSync(process.execPath,['--test','--test-name-pattern','^普通/无头 Chromium',import.meta.filename],{
+      cwd:root,env:{ ...process.env,NODE_TEST_CONTEXT:undefined,TRIAL_NATIVE_INSTALL_CHILD:'1' },stdio:'inherit',
+    });
+    return;
+  }
   const dir = fresh(t);
   const cache = join(dir, 'browsers');
   const { yazl } = require('playwright-core/lib/utilsBundle');
@@ -80,8 +88,7 @@ test('普通/无头 Chromium 都包含录制能力，部分缺失时同一操作
     process.env[key] = value;
     t.after(() => { if (old === undefined) delete process.env[key]; else process.env[key] = old; });
   }
-  const runtime = engine(installEngine(dir));
-  assert.equal(typeof runtime.require('./midscene.cjs').PlaywrightAgent, 'function');
+  const runtime = engine({ home:join(dir,'runtime'), discover:false, paths:{ playwright:root } });
   assert.equal(typeof runtime.require('playwright/test').expect, 'function');
   const { registry, registryDirectory } = runtime.require('playwright-core/lib/coreBundle').registry;
   assert.equal(registryDirectory, cache);
@@ -93,7 +100,7 @@ test('普通/无头 Chromium 都包含录制能力，部分缺失时同一操作
     zip.addBuffer(Buffer.from('placeholder'), relative(exe.directory, file).split(sep).join('/'), { mode: 0o755 });
   }
   zip.end();
-  const cli = join(runtime.modules, 'playwright-core', 'cli.js');
+  const cli = join(dirname(require.resolve('playwright-core/package.json')), 'cli.js');
   for (const args of [[], ['--only-shell']]) {
     const plan = execFileSync(process.execPath, [cli, 'install', 'chromium', ...args, '--dry-run'], { cwd: dir, encoding: 'utf8' });
     assert.match(plan, /playwright ffmpeg /i);
@@ -138,9 +145,10 @@ test('普通/无头 Chromium 都包含录制能力，部分缺失时同一操作
   assert.equal(urls.filter((url) => /ffmpeg/.test(url)).length, 3);
 });
 
-test('内置浏览器真实试跑、回放、复跑、录屏保留策略和项目隔离', { timeout: 90000 }, async (t) => {
+test('外部浏览器真实试跑、回放、复跑、录屏保留策略和项目隔离', { timeout: 90000 }, async (t) => {
   const dir = fresh(t);
-  const { web, origin, counts } = await localSite();
+  const fixture = {};
+  const { web, origin, counts } = await localSite(fixture);
   t.after(() => web.close());
   const host = setup(dir);
   const { call } = host;
@@ -151,7 +159,8 @@ test('内置浏览器真实试跑、回放、复跑、录屏保留策略和项�
   const runDir = (runId) => join(projectDir, 'runs', runId);
   const options = { url: origin + '/', steps: '在待办事项中添加「准备周报」，按回车提交。', expected: '待办列表中出现「准备周报」' };
   const browser = process.env.TRIAL_TEST_HEADED === '1' ? 'headed' : 'headless';
-  const request = (trial = options) => ({ trial, workers: 1, browser, environmentID: 'original' });
+  const request = (trial = options, screenshotPolicy) => ({ trial, workers: 1, browser, environmentID: 'original',
+    ...(screenshotPolicy === undefined ? {} : { screenshotPolicy }) });
   const preview = (task) => call('runs.preview', { request: task });
   const update = async (name, values) => {
     const { revision } = await call('assets.list');
@@ -159,7 +168,9 @@ test('内置浏览器真实试跑、回放、复跑、录屏保留策略和项�
   };
   const policy = (video) => update('video.set', { video });
   const run = async (task, beforeWait) => {
-    const { previewId } = await preview(task);
+    const { previewId, screenshotPolicy, plan } = await preview(task);
+    assert.equal(screenshotPolicy, task.screenshotPolicy ?? 'all');
+    assert.equal(plan.screenshotPolicy, screenshotPolicy);
     const id = requestId();
     const launch = { previewId, requestId: id };
     await assert.rejects(call('runs.start', launch, side), /整页/);
@@ -167,12 +178,13 @@ test('内置浏览器真实试跑、回放、复跑、录屏保留策略和项�
     const started = await call('runs.start', launch);
     assert.deepEqual(await call('runs.start', launch), started);
     assert.equal((await call('runs.get', { requestId: id }, side)).runId, started.runId);
-    assert.equal(host.status().active, 1);
+    assert.equal((await host.status()).active, 1);
     await beforeWait?.(started);
     for (let i = 0; i < 600; i++) {
       const result = await call('runs.get', started);
       if (!['running', 'stopping'].includes(result.status)) {
-        assert.equal(host.status().active, 0);
+        assert.equal(result.screenshotPolicy, screenshotPolicy);
+        assert.equal((await host.status()).active, 0);
         const names = readdirSync(runDir(started.runId));
         assert.ok(!names.includes('work') && !names.includes('capture'));
         assert.equal(names.includes('recording.webm'), result.rows[0].hasVideo);
@@ -204,6 +216,7 @@ test('内置浏览器真实试跑、回放、复跑、录屏保留策略和项�
   const aiRef = ref(ai);
   const steps = await call('replay.list', aiRef);
   assert.ok(steps.videoStarted && steps.items.some((item) => item.title === '输入文字'));
+  assert.ok(steps.items.every((item) => item.image));
   const { data } = await call('replay.image', { ...aiRef, seq: 1, offset: 0 });
   assert.equal(Buffer.from(data, 'base64').readUInt16BE(), 0xffd8);
   const { script } = await call('drafts.generated', aiRef);
@@ -304,12 +317,41 @@ test('内置浏览器真实试跑、回放、复跑、录屏保留策略和项�
     assert.equal(cancel.status, 'canceled');
     assert.equal(cancel.rows[0].hasVideo, video === 'all');
   }
-  assert.equal(counts.model, 4);
-  assert.equal((await call('reports.list')).total, 6);
+  for (const video of ['off', 'all']) {
+    await policy(video);
+    for (const failed of [false, true]) {
+      const result = await run(request({ ...source, script:'await page.waitForTimeout(300); expect(true).toBe(' + !failed + ')' }, 'failure'));
+      assert.equal(result.status, failed ? 'failed' : 'passed', result.error);
+      assert.equal(result.rows[0].hasVideo, video === 'all');
+      const replay = await call('replay.list', ref(result));
+      const images = replay.items.filter((item) => item.image);
+      assert.deepEqual(images.map((item) => item.status), failed ? ['failed'] : []);
+      assert.equal(readdirSync(runDir(result.runId)).filter((name) => /^\d+\.jpg$/.test(name)).length, failed ? 1 : 0);
+      await assert.rejects(call('replay.image', { ...ref(result), seq:1, offset:0 }), /截图不可用/);
+      if (failed) {
+        const image = await call('replay.image', { ...ref(result), seq:images[0].seq, offset:0 });
+        assert.equal(Buffer.from(image.data, 'base64').readUInt16BE(), 0xffd8);
+      }
+    }
+  }
+  await policy('off');
+  for (const failed of [false, true]) {
+    counts.plans = counts.added = 0;
+    fixture.failAssertion = failed;
+    const result = await run(request(options, 'failure'));
+    assert.equal(result.status, failed ? 'failed' : 'passed', result.error);
+    assert.equal(result.rows[0].hasVideo, false);
+    const replay = await call('replay.list', ref(result));
+    assert.ok(replay.items.some((item) => item.title === '输入文字'));
+    assert.deepEqual(replay.items.filter((item) => item.image).map((item) => item.status), failed ? ['failed'] : []);
+    assert.equal(readdirSync(runDir(result.runId)).filter((name) => /^\d+\.jpg$/.test(name)).length, failed ? 1 : 0);
+  }
+  assert.equal(counts.model, 12);
+  assert.equal((await call('reports.list')).total, 12);
   await host.drain();
   const resumed = setup(dir);
   t.after(() => resumed.drain());
   assert.equal((await resumed.call('assets.list')).selected, '');
-  assert.equal((await resumed.call('reports.list')).total, 6);
+  assert.equal((await resumed.call('reports.list')).total, 12);
   assert.equal((await resumed.call('runs.get', aiRef)).rows[0].hasVideo, true);
 });

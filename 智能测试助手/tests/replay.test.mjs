@@ -4,6 +4,10 @@ import {
   checkedImage,
   cleanFrames,
   failureIndex,
+  frameOffset,
+  frameAtOffset,
+  filmstripIndices,
+  replayClock,
   fromIndex,
   readReplay,
   timing,
@@ -82,4 +86,26 @@ test('游标分页、乱序与重复步骤；未请求图片、录屏或执行�
   const repeat = await readReplay({ list: async () => ({ items: [one], nextCursor: 0 }) }, ref);
   assert.match(repeat.warning, /分页/);
   await assert.rejects(readReplay({ list: async () => ({ items: [one], rowId: 'B' }) }, ref), /不符/);
+});
+
+test('回放时间轴按录屏起点定位，缺少时间戳时保留步骤顺序', () => {
+  const data = { ...ref, videoStarted: 1000, items: [
+    { seq: 1, title: '打开', at: 1300 }, { seq: 2, title: '填写', at: 2730 },
+    { seq: 3, title: '未计时' }, { seq: 4, title: '验证', at: 5000 },
+  ] };
+  assert.equal(frameOffset(data, 0), 300);
+  assert.equal(frameOffset(data, 1), 1730);
+  assert.equal(frameOffset(data, 2), undefined);
+  assert.equal(frameAtOffset(data, 2000), 1);
+  assert.equal(frameAtOffset(data, 0), 0);
+  assert.equal(frameAtOffset(data, 4500), 3);
+  assert.equal(replayClock(3661000), '1:01:01');
+  assert.equal(replayClock(-1), '00:00');
+  const many = Array.from({ length: 2000 }, (_, i) => ({ seq: i + 1 }));
+  const indices = filmstripIndices(many, 1381);
+  assert.ok(indices.length <= 80);
+  assert.ok(indices.includes(1381));
+  assert.equal(indices[0], 0);
+  assert.equal(indices.at(-1), 1999);
+  assert.deepEqual(filmstripIndices(data.items, 1), [0, 1, 2, 3]);
 });

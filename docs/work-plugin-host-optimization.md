@@ -1,5 +1,7 @@
 # Work 宿主与插件统一优化计划
 
+> 当前网页自动化测试已合并至 [AI 测试助手](../智能测试助手/README.md)。下文保留原审查记录，原插件源码已归档，当前合并版本无需宿主补丁。
+
 更新日期：2026-12-29（本机时区 CST）。
 
 全量功能及权限的后续盘点见[插件功能与统一授权规则](plugin-permissions-and-features.md)，已纳入新增的 Work Bot 插件，共 10 个业务插件及公共 SDK／随手记示例。授权规则确定为按插件及能力统一覆盖 Work 已加入的项目；统一授权的代码与迁移记录列于该文档及[文件权限实施记录](unified-file-permissions.md)。本页“九个插件”、版本与验证数保留为原实施轮次记录，统一授权的最新状态以文件权限实施记录为准。
@@ -43,7 +45,7 @@
 | [Work Bot 计划](../../应用/chat/docs/work-bot-plan.md)、[迁移记录](../../应用/chat/docs/work-bot-migration.md) | 已有消息、派单、交付回传、任务状态及查询机制；插件接入仍有专用适配 | BIZ-01、TASK-01 |
 | [核心功能路线图](../../应用/chat/docs/feature-roadmap.md) | 十项功能均记为已验收，包含待处理、恢复、用量、调试和工作流模板 | TASK-01、SDK-01、TEST-01 复用现有能力 |
 | 九个插件 README | 业务范围、安装方式和兼容条件见第 2 节各插件链接 | 功能矩阵及各业务行动项 |
-| [网页测试宿主](../网页自动化测试/docs/host.md)、[验证记录](../网页自动化测试/docs/verification.md)、[接口测试说明](../接口测试/README.md) | 普通 Work 的编辑包与配套服务运行包有明确区别；独立宿主和补丁具有基线要求 | REL-01、TEST-01 |
+| [网页测试宿主](../.archive/merged-test-web-source/docs/host.md)、[验证记录](../.archive/merged-test-web-source/docs/verification.md)、[接口测试说明](../接口测试/README.md) | 普通 Work 的编辑包与配套服务运行包有明确区别；独立宿主和补丁具有基线要求 | REL-01、TEST-01 |
 | [本机测试宿主](../本机应用测试/docs/host.md)、[验证记录](../本机应用测试/docs/verification.md)、[AI 助手验收](../智能测试助手/tests/VALIDATION.md) | 已有本地联调证据；录屏、运行包、平台和发行验收边界需要按版本核对 | TEST-01、PERF-01 |
 | [共享回放](../shared/replay/README.md) | 已有纯数据协议与按行读取的播放器；当前维护源分散 | SDK-01、TEST-01 |
 | [插件发布流程](../README.md#发布新版本)、[Work 发布流程](../../应用/chat/docs/releasing.md) | 插件包、SDK、接口和应用各自管理版本，目录固定提交与内容哈希 | REL-01、CHAT-01 |
@@ -63,7 +65,7 @@
 | [构建中心](../构建中心/README.md) `build-center` | 0.3.0 | 0.3.0 | 0.2.2 | 1.8.0 / 1.4.0 | trusted-worker |
 | [知识库](../知识库/README.md) `knowledge-base` | 0.7.0 | 0.7.0 | 0.5.1 | 1.10.0 / 1.5.0 | trusted-worker |
 | [接口测试](../接口测试/README.md) `test-api` | 0.1.0 | 0.1.0 | 0.1.0 | 1.6.0 / 1.6.0 | sandboxed-ui |
-| [网页自动化测试](../网页自动化测试/README.md) `test-web` | 0.1.1 | 0.1.1 | 0.1.1 | 1.6.0 / 1.6.0 | sandboxed-ui |
+| [网页自动化测试](../.archive/merged-test-web-source/README.md) `test-web` | 0.1.1 | 0.1.1 | 0.1.1 | 1.6.0 / 1.6.0 | sandboxed-ui |
 | [AI 测试助手](../智能测试助手/README.md) `test-trial` | 0.1.2 | 0.1.2 | 0.1.1 | 1.7.0 / 1.7.0 | sandboxed-ui |
 | [本机应用测试](../本机应用测试/README.md) `test-desktop` | 0.1.1 | 0.1.1 | 0.1.1 | 1.7.0 / 1.7.0 | sandboxed-ui |
 | [开发公共包 / 随手记示例](../插件开发包/README.md) `quick-note` | 示例 1.2.1 | 示例 1.2.1 | 未列入该市场目录 | 示例 1.5.0 / — | sandboxed-ui |

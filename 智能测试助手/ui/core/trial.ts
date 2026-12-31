@@ -1,3 +1,4 @@
+import type { ScreenshotPolicy } from '../shared/evidence-policy.tsx';
 // Keep this module independent of Test's MyGo bindings and the UI.
 export type Browser = 'headed' | 'headless';
 export type Task = { url: string; steps: string; expected: string };
@@ -8,6 +9,7 @@ export type Form = {
   browser: Browser;
   planning: 'project' | 'custom' | 'unlimited';
   rounds: string;
+  screenshotPolicy: ScreenshotPolicy;
 };
 export type Input = Task & { browser: Browser; replanningLimit?: number };
 export type Format = 'script' | 'yaml';
@@ -26,8 +28,9 @@ export type Launch = {
   workers: 1;
   browser: Browser;
   environmentID: 'original';
+  screenshotPolicy: ScreenshotPolicy;
 };
-export const emptyForm: Form = { address: '', prompt: '', outcome: '', browser: 'headed', planning: 'project', rounds: '' };
+export const emptyForm: Form = { address: '', prompt: '', outcome: '', browser: 'headed', planning: 'project', rounds: '', screenshotPolicy: 'all' };
 export const newDraft = (): Draft => ({
   form: { ...emptyForm },
   script: { text: '', version: 1 },
@@ -114,7 +117,7 @@ export function makeRequest(draft: Draft, verify: boolean): Launch {
     trial.script = text;
     trial.trialRunID = source.runId;
   } else if (replanningLimit !== undefined) trial.replanningLimit = replanningLimit;
-  return { trial, workers: 1, browser, environmentID: 'original' };
+  return { trial, workers: 1, browser, environmentID: 'original', screenshotPolicy: draft.form.screenshotPolicy ?? 'all' };
 }
 export function editScript(script: Script, text: string): Script {
   if (script.text === text) return script;

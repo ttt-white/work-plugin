@@ -1,8 +1,9 @@
+import { WebService, webMethods } from './native/web-service.mjs';
 import { randomUUID } from 'node:crypto';
 import { basename, join } from 'node:path';
 import { constants, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { choices, customModel, resolveChoice } from './native/models.mjs';
-import { digest, engine, installEngine, startInstall } from './native/runtime.mjs';
+import { digest, engine, startInstall } from './native/runtime.mjs';
 import { read, Runs, validateTask, write } from './native/runs.mjs';
 import { Playback } from './native/video.mjs';
 
@@ -95,12 +96,14 @@ export function activate(work) {
   const { service } = work;
   if (!service?.dataDirectory) throw Error('请在 Work 中启用并信任本机运行服务。');
   const projects = new Map();
+  let web;
   let runtime, player, job, draining = !!service.draining;
   const active = () => [...projects.values()].filter((project) => project.runs.current).length + Number(job?.job.status === 'running');
-  service.status(() => ({ active:active() }));
+  service.status(async () => ({ active:active() + (await web?.activity() || 0) }));
   service.onDrain(async () => {
     draining = true;
     player?.dispose();
+    await web?.stop();
     job?.cancel();
     const pending = [job?.finished];
     for (const project of projects.values()) {
@@ -124,8 +127,7 @@ export function activate(work) {
     if (q.workspaceId && q.workspaceId !== id) throw Error('项目已变更，请重新核对。');
     signal.throwIfAborted();
     if (name === 'access') return { supported:true, granted:true };
-    runtime ??= engine(installEngine(service.dataDirectory));
-    player ??= new Playback(runtime.decoder());
+    runtime ??= engine();
     if (!projects.has(id)) projects.set(id, projectState(service.dataDirectory, id, runtime));
     const project = projects.get(id);
     const { library, runs } = project;
@@ -139,7 +141,7 @@ export function activate(work) {
     switch (name) {
       case 'runtime.status': return runtime.status();
       case 'runtime.ensure': {
-        if (job?.job.status === 'running') throw Error('正在准备 Chromium，请等待当前任务完成。');
+        if (job?.job.status === 'running') throw Error('正在准备运行组件，请等待当前任务完成。');
         job = startInstall(runtime, q.component, () => {});
         project.job = job;
         return job.job;
@@ -205,11 +207,20 @@ export function activate(work) {
       }
       case 'video.read': {
         const record = runs.row(q);
+        player ??= new Playback(runtime.decoder());
         return player.read(owner, runs.file(record, 'recording.webm'), record.videoMs, q, signal);
       }
-      case 'video.close': player.close(owner, q.token); return true;
+      case 'video.close': player?.close(owner, q.token); return true;
       case 'video.export': return exportFile(work, q, runs, true, signal);
     }
   }
+  for (const name of [...webMethods,'review.confirm','review.cancel','detach']) work.panels.handle('web.'+name, async (input,context) => {
+    if (draining || !work.grantedCapabilities.includes('storage:own')) throw Error('请允许插件使用私有存储并信任运行服务。');
+    const workspace = await work.host.call('workspace.readContext');
+    context.signal.throwIfAborted();
+    if (!workspace?.workspaceId) throw Error('请先打开 Work 项目。');
+    web ??= new WebService(join(service.dataDirectory,'web'));
+    return web.request(name,input || {},workspace.workspaceId,context);
+  });
   for (const name of methods) work.panels.handle('trial.' + name, (input, context) => handle(name, input, context));
 }

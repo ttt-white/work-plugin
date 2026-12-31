@@ -1,3 +1,4 @@
+import type { ScreenshotPolicy } from '../shared/evidence-policy.tsx';
 import type { JSONValue, PanelAPI } from '../../src/sdk.ts';
 import type { ReplayClient, ReplayPage, RowRef } from '../shared/contracts/replay.ts';
 import { checkedImage, statusText } from '../shared/replay/timeline.ts';
@@ -32,7 +33,9 @@ export type Preview = {
   total: number;
   script: boolean;
   video?: string;
+  screenshotPolicy: ScreenshotPolicy;
   plan: {
+    screenshotPolicy: ScreenshotPolicy;
     browser: Browser;
     workers: number;
     model?: string;
@@ -85,6 +88,7 @@ export type Library = {
 };
 export type Runtime = {
   tools: boolean;
+  components?: { id: string; name: string; minimumVersion: string; version: string; path: string; source: 'local' | 'shared'; status: 'ready' | 'missing' | 'update' }[];
   node?: number | string;
   nodeVersion?: string;
   playwright?: string;
@@ -128,7 +132,9 @@ export const launchRejected = (err: unknown) =>
 export const getComponent = (browser: Browser) => (browser === 'headed' ? 'chromium' : 'chromium-headless-shell');
 export function nextComponent(runtime: Runtime | undefined, browser: Browser, video?: VideoPolicy, playback = false) {
   const key = getComponent(browser);
-  if (!runtime?.tools) return key;
+  if (!runtime) return '';
+  if (!runtime.playwright || runtime.components?.some((item) => item.id === 'playwright' && item.status !== 'ready')) return 'playwright';
+  if (!runtime.midscene || runtime.components?.some((item) => item.id === 'midscene' && item.status !== 'ready')) return 'midscene';
   const available = runtime.browsers;
   if (!available?.[key] && !(available?.chrome || available?.msedge || (browser === 'headless' && available?.chromium)))
     return key;
@@ -197,6 +203,8 @@ export function checkPreview(p: Preview, request: Launch) {
     row.usesAI !== !script ||
     row.mode !== (script ? 'script' : 'ai') ||
     p.script !== script ||
+    p.screenshotPolicy !== request.screenshotPolicy ||
+    p.plan.screenshotPolicy !== request.screenshotPolicy ||
     (request.trial.replanningLimit !== undefined && p.plan.replanningLimit !== request.trial.replanningLimit)
   )
     throw Error('执行预览与本次输入不一致，已阻止运行。请重新核对。');

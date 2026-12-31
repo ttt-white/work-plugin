@@ -56,16 +56,15 @@ node --test scripts/build.test.mjs scripts/catalog.test.mjs
 | TAPD | [研发协作/dist](../研发协作/dist/) |
 | 预览扩展 | [预览扩展/dist](../预览扩展/dist/) |
 | AI 测试助手 | [智能测试助手/dist](../智能测试助手/dist/) |
-| 网页自动化测试 | [网页自动化测试/dist](../网页自动化测试/dist/) |
 | 终端 | [终端/dist](../终端/dist/) |
 
 `work-plugin/` 是本地参考包，不参与插件构建。同步或构建前从该目录校验 `work-ui.json` 中的基础文件。插件清单须显式声明 `manifestVersion: 0`、`pluginApi: 0` 和 `engines.work: ">=0.1.0"`。
 
-只交付 macOS arm64 与 Windows x64 的单架构安装包。终端当前仅实现 macOS arm64 原生页面，需要支持原生页面的 Work，暂未提供 Windows 或 Linux 运行程序。钉钉助手在对应系统上构建，只包含该系统的 Go 服务。TAPD 使用随包的 JavaScript Worker。预览扩展和 AI 测试助手的界面采用独立沙箱。AI 测试助手随包提供 Playwright 和 Midscene，由插件自己的可信 Worker 在本机运行。浏览器和录屏所需文件可在「运行环境」中点击「准备 Chromium」下载。网页自动化测试使用沙箱页面，通过 Work 的 `testing:web` 接口录制和执行，无需在插件内打包运行服务。运行代码仍保留 macOS、Linux 和 Windows 的平台适配。
+只交付 macOS arm64 与 Windows x64 的单架构安装包。终端当前仅实现 macOS arm64 原生页面，需要支持原生页面的 Work，暂未提供 Windows 或 Linux 运行程序。钉钉助手在对应系统上构建，只包含该系统的 Go 服务。TAPD 使用随包的 JavaScript Worker。预览扩展和 AI 测试助手的界面采用独立沙箱。AI 测试助手合并网页试跑与用例回归，Playwright 和 Midscene 使用外部组件，插件只携带锁定清单，按需准备至 Work 共享运行目录。两个模式均通过现有插件接口调用可信 Worker，网页执行器随插件携带，不需要宿主补丁。执行器与许可证位于 dist/web-runtime/，SDK 不进入包内。详见[接入说明](../智能测试助手/docs/host.md)。运行代码仍保留 macOS、Linux 和 Windows 的平台适配。
 
 ## 开发资料与市场目录
 
-截图、离线演示、检查日志、图标导出以及隔离的宿主联调资料输出到各插件的 `.artifacts/`，该目录已忽略。共享测试服务是宿主使用的独立开发组件，其准备工具也使用 `.artifacts/`，不复制进插件安装目录。
+截图、离线演示、检查日志、图标导出以及隔离的宿主联调资料输出到各插件的 `.artifacts/`，该目录已忽略。网页测试的临时执行器归档也只保存在 .artifacts/，最终交付以智能测试助手/dist 为准。
 
 带网页界面的插件可用 `node build.mjs --project <已有项目目录>` 导出可编辑的开发源码至 `plugins/<id>/`，其中没有预先生成的安装目录。导出项目运行同一构建命令后，也只生成一份 `dist/`。
 

@@ -111,6 +111,34 @@ export function fromIndex(
       }));
   return { ...ref, items: cleanFrames(items), screenshot, warning: !items.length ? '没有可读取的步骤。' : undefined };
 }
+export function replayClock(ms: number) {
+  const seconds = Math.floor(Math.max(0, Number.isFinite(ms) ? ms : 0) / 1000);
+  const two = (value: number) => String(value).padStart(2, '0');
+  return (seconds >= 3600 ? Math.floor(seconds / 3600) + ':' : '') + two(Math.floor(seconds / 60) % 60) + ':' + two(seconds % 60);
+}
+export function frameOffset(data: Replay, index: number): number | undefined {
+  const at = data.items[index]?.at;
+  const origin = data.videoStarted || data.items.find((item) => positive(item.at))?.at;
+  return positive(at) && positive(origin) ? Math.max(0, at - origin) : undefined;
+}
+export function frameAtOffset(data: Replay, offset: number): number {
+  let selected = 0;
+  let latest = -1;
+  data.items.forEach((_, index) => {
+    const at = frameOffset(data, index);
+    if (at !== undefined && at <= offset && at >= latest) { selected = index; latest = at; }
+  });
+  return selected;
+}
+// Bound decoded thumbnails for large recordings while retaining the active step.
+export function filmstripIndices(items: Frame[], selected: number, limit = 80): number[] {
+  if (!items.length) return [];
+  const count = Math.max(3, Math.floor(limit));
+  if (items.length <= count) return items.map((_, i) => i);
+  const indices = new Set([0, items.length - 1, Math.min(items.length - 1, Math.max(0, selected))]);
+  for (let i = 1; i < count - 2; i++) indices.add(Math.round(i * (items.length - 1) / (count - 2)));
+  return [...indices].sort((a, b) => a - b);
+}
 export function timing(items: Frame[]) {
   return items.length > 1 && items.every((step, i) => positive(step.at) && (!i || step.at! > items[i - 1]!.at!));
 }

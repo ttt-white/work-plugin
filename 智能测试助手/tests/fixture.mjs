@@ -182,18 +182,20 @@ export function fixture(overrides = {}) {
         case 'testing.drafts.importSelection':
           return { workspaceId: data.workspace, text: data.selection };
         case 'trial.runs.preview': {
-          const { trial, browser, workers } = args.request;
+          const { trial, browser, workers, screenshotPolicy = 'all' } = args.request;
           const previewId = 'preview-' + plans.size;
           const script = !!trial.script;
           plans.set(previewId, args.request);
           return {
             previewId,
             video: data.video,
+            screenshotPolicy,
             script,
             total: 1,
             plan: {
               workers,
               browser,
+              screenshotPolicy,
               model: script ? '' : data.selected.slice(data.selected.indexOf(':') + 1),
               replanningLimit: trial.replanningLimit ?? 16,
               cases: [
@@ -322,7 +324,7 @@ export function installApi(surface, available, dispatch) {
     api: { protocol: 0, major: 0, minor: 1, patch: 0 },
     locale: 'zh-CN',
     on,
-    plugin: { request: (name, params) => dispatch(name, params) },
+    plugin: { request: (name, params) => name === 'web.detach' ? Promise.resolve(true) : dispatch(name.replace(/^web\./, 'testing.'), params) },
     host: {
       has: (method) => enabled.includes(method) && (surface === 'panel' || method !== 'work.openPage'),
       call: dispatch,

@@ -82,6 +82,6 @@ export function buildNative(project, { hiddenFiles = [] } = {}) {
     rmSync(stage, { force: true, recursive: true });
   }
   const largest = [...files].map(([name, data]) => [name, data.length]).sort((a, b) => b[1] - a[1]).slice(0, 5);
-  if (bytes > 20_000_000) console.warn('原生插件超过 20 MB：', bytes, largest);
+  if (bytes > 30_000_000) console.warn('原生插件超过 30 MB：', bytes, largest);
   return { target, bytes, files: files.size, entries: count, largest };
 }

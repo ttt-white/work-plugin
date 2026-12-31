@@ -71,7 +71,7 @@ test('跟随项目、省略上限与主动不限有不同请求，始终只有�
   const request = makeRequest(d, false);
   assert.equal(request.workers, 1);
   assert.equal(request.environmentID, 'original');
-  assert.deepEqual(Object.keys(request).sort(), ['browser', 'environmentID', 'trial', 'workers']);
+  assert.deepEqual(Object.keys(request).sort(), ['browser', 'environmentID', 'screenshotPolicy', 'trial', 'workers']);
   assert.equal(Object.hasOwn(request.trial, 'replanningLimit'), false);
   assert.equal(readLimit({ ...example, planning: 'unlimited' }), 0);
   for (const rounds of ['0', '', '1e2', '2.0', '-1', ' 3', '9007199254740992'])
@@ -104,9 +104,11 @@ test('只有同一入口、模型模式、浏览器和单行的宿主预览可�
   const request = makeRequest(draft(), false);
   const preview = {
     previewId: 'p',
+    screenshotPolicy: 'all',
     total: 1,
     script: false,
     plan: {
+      screenshotPolicy: 'all',
       workers: 1,
       browser: 'headed',
       model: 'local',
@@ -116,6 +118,7 @@ test('只有同一入口、模型模式、浏览器和单行的宿主预览可�
   checkPreview(preview, request);
   for (const change of [
     { workers: 2 },
+    { screenshotPolicy: 'failure' },
     { model: '' },
     { cases: [{ ...preview.plan.cases[0], version: '' }] },
     { modelIssue: '没有配置模型' },
@@ -207,4 +210,14 @@ test('注释和字符串中的 expect 无法作为验证依据，排除不属于
   assert.equal(checked.rows[0].capture, undefined);
   assert.throws(() => checkRun({ ...run, total: 2 }));
   assert.throws(() => checkRun({ ...run, rows: [{ ...run.rows[0], index: 1 }] }));
+});
+
+test('错误截图策略独立传给 AI 试跑与脚本复跑，并保留在草稿中', () => {
+  const d = draft();
+  assert.equal(makeRequest(d, false).screenshotPolicy, 'all');
+  d.form.screenshotPolicy = 'failure';
+  assert.equal(makeRequest(d, false).screenshotPolicy, 'failure');
+  d.script = { text: 'await expect(page).toHaveTitle("完成")', version: 1,
+    source: { runId: 'source', rowId: 'row', input: plan(d.form).input } };
+  assert.equal(makeRequest(d, true).screenshotPolicy, 'failure');
 });

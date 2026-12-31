@@ -152,7 +152,7 @@ export function Evidence({
         )}
       </div>
       {watching && visible && (
-        <Recording api={session.api} request={watching} data={data} close={() => setWatching(undefined)}
+        <Recording api={session.api} request={watching} data={data} media={media} close={() => setWatching(undefined)}
           checkEnvironment={open && (() => {
             open('playbackEnvironment');
             void session.checkEnvironment();

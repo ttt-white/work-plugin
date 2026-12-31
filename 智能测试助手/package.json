@@ -1,8 +1,8 @@
 {
   "name": "test-trial",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
-  "description": "Work AI 测试助手，核对网页试跑、查看证据并复跑 Playwright 脚本。",
+  "description": "Work AI 测试助手，统一网页试跑、用例回归、外部运行组件和证据回放。",
   "type": "module",
   "exports": "./src/sdk.ts",
   "files": [
@@ -21,7 +21,11 @@
     "components.json",
     "tsconfig.json",
     "pnpm-lock.yaml",
-    "engine.mjs"
+    "engine.mjs",
+    "host",
+    "runner",
+    "examples",
+    "docs"
   ],
   "scripts": {
     "dev": "node --watch-path=./ui --watch-path=./src/sdk.ts --watch-path=./src/test-trial.svg --watch-path=./src/work-plugin.json --watch-path=./package.json styles.mjs",
@@ -40,7 +44,22 @@
     "test:preview": "node tests/preview/server.mjs --offline && node --test tests/preview/browser.mjs",
     "shots": "node tests/shots.mjs",
     "test:contracts": "node --test tests/integration/contracts.mjs",
-    "test:native": "node --test tests/integration/native.mjs"
+    "test:native": "node --test tests/integration/native.mjs",
+    "test:web:ui": "node --test tests/web/*.browser.mjs",
+    "test:web:runner": "node --test tests/web/runner.integration.mjs",
+    "test:web:runtime": "node --test tests/web/shared-runtime.integration.mjs",
+    "test:web:scheduler": "node --test tests/web-service.test.mjs",
+    "test:web:work": "node --test tests/host.test.mjs",
+    "test:host": "node --test tests/host.test.mjs",
+    "test:web:e2e": "node --test tests/web/end-to-end.integration.mjs",
+    "test:web:recovery": "node --test tests/web/recovery.integration.mjs",
+    "test:web:window": "node --test tests/web/end-to-end.integration.mjs",
+    "preview:web": "vite --config tests/web/preview/vite.config.mjs",
+    "demo:orders": "node examples/orders.mjs",
+    "build:runner": "node runner/build.mjs",
+    "test:web:installed": "node --test tests/web/installed.integration.mjs",
+    "test:web:go": "node runner/regression.mjs",
+    "test:web:base": "node --test tests/web/base.integration.mjs"
   },
   "engines": {
     "node": ">=24"
@@ -56,10 +75,6 @@
     "tailwind-merge": "3.7.3"
   },
   "devDependencies": {
-    "@cf-wasm/photon": "0.3.6",
-    "@midscene/core": "1.21.2",
-    "@midscene/shared": "1.21.2",
-    "@midscene/web": "1.21.2",
     "@tailwindcss/vite": "4.3.5",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",

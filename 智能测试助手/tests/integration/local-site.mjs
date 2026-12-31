@@ -54,7 +54,7 @@ export async function localSite(fixture = {}) {
           '<planning>提交</planning><log>回车</log><action-type>KeyboardPress</action-type><action-param-json>{"keyName":"Enter"}</action-param-json>';
       else content = '<planning>Done</planning><complete success="true">Done</complete>';
     } else if (body.includes('StatementIsTruthy'))
-      content = '<data-json>{"StatementIsTruthy":' + (counts.added === 1) + '}</data-json>';
+      content = '<data-json>{"StatementIsTruthy":' + (counts.added === 1 && !fixture.failAssertion) + '}</data-json>';
     else {
       res.writeHead(400).end();
       return;

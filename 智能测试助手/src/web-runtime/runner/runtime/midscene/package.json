@@ -1,0 +1,10 @@
+{
+  "name": "midscene-workbench-sdk",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {
+    "@midscene/core": "1.21.2",
+    "@midscene/shared": "1.21.2",
+    "@midscene/web": "1.21.2"
+  }
+}

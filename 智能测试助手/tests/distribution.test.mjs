@@ -46,7 +46,11 @@ test('干净项目可无依赖离线构建，运行包与 src 一致，开发资
   assert.equal(plugin.main, 'worker.mjs');
   assert.equal(plugin.service.scope, 'application');
   assert.ok(!plugin.capabilities.includes('testing:trial'));
-  assert.ok(files(dist).includes('native/engine.gz'));
+  assert.ok(!files(dist).includes('native/engine.gz'));
+  assert.ok(files(dist).includes('native/components/midscene/package-lock.json'));
+  assert.ok(!plugin.capabilities.some((item) => item.startsWith('testing:')));
+  assert.ok(files(dist).includes('web-runtime/darwin-arm64/workrunner'));
+  assert.ok(files(dist).includes('web-runtime/windows-amd64/workrunner.exe'));
   assert.deepEqual(files(dist), files(src));
   for (const name of files(src)) assert.ok(readFileSync(join(dist, name)).equals(readFileSync(join(src, name))), name);
   assert.ok(!files(dist).some((name) => /(?:node_modules|tests|fixture|preview|\.env)/.test(name)));

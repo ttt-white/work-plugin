@@ -66,6 +66,7 @@ export function validateDraft(draft: Draft) {
     ![f.address, f.prompt, f.outcome, f.rounds, draft.name, draft.script?.text].every((x) => typeof x === 'string') ||
     !['headed', 'headless'].includes(f.browser) ||
     !['project', 'custom', 'unlimited'].includes(f.planning) ||
+    (f.screenshotPolicy !== undefined && !['all', 'failure'].includes(f.screenshotPolicy)) ||
     !['script', 'yaml'].includes(draft.format) ||
     !Number.isSafeInteger(draft.script.version)
   )

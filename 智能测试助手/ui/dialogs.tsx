@@ -1,3 +1,4 @@
+import { ScreenshotPolicyField, screenshotText } from './shared/evidence-policy.tsx';
 import { useRef, useState } from 'react';
 import {
   Check,
@@ -27,6 +28,7 @@ import { active } from './shared/replay/timeline.ts';
 import { asAsset, browserText, exportFile, importText, limitText, nameOf, newDraft, plan, type Form } from './core/trial.ts';
 import {
   failureSummary,
+  getComponent,
   isVideoPolicy,
   message,
   modelName,
@@ -118,10 +120,13 @@ export function Environment({ state, session, close, playback }: Props & { playb
       </Modal>
     );
   const components: [string, string, boolean][] = [
-    ['Node.js', runtime?.nodeVersion || String(runtime?.node || ''), hasTools],
-    ['Playwright', runtime?.playwright ? runtime.playwright + ' · 插件内置' : '', hasTools],
-    ['Midscene', runtime?.midscene ? runtime.midscene + ' · 插件内置' : '', hasTools],
-    ['Chromium', browserText(browser), !needed],
+    ['Node.js', runtime?.nodeVersion || String(runtime?.node || ''), !!runtime?.nodeVersion || !!runtime?.node],
+    ...(['playwright', 'midscene'] as const).map((id): [string, string, boolean] => {
+      const component = runtime?.components?.find((item) => item.id === id);
+      const version = component?.version || runtime?.[id];
+      return [id === 'playwright' ? 'Playwright' : 'Midscene', version ? version + (component?.source === 'shared' ? ' · 共享组件' : ' · 本机组件') : '', component ? component.status === 'ready' : !!version];
+    }),
+    ['Chromium', browserText(browser), !!runtime?.browsers?.[getComponent(browser)] || !!runtime?.browsers?.chromium || !!runtime?.browsers?.chrome || !!runtime?.browsers?.msedge],
   ];
   return (
     <Modal
@@ -207,7 +212,7 @@ export function Environment({ state, session, close, playback }: Props & { playb
           <CustomSettings session={session} disabled={modelDisabled} />
         </TabsContent>
         {!hasTools ? (
-          <p className="trial-help">正在检测内置组件。如长时间未就绪，请刷新状态。</p>
+          <p className="trial-help">请先准备下方的外部运行组件，完成后再选择测试模型。</p>
         ) : current && (changed || !!current.work !== (mode === 'work')) ? (
           <p className="trial-help truncate" title={modelName(library, state.workModels)}>当前使用 {modelName(library, state.workModels)}</p>
         ) : null}
@@ -247,6 +252,7 @@ export function Environment({ state, session, close, playback }: Props & { playb
             </li>
           ))}
         </ul>
+        <p className="trial-help">Playwright 与 Midscene 按需安装到 Work 共享运行目录，也可复用本机已有组件。准备组件需要联网。</p>
         {playback && hasTools && !runtime?.browsers?.recording && (
           <p className="trial-help">准备 Chromium 后即可回看已保存的视频。此操作不更改录屏设置。</p>
         )}
@@ -266,17 +272,18 @@ export function Environment({ state, session, close, playback }: Props & { playb
           </Button>
         ) : (
           status &&
-          hasTools &&
           needed &&
           session.api.has('trial.runtime.ensure') && (
             <Button size="sm" variant="outline" disabled={disabled} onClick={() => void session.ensure(needed)}>
               {busy === 'ensure' ? <Spinner data-icon="inline-start" /> : <Download data-icon="inline-start" />}
-              准备 Chromium
+              准备 {needed === 'playwright' ? 'Playwright' : needed === 'midscene' ? 'Midscene' : 'Chromium'}
             </Button>
           )
         )}
       </div>
       <Separator />
+      <ScreenshotPolicyField value={state.project.draft.form.screenshotPolicy ?? 'all'} disabled={disabled}
+        change={(screenshotPolicy) => session.edit({ ...state.project.draft, form: { ...state.project.draft.form, screenshotPolicy } })} />
       <div className="flex min-w-0 flex-col gap-1.5">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-medium">连续录屏</h3>
@@ -345,6 +352,7 @@ export function ReviewDialog({ session, state, close }: Props) {
           ['通过条件', input.expected],
           ['浏览器', 'Chromium · ' + browserText(input.browser) + ' · 原址运行'],
           ...(isVideoPolicy(preview?.video) ? ([['连续录屏', videoOptions[preview.video]]] as [string, string][]) : []),
+          ['截图留存', screenshotText(preview?.screenshotPolicy ?? draft.form.screenshotPolicy)],
           ['测试模型', script || !preview ? '不调用模型' : reviewModel],
           ...(script
             ? []

@@ -32,7 +32,7 @@ export function TrialIcon({ compact = false }: { compact?: boolean }) {
   return <img src={trialIcon} alt="" aria-hidden className={cn('shrink-0', compact ? 'size-4' : 'size-5')} />;
 }
 
-export function mount(Screen: ComponentType<ScreenProps>, surface: 'panel' | 'page') {
+export function panelAPI(surface: 'panel' | 'page') {
   let work: PanelAPI;
   try {
     work = getPanelAPI();
@@ -47,12 +47,14 @@ export function mount(Screen: ComponentType<ScreenProps>, surface: 'panel' | 'pa
       storage: { onDidChange: subscribe },
     } as unknown as PanelAPI;
   }
-  function Root() {
-    const [session] = useState(() => new TrialSession(work));
-    const state = useSyncExternalStore(session.subscribe, session.snapshot);
-    useEffect(() => session.mount(), [session]);
-    return (
-      <TooltipProvider delayDuration={350}>
+  return work;
+}
+export function TrialRoot({ Screen, work }: { Screen: ComponentType<ScreenProps>; work: PanelAPI }) {
+  const [session] = useState(() => new TrialSession(work));
+  const state = useSyncExternalStore(session.subscribe, session.snapshot);
+  useEffect(() => session.mount(), [session]);
+  return (
+    <TooltipProvider delayDuration={350}>
         {state.loading ? (
           <div className="grid min-h-56 place-items-center text-muted-foreground" role="status">
             <Spinner />
@@ -61,10 +63,11 @@ export function mount(Screen: ComponentType<ScreenProps>, surface: 'panel' | 'pa
         ) : (
           <Screen session={session} state={state} key={state.workspace} />
         )}
-      </TooltipProvider>
-    );
-  }
-  createRoot(document.getElementById('root')!).render(<Root />);
+    </TooltipProvider>
+  );
+}
+export function mount(Screen: ComponentType<ScreenProps>, surface: 'panel' | 'page') {
+  createRoot(document.getElementById('root')!).render(<TrialRoot Screen={Screen} work={panelAPI(surface)} />);
 }
 export const timeLabel = (t: number) =>
   t

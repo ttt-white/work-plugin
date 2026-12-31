@@ -21,7 +21,7 @@ func TestTrialPluginInstall(t *testing.T) {
 	src := plugins.Source{Kind: "folder", Path: root}
 	r := pluginInstallSource(t, s, src)
 	m := r.Manifest
-	if m.Key != "local.test-trial" || len(m.Problems) > 0 || m.Execution != "trusted-worker" || m.Main != "worker.mjs" || len(m.Tasks) != 2 || !m.HasCover || len(m.Images) != 3 {
+	if m.Key != "local.test-trial" || len(m.Problems) > 0 || m.Execution != "trusted-worker" || m.Main != "worker.mjs" || len(m.Tasks) != 3 || !m.HasCover || len(m.Images) != 3 {
 		t.Fatalf("unexpected manifest %s: %v", m.Key, m.Problems)
 	}
 	ref := pluginTestRef(s, 1, m.Key)
@@ -120,7 +120,7 @@ func TestTrialPluginInstall(t *testing.T) {
 	if err = cmd.Wait(); err != nil {
 		t.Fatal(err)
 	}
-	for _, command := range []string{"draft", "diagnose"} {
+	for _, command := range []string{"draft", "diagnose", "web-draft"} {
 		if e = s.setFeatureEnabledLocked(m.Key, m.Hash, "chat", command, false); e != nil {
 			t.Fatal(e)
 		}

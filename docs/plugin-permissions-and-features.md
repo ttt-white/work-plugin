@@ -1,5 +1,7 @@
 # Work 插件功能与统一授权规则
 
+> 当前网页自动化测试已合并至 [AI 测试助手](../智能测试助手/README.md)。下文保留原审查记录，原插件源码已归档，当前合并版本无需宿主补丁。
+
 核对日期：2026-12-29（本机时区 CST）。
 
 本文列出当前 **10 个业务插件、公共 SDK 与随手记示例**的功能、声明权限、运行条件和数据边界。**统一规则已在当前源码实施：授权按插件及能力管理，覆盖 Work 已加入及以后加入的项目，不单独授权某个项目。** 改动、迁移和验证详见[统一文件权限实施记录](unified-file-permissions.md)。2026-12-30 发布时已校准第 4 节源码版本；市场版本、最低接口和固定提交见[市场目录](../work-catalog.json)，下述原始验收记录保留当时的范围，未替换用户实际安装。
@@ -84,7 +86,7 @@ iframe 沙箱界面只能调用宿主开放的接口；旧声明式数据视图�
 
 这两项不是普通 Work 已有能力。仅修改 `engines.work` 或增加权限名称无法开启服务。运行版、编辑版使用同一插件 ID 的情况应选择一种安装，切换前导出资产；二者存储并不保证自动迁移。
 
-依据：[接口测试接入清单生成](../接口测试/build.mjs)、[接口服务桥接](../接口测试/host/bridge.go)、[网页测试运行版生成](../网页自动化测试/build.mjs)、[网页测试宿主说明](../网页自动化测试/docs/host.md)。
+依据：[接口测试接入清单生成](../接口测试/build.mjs)、[接口服务桥接](../接口测试/host/bridge.go)、[网页测试运行版生成](../.archive/merged-test-web-source/build.mjs)、[网页测试宿主说明](../.archive/merged-test-web-source/docs/host.md)。
 
 ## 4. 源码版本与声明权限总表
 
@@ -99,7 +101,7 @@ iframe 沙箱界面只能调用宿主开放的接口；旧声明式数据视图�
 | [知识库](../知识库/src/work-plugin.json) `knowledge-base` | 0.8.0 | 1.14.0 | trusted-worker | `workspace:read`、`storage:own`、`agent:launch`、`automation:run` |
 | [Work Bot](../消息/src/work-plugin.json) `work-messages` | 0.1.2 | 1.13.0 | trusted-worker，application 服务 | `storage:own`、`workspace:read`、`agent:launch`、`notifications:show`、`chat:read` |
 | [接口测试](../接口测试/src/work-plugin.json) `test-api` | 0.1.2 | 1.12.0 | sandboxed-ui | `testing:api`、`chat:read`、`agent:launch` |
-| [网页自动化测试](../网页自动化测试/src/work-plugin.json) `test-web` | 0.1.3 | 1.12.0 | sandboxed-ui | `workspace:read`、`storage:own`、`chat:read`、`agent:launch` |
+| [网页自动化测试](../.archive/merged-test-web-source/src/work-plugin.json) `test-web` | 0.1.3 | 1.12.0 | sandboxed-ui | `workspace:read`、`storage:own`、`chat:read`、`agent:launch` |
 | [AI 测试助手](../智能测试助手/src/work-plugin.json) `test-trial` | 0.1.4 | 1.12.0 | sandboxed-ui | `workspace:read`、`storage:own`、`chat:read`、`agent:launch`、`testing:trial` |
 | [本机应用测试](../本机应用测试/src/work-plugin.json) `test-desktop` | 0.1.3 | 1.12.0 | sandboxed-ui | `testing:desktop`、`chat:read`、`agent:launch` |
 | [公共包／随手记](../插件开发包/src/work-plugin.json) `quick-note` | 1.14.0 | 1.5.0 | sandboxed-ui | `storage:own`、`chat:read`、`agent:launch` |
@@ -180,7 +182,7 @@ iframe 沙箱界面只能调用宿主开放的接口；旧声明式数据视图�
 - **数据范围：** 用例资产按项目隔离，选择项目只是业务切换。运行版测试账号、模型凭据由宿主管理；导出资产不包含这些绑定和运行历史，但脚本、数据、截图本身仍可能含敏感内容。用户选择的聊天片段有时效且只读一次。
 - **依赖与确认：** 当前编辑包和运行插件目录最低接口均为 1.12.0；运行还需 `testing:web` 服务和运行组件，历史 Lab 套件尚未更新。组件准备、录制和运行按宿主流程确认，脚本以本机用户身份执行；AI 操作可能发送截图到模型。定时套件使用已确认计划，相关内容变化需重核；停止不会撤回已发请求。各浏览器和平台支持按配套宿主说明判断。
 
-依据：[README](../网页自动化测试/README.md)、[宿主与运行包说明](../网页自动化测试/docs/host.md)、[运行版清单生成](../网页自动化测试/build.mjs)、[执行桥接](../网页自动化测试/host/web_bridge.go)。
+依据：[README](../.archive/merged-test-web-source/README.md)、[宿主与运行包说明](../.archive/merged-test-web-source/docs/host.md)、[运行版清单生成](../.archive/merged-test-web-source/build.mjs)、[执行桥接](../.archive/merged-test-web-source/host/web_bridge.go)。
 
 ### 5.9 AI 测试助手
 

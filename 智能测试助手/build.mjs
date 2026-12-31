@@ -65,8 +65,8 @@ function manifest(files) {
   if (value?.manifestVersion !== 0 || value.pluginApi !== 0 || value.engines?.work !== '>=0.1.0')
     throw new Error('需要 Work 清单和插件协议 0，接口 >=0.1.0');
   if (value.execution !== 'trusted-worker' || value.main !== 'worker.mjs' || value.service?.scope !== 'application' ||
-      value.service.protocol !== 0 || !files.has('native/engine.gz') || value.capabilities?.includes('testing:trial'))
-    throw new Error('网页试跑需要插件本机运行服务及内置组件');
+      value.service.protocol !== 0 || !files.has('native/components/playwright/package-lock.json') || !files.has('native/components/midscene/package-lock.json') || value.capabilities?.includes('testing:trial'))
+    throw new Error('网页测试需要本机运行服务及外部组件锁定清单');
   if (value.version !== JSON.parse(readFileSync(join(root, 'package.json'))).version)
     throw new Error('清单与 package.json 版本不一致');
   const { capabilities = [] } = value;
@@ -93,7 +93,7 @@ function manifest(files) {
 function developmentFiles(runtime) {
   const files = new Map();
   for (const [name, data] of runtime) files.set('src/' + name, data);
-  for (const dir of ['ui', 'tests']) {
+  for (const dir of ['ui', 'tests', 'host', 'runner', 'examples', 'docs']) {
     for (const [name, data] of readSource(join(root, dir))) files.set(dir + '/' + name, data);
   }
   for (const name of [
