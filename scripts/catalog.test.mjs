@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { root, allPlugins as packages, nativePlugins } from './plugins.mjs';
 import { dirname, join } from 'node:path';
@@ -110,11 +111,74 @@ test('协议 0 市场仅包含当前构建的插件，版本、入口、图标�
       id,
     );
     assert.ok(release.contributes.every((item) => item.kind === 'panels' || !('icon' in item)));
-    assert.equal(release.images.cover?.path, manifest.cover && source.path + '/' + manifest.cover.path);
+    const cover = manifest.cover ?? (id === 'ttt-white.preview-extension' ? { path: 'icon.png', alt: manifest.name + ' 图标' } : undefined);
+    assert.deepEqual(release.images.cover, cover && {
+      ...cover,
+      path: source.path + '/' + cover.path,
+      sha256: createHash('sha256').update(readFileSync(join(root, source.path, cover.path))).digest('hex'),
+    });
     assert.deepEqual(
       release.images.screenshots.map((item) => item.path),
       (manifest.screenshots ?? []).map((item) => source.path + '/' + item.path),
     );
+  }
+});
+
+test('纯预览插件通过已提交的 PNG 封面展示图标，保留显式封面和其他插件的展示方式', async (t) => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aF9sAAAAASUVORK5CYII=', 'base64');
+  const cases = [
+    { name: '纯预览图标', icon: true, expected: 'icon.png' },
+    { name: '显式封面优先', icon: true, cover: { path: 'cover.png', alt: '自定义封面', caption: '预览' }, expected: 'cover.png' },
+    { name: '缺少 PNG 时不生成封面', icon: false },
+    { name: '带面板的插件不使用默认封面', icon: true, panels: true },
+    { name: '带后台入口的插件不使用默认封面', icon: true, main: true },
+    { name: '带消息操作的插件不使用默认封面', icon: true, commands: true },
+  ];
+  for (const scenario of cases) {
+    await t.test(scenario.name, (t) => {
+      const f = fixture(t);
+      const path = '预览扩展/src/';
+      const manifest = JSON.parse(readFileSync(join(f.cwd, path, 'work-plugin.json')));
+      manifest.contributes = {
+        ...(scenario.panels && { panels: manifest.contributes.panels }),
+        previewProviders: [{ id: 'image', title: '图片', entry: 'preview.html', extensions: ['png'] }],
+      };
+      if (scenario.cover) {
+        manifest.cover = scenario.cover;
+        f.write(path + scenario.cover.path, png);
+      }
+      if (scenario.main) {
+        manifest.main = 'main.js';
+        f.write(path + manifest.main, '// worker');
+      }
+      if (scenario.commands) manifest.commands = [{ id: 'inspect', title: '查看' }];
+      f.write(path + 'work-plugin.json', JSON.stringify(manifest));
+      f.write(path + 'preview.html', '<main>预览</main>');
+      if (scenario.icon) f.write(path + 'icon.png', png);
+      const commit = f.commit();
+      success(f.run());
+      const before = f.catalog();
+      const release = before.find(({ id }) => id === 'ttt-white.preview-extension').releases[0];
+      assert.equal(release.commit, commit);
+      assert.deepEqual(release.images.cover, scenario.expected ? {
+        ...(scenario.cover ?? { alt: manifest.name + ' 图标' }),
+        path: path + scenario.expected,
+        sha256: createHash('sha256').update(png).digest('hex'),
+      } : undefined);
+      assert.ok(release.contributes.every((item) => item.kind === 'panels' || !('icon' in item)));
+      if (scenario.name !== '纯预览图标') return;
+      // Updating presentation metadata needs no package change or version bump.
+      const withoutCover = structuredClone(before);
+      delete withoutCover.find(({ id }) => id === 'ttt-white.preview-extension').releases[0].images.cover;
+      f.write('work-catalog.json', JSON.stringify({ catalogVersion: 0, name: 'Work 插件', plugins: withoutCover }));
+      f.commit('work-catalog.json');
+      success(f.run('--plugin', '预览扩展'));
+      assert.deepEqual(f.catalog(), before);
+      success(f.run('--plugin', '预览扩展', '--check'));
+      f.write(path + 'icon.png', Buffer.from('uncommitted image'));
+      failure(f.run('--plugin', '预览扩展'), /请先提交/);
+      assert.deepEqual(f.catalog(), before);
+    });
   }
 });
 

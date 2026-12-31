@@ -15,7 +15,7 @@ const notes = {
   'tapd@0.1.5': '适配 Work 插件协议 0，支持在整页和侧栏浏览迭代、筛选工单、处理评论和编辑字段。',
   'tapd@0.1.6': '富文本解析改用 parse5 与 parse5-sax-parser，移除 htmlparser2 和 domutils 依赖链。补充原文位置、隐藏内容及深层、宽文档回归测试，保留描述编辑、Markdown 转换和预览能力。',
   'preview-extension@0.1.0': '新增 Office、Photoshop、图片和音视频的离线预览，可在工作区及插件内使用。',
-  'preview-extension@0.1.1': '新增预览扩展 SVG 与 512 × 512 透明 PNG 图标资源。当前宿主暂不展示纯预览插件的自定义图标。',
+  'preview-extension@0.1.1': '新增预览扩展 SVG 与 512 × 512 透明 PNG 图标资源，并通过目录封面在插件库列表展示图标。',
   'test-trial@0.2.1': '合并网页快速试跑、用例管理与回归测试，共用步骤、截图和视频回放。Playwright 与 Midscene 使用外部组件，支持仅错误节点截图，与录屏开关独立。使用现有可信 Worker，无需宿主补丁。',
   'terminal@0.1.0': '首次发布原生终端，支持多标签、分屏、搜索和 Shell 集成。包含 macOS arm64 程序、Ghostty 资源与许可证，需要支持原生页面的 Work。',
 };
@@ -154,6 +154,10 @@ function listing(folder, previous) {
     contributes.push({ kind: 'chat', name: task.title, detail: task.slash ? '/' + task.slash : '消息操作' });
   }
   for (const server of m.mcpServers ?? []) contributes.push({ kind: 'mcpServers', name: server.title, detail: '对话工具 · 默认' + (server.defaultEnabled === true ? '开启' : '关闭') });
+  // Preview-only plugins have no panel icon. The host can display their bundled
+  // PNG through its verified catalog-cover fallback without adding a panel.
+  const previewOnly = providers.length > 0 && !m.main && contributes.every((item) => item.kind === 'previewProviders');
+  const cover = m.cover ?? (previewOnly && files.has('icon.png') ? { path: 'icon.png', alt: m.name + ' 图标' } : undefined);
   const release = {
     name: m.name,
     version: m.version,
@@ -167,7 +171,7 @@ function listing(folder, previous) {
     execution: m.execution,
     capabilities: m.capabilities,
     contributes,
-    images: { cover: m.cover && preview(m.cover), screenshots: (m.screenshots ?? []).map(preview) },
+    images: { cover: cover && preview(cover), screenshots: (m.screenshots ?? []).map(preview) },
   };
   return {
     id,

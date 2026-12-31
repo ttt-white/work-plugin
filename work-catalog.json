@@ -213,7 +213,7 @@
           "commit": "6563adb82e18c76cf5a66d1d0dafcecf41c47514",
           "contentHash": "7c820130743ac4feb1560ddde167a02b51b3f4bc9d038c3f137c000c9e99bcea",
           "updatedAt": "2026-12-31T17:04:38+08:00",
-          "changelog": "新增预览扩展 SVG 与 512 × 512 透明 PNG 图标资源。当前宿主暂不展示纯预览插件的自定义图标。",
+          "changelog": "新增预览扩展 SVG 与 512 × 512 透明 PNG 图标资源，并通过目录封面在插件库列表展示图标。",
           "minimumWork": "0.1.0",
           "pluginApi": 0,
           "fileTypes": [
@@ -318,6 +318,11 @@
             }
           ],
           "images": {
+            "cover": {
+              "path": "预览扩展/src/icon.png",
+              "alt": "预览扩展 图标",
+              "sha256": "04ec5cfa6f8b934753106974a943209f56d985d170339fe808945110964393a0"
+            },
             "screenshots": []
           }
         }
