@@ -469,6 +469,48 @@
           }
         }
       ]
+    },
+    {
+      "id": "ttt-white.terminal",
+      "description": "在 Work 中打开原生终端，支持多标签、分屏、搜索和本机配置。使用 Metal 渲染，适用于 Apple 芯片 Mac。",
+      "categories": [
+        "panels"
+      ],
+      "source": {
+        "kind": "git",
+        "url": "https://github.com/ttt-white/work-plugin.git",
+        "ref": "main",
+        "path": "终端/src"
+      },
+      "releases": [
+        {
+          "name": "终端",
+          "version": "0.1.0",
+          "commit": "55fe1e49c85fe610bb6f76d12a20cd7f40f61246",
+          "contentHash": "cc7838939c31a68c3fbc85437f58f834727329dc556697ff7e496a91bda51157",
+          "updatedAt": "2026-12-31T16:54:01+08:00",
+          "changelog": "首次发布原生终端，支持多标签、分屏、搜索和 Shell 集成。包含 macOS arm64 程序、Ghostty 资源与许可证，需要支持原生页面的 Work。",
+          "minimumWork": "0.1.0",
+          "pluginApi": 0,
+          "execution": "trusted-native",
+          "capabilities": [
+            "native:view",
+            "workspace:read",
+            "notifications:show"
+          ],
+          "contributes": [
+            {
+              "kind": "panels",
+              "name": "终端",
+              "detail": "左侧菜单 · 终端",
+              "icon": "icon.png"
+            }
+          ],
+          "images": {
+            "screenshots": []
+          }
+        }
+      ]
     }
   ]
 }
