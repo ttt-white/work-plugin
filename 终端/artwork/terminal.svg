@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="终端">
+  <defs>
+    <linearGradient id="edge" x2=".25" y2="1">
+      <stop stop-color="#627988"/>
+      <stop offset=".52" stop-color="#293a4b"/>
+      <stop offset="1" stop-color="#111926"/>
+    </linearGradient>
+    <linearGradient id="screen" x1=".12" y1="0" x2=".82" y2="1">
+      <stop stop-color="#253546"/>
+      <stop offset=".53" stop-color="#111e2e"/>
+      <stop offset="1" stop-color="#09111e"/>
+    </linearGradient>
+    <linearGradient id="return" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#4fbaff"/>
+      <stop offset=".6" stop-color="#21dddf"/>
+      <stop offset="1" stop-color="#089cb4"/>
+    </linearGradient>
+    <linearGradient id="prompt" x1="0" y1="0" x2="1" y2=".9">
+      <stop stop-color="#a3ffdb"/>
+      <stop offset="1" stop-color="#28f0cf"/>
+    </linearGradient>
+    <path id="tile" d="M91 3H165C197 3 214 6 230 20Q253 40 253 91V165C253 197 250 214 236 230Q216 253 165 253H91C59 253 42 250 26 236Q3 216 3 165V91C3 59 6 42 20 26Q40 3 91 3Z"/>
+  </defs>
+  <use href="#tile" fill="url(#edge)"/>
+  <use href="#tile" transform="translate(3 3) scale(.9765625)" fill="url(#screen)"/>
+  <path fill="url(#return)" d="M109 109L133 129Q138 133 134 137L80 185A15 15 0 0 1 60 162L104 124Z"/>
+  <path fill="url(#prompt)" d="M60 92A15 15 0 0 1 80 69L134 117C141 123 140 132 134 138L115 154C119 149 117 143 112 139Z"/>
+  <rect x="128" y="160" width="78" height="28" rx="11" fill="#f0fbff"/>
+</svg>

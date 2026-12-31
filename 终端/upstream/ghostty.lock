@@ -1,0 +1,25 @@
+{
+  "version": "1.4.0",
+  "tag": "v1.4.0",
+  "commit": "83fb95624b0439ee660c2679b43b38c8b63769cd",
+  "source": {
+    "url": "https://release.files.ghostty.org/1.4.0/ghostty-1.4.0.tar.gz",
+    "sha256": "cb188ac6c3a8278d5fd7bfef15d8c017104c87f638b5560eb38024a71ae0f005",
+    "minisignKey": "RWQlAjJC23149WL2sEpT/l0QKy7hMIFhYdQOFy0Z7z7PbneUgvlsnYcV"
+  },
+  "gitArchives": {
+    "aro": {
+      "url": "https://codeberg.org/ziglang/arocc/archive/d0c8c4d9c55daa7ef6e40cf0f630a5b5e900989b.tar.gz",
+      "sha256": "42f5ac4d1fb7c55ad4073dc462b02d485ace4da6d7fc29b35acfa99e28f2cb7d"
+    },
+    "zigimg": {
+      "url": "https://codeload.github.com/sergot/zigimg/tar.gz/c701c9f99779d7ddf594dcc6da8f858fd277d61f",
+      "sha256": "c716c6f262e03291b3801bfd399aec70f3c65069d4ca462ba7362273f88fea66"
+    }
+  },
+  "zig": {
+    "version": "0.17.0",
+    "url": "https://ziglang.org/download/0.17.0/zig-aarch64-macos-0.17.0.tar.xz",
+    "sha256": "b607e9b9234790a008116ae5bdb71c6243b84b9fb42a53a9e70fde41c06c536a"
+  }
+}

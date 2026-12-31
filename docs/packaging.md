@@ -1,6 +1,6 @@
 # 插件统一打包
 
-本约定适用于全部 12 个插件及公共开发包，以根目录 [AGENTS.md](../AGENTS.md) 为准。当前为测试阶段，每个插件只交付自身根目录的 `dist/`，安装时直接选择这个目录。
+本约定适用于当前的钉钉助手和 TAPD，以根目录 [AGENTS.md](../AGENTS.md) 为准。当前为测试阶段，每个插件只交付自身根目录的 `dist/`，安装时直接选择这个目录。
 
 ```text
 插件目录/
@@ -47,18 +47,10 @@ node --test scripts/build.test.mjs scripts/catalog.test.mjs
 | --- | --- |
 | 钉钉助手 | [钉钉助手/dist](../钉钉助手/dist/) |
 | TAPD | [研发协作/dist](../研发协作/dist/) |
-| 工作日历 | [工作日历/dist](../工作日历/dist/) |
-| 构建中心 | [构建中心/dist](../构建中心/dist/) |
-| 知识库 | [知识库/dist](../知识库/dist/) |
-| Work Bot | [消息/dist](../消息/dist/) |
-| Work MD Bot | [文档流程助手/dist](../文档流程助手/dist/) |
-| 接口测试 | [接口测试/dist](../接口测试/dist/) |
-| 网页自动化测试 | [网页自动化测试/dist](../网页自动化测试/dist/) |
-| AI 测试助手 | [智能测试助手/dist](../智能测试助手/dist/) |
-| 本机应用测试 | [本机应用测试/dist](../本机应用测试/dist/) |
-| 公共 SDK／随手记示例 | [插件开发包/dist](../插件开发包/dist/) |
 
-接口测试直接在源码清单中声明 `testing:api`，要求 Work 插件接口 1.12.0；不再通过第二份安装包增加权限。本机应用测试只构建完整插件，网页自动化测试不再生成旧目录别名。宿主仍需提供相应测试服务，插件声明权限不会自动安装宿主能力。
+`work-plugin/` 是本地参考包，不参与插件构建。同步或构建前从该目录校验 `work-ui.json` 中的基础文件。插件清单须显式声明 `manifestVersion: 0`、`pluginApi: 0` 和 `engines.work: ">=0.1.0"`。
+
+只交付 macOS arm64 与 Windows x64 的单架构安装包。钉钉助手在对应系统上构建，只包含该系统的 Go 服务。TAPD 使用随包的 JavaScript Worker。运行代码仍保留 macOS、Linux 和 Windows 的平台适配。
 
 ## 开发资料与市场目录
 

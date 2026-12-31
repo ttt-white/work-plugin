@@ -1,4 +1,6 @@
-import { mountDingTalk } from './workbench';
+import { createRoot } from 'react-dom/client';
+import { InboxSidebar } from './sidebar';
+import { Workbench } from './workbench';
 import './panel.css';
 
-mountDingTalk('inbox');
+createRoot(document.getElementById('root')!).render(<Workbench Layout={InboxSidebar} initialPage="messages" />);

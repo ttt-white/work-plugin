@@ -4,14 +4,12 @@
 
 ## 安装到 Work
 
-在支持插件接口 1.4.0 或以上版本的 Work 中全新安装。插件使用单份 [Work v2 清单](src/work-plugin.json)。
+本地测试版使用 [Work 协议 0 清单](src/work-plugin.json) 和 `work-plugin` 0.1.0 的 SDK。需要支持该协议的 Work 桌面端及 Node.js 24 以上版本。
 
-1. 在 Work 的「插件市场」搜索「钉钉助手」，核对标识 `ttt-white.chat-dingtalk` 和所需权限。可在「更多操作」中检查更新。详见[目录来源说明](../README.md)。
-2. 确认安装。本机需要 Node.js 24 或以上版本。安装包仅包含构建电脑当前操作系统及芯片架构的服务。
-3. 通过左侧 **钉钉任务待办** 打开完整页面。阅读信任提示，确认来源可信后勾选并点击 **信任此版本并启动**。
-4. 工作台右侧的 **插件面板** 可以打开 **钉钉任务待办** 或 **钉钉消息监听**。待办面板底部的 **打开待办整页** 会前往完整页面。三个入口共用账号、待办、消息、资料、表格结果和规则。编辑中的内容请先保存。
-
-**从文件夹安装**　在本机项目中打开「插件 → 添加插件 → 从文件夹」，选择 `dist/`。核对标识 `local.chat-dingtalk`、版本 **0.1.3** 和所需权限。如果只有开发源码，先在插件根目录执行 `node build.mjs`。
+1. 在「插件 → 添加插件 → 从文件夹」选择本插件的 `dist/`。核对 `local.chat-dingtalk`、版本 **0.1.3**、权限和 Worker 来源。原生服务按 macOS arm64 或 Windows x64 单架构打包，请选择与电脑匹配的构建。
+2. 在「插件详情 → 插件功能」可分别控制待办面板、消息面板、左侧菜单和跟进任务。首次安装默认开启，撤销 Worker 信任后需在插件详情中重新启用。
+3. 左侧「钉钉任务待办」适合并排浏览列表和详情。右侧「插件面板」可以打开「钉钉任务待办」或「钉钉消息监听」。待办面板右上角的「打开待办整页」随菜单开关显示或隐藏。
+4. 三个入口共用账号、待办、消息、资料、表格结果和规则。菜单页隐藏时暂停界面刷新，返回后重新读取。各入口独立保留编辑状态，切换前请保存要在其他入口使用的内容。
 
 信任后，Worker 以当前系统用户的权限启动包内的无界面 Go 服务，可访问本机文件和进程。真实监听、目录查询、钉盘读取与个人待办同步需要另行安装并登录 dws。
 
@@ -21,7 +19,7 @@
 | `agent:launch`       | 打开工作台或编排草稿，斜杠命令提交前由宿主请求批准 |
 | `automation:write`   | 在自动化编辑器中配置任务，审阅并确认后才能保存     |
 
-[待办详情](src/assets/tasks.webp) · [多群规则](src/assets/groups.webp) · [表格收集](src/assets/sheets.webp) · [Work 任务草稿](src/assets/workflow.webp)
+[待办详情](src/assets/tasks.webp) · [多群规则](src/assets/groups.webp) · [表格收集](src/assets/sheets.webp) · [复制任务草稿](src/assets/workflow.webp)
 
 ## 离线试用
 
@@ -89,7 +87,7 @@
 
 点击待办前的圆形勾选框即可标记完成或重新打开，并直接同步钉钉状态，无需二次确认。可连续操作多条待办，不同待办并行处理；处理中在该条勾选框处显示 loading 转圈，且只暂时禁用这一条，失败会单独提示，状态不明时需先核对。
 
-删除待办时只打开居中的二次确认框。列表中的 **批量删除** 可进入多选模式，支持逐条勾选和 **全选** 当前筛选结果；切换筛选或搜索会清空选择，同步中的待办暂不可选。点击 **删除所选** 并确认后统一移除；若所选记录已变化，整批保留并提示重新核对。单条与批量删除均只移除本机记录，保留钉钉端任务和来源消息。
+删除待办时，整页从右侧展开确认面板，侧栏使用居中确认框。列表中的 **批量删除** 可进入多选模式，支持逐条勾选和 **全选** 当前筛选结果；切换筛选或搜索会清空选择，同步中的待办暂不可选。点击 **删除所选** 并确认后统一移除；若所选记录已变化，整批保留并提示重新核对。单条与批量删除均只移除本机记录，保留钉钉端任务和来源消息。
 
 ## 找不到菜单或没有消息
 
@@ -111,14 +109,15 @@
 
 ## 开发和验证
 
-构建仅生成本机操作系统和当前芯片架构的一份 Go 服务，源码保留 macOS、Linux 和 Windows 的平台支持。服务使用 Brotli 压缩，启动时由 Node.js 解压并核对原始程序的 SHA-256。封面和截图使用无损 WebP；普通构建直接使用随仓库提供的图片，无需图像工具。重新生成 PNG 截图后，可在仓库根目录执行 `node scripts/optimize-previews.mjs dingtalk`，再重新构建。此媒体维护命令需要 cwebp 和 ImageMagick，会逐像素核对转换结果并同步清单摘要及 README 链接。
+构建只在 macOS arm64 或 Windows x64 上生成本机架构的一份 Go 服务，源码保留 macOS、Linux 和 Windows 的平台支持。服务使用 Brotli 压缩，启动时由 Node.js 解压并核对原始程序的 SHA-256。封面和截图使用无损 WebP；普通构建直接使用随仓库提供的图片，无需图像工具。重新生成 PNG 截图后，可在仓库根目录执行 `node scripts/optimize-previews.mjs 钉钉助手`，再重新构建。此媒体维护命令需要 cwebp 和 ImageMagick，会逐像素核对转换结果并同步清单摘要及 README 链接。
 
-三个入口使用 [Work SDK](src/sdk.ts) 和 [Work 主题](ui/theme.css)。修改界面前阅读 [work-plugin-ui](.agents/skills/work-plugin-ui/SKILL.md)，使用 `ui/components/ui/` 中的 shadcn/ui 组件。
+三个入口使用 [Work SDK](src/sdk.ts)、[宿主主题](ui/theme.css) 和系统字体。修改界面前阅读 [work-plugin-ui](.agents/skills/work-plugin-ui/SKILL.md)，使用 `ui/components/ui/` 中的 shadcn/ui 组件。
 
 | 文件 | 职责 |
 | --- | --- |
 | `ui/panel.tsx`、`ui/inbox.tsx`、`ui/page.tsx` | 待办面板、消息面板、待办整页，各自对应 `src/` 中同名 HTML |
-| `ui/panel.css`、`ui/page.css` | 侧面板的紧凑样式与整页专用布局；整页样式仅由 `page.tsx` 引入 |
+| `ui/panel.css`、`ui/page.css` | 侧栏及整页各自的布局，基础样式放在 `ui/style.css` |
+| `ui/sidebar.tsx`、`ui/panel-layout.tsx` | 侧栏导航、标题栏和共用右侧抽屉 |
 | `ui/workbench.tsx`、`ui/service.ts`、`ui/models.ts` | 共用界面状态、Work 的 `plugin.request` 请求和返回类型 |
 | `worker/index.ts`、`worker/service.go` | Worker 校验服务文件，通过标准输入输出调用服务，处理取消、分块和通知 |
 | `worker/desk/` | 钉钉目录与订阅、文本识别、XLSX 处理、同步及本地存储 |

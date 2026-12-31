@@ -12,8 +12,31 @@ import {
   type Source,
 } from '../shared/protocol.ts';
 
-export function request<K extends keyof Requests>(name: K, input: Requests[K][0], signal?: AbortSignal) {
-  return getPanelAPI().plugin.request(name, input, signal ? { signal } : undefined) as Promise<Requests[K][1]>;
+export async function request<K extends keyof Requests>(name: K, input: Requests[K][0], signal?: AbortSignal) {
+  const work = getPanelAPI();
+  signal?.throwIfAborted();
+  // An in-flight read may need another page while the menu is cached. Resume
+  // only cancellable reads. Never queue a write for a future user session.
+  const canWait = name !== 'tapd.save' && name !== 'tapd.addComment' && name !== 'tapd.saveTimesheet' && name !== 'tapd.open';
+  if (work.visible === false && signal && canWait) {
+    await new Promise<void>((resolve, reject) => {
+      const listener = work.on('visibility.changed', ({ visible }) => {
+        if (!visible) return;
+        listener.dispose();
+        signal.removeEventListener('abort', abort);
+        resolve();
+      });
+      const abort = () => {
+        listener.dispose();
+        reject(signal.reason);
+      };
+      signal.addEventListener('abort', abort, { once: true });
+    });
+    signal.throwIfAborted();
+  }
+  if (work.visible === false) throw new Error('请回到 TAPD 面板后重试。');
+  if (!work.host.has('plugin.request')) throw new Error('请在 Work 中确认 TAPD Worker 正在运行，再重试。');
+  return work.plugin.request(name, input, signal ? { signal } : undefined) as Promise<Requests[K][1]>;
 }
 export function message(error: unknown) {
   return error instanceof Error && error.message ? error.message : '请求没有完成，请重试。';

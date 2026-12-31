@@ -54,6 +54,12 @@ const themes = {
 
 function installWork(surface, methods, theme) {
   const listeners = new Map();
+  function on(event, listener) {
+    if (!listeners.has(event)) listeners.set(event, new Set());
+    const group = listeners.get(event);
+    group.add(listener);
+    return { dispose: () => group.delete(listener) };
+  }
   window.applyTheme = ({ colorScheme, tokens }) => {
     const root = document.documentElement;
     root.className = colorScheme;
@@ -62,10 +68,18 @@ function installWork(surface, methods, theme) {
   };
   window.applyTheme(theme);
   window.postToPanel = ({ event, payload }) => {
+    if (event === 'visibility.changed') window.work.visible = payload.visible;
     for (const listener of listeners.get(event) ?? []) listener(payload);
   };
+  window.setWorkMethod = (name, enabled) => {
+    methods = methods.filter((method) => method !== name);
+    if (enabled) methods.push(name);
+    window.postToPanel({ event: 'host.methodsChanged' });
+  };
   window.work = {
-    api: { major: 1, minor: 0 },
+    api: { protocol: 0, major: 0, minor: 1, patch: 0 },
+    visible: true,
+    on,
     surface,
     locale: 'zh-CN',
     host: {
@@ -74,12 +88,7 @@ function installWork(surface, methods, theme) {
     },
     plugin: {
       request: (name, input) => window.request({ name, input }),
-      on(event, listener) {
-        if (!listeners.has(event)) listeners.set(event, new Set());
-        const group = listeners.get(event);
-        group.add(listener);
-        return { dispose: () => group.delete(listener) };
-      },
+      on,
     },
   };
 }

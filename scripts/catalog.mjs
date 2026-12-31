@@ -6,24 +6,12 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-const root = resolve(import.meta.dirname, '..');
+import { root, plugins as packages } from './plugins.mjs';
 const catalog = 'work-catalog.json';
 const owner = 'ttt-white';
 const url = 'https://github.com/' + owner + '/work-plugin.git';
-const packages = [
-  '消息',
-  '文档流程助手',
-  '钉钉助手',
-  '研发协作',
-  '工作日历',
-  '构建中心',
-  '知识库',
-  '接口测试',
-  '网页自动化测试',
-  '智能测试助手',
-  '本机应用测试',
-];
 const notes = {
+  'preview-extension@0.1.0': '新增 Office、Photoshop、图片和音视频的离线预览，可在工作区及插件内使用。',
   'work-md-bot@0.1.0': '新增 Markdown 角色、策略和固定依赖图，支持计划预览确认、版本化交付验收、人工确认及有界修复重试。需要 Work 0.3.7。',
   'work-messages@0.1.3': '同步公共 SDK 1.14.1 的执行验收类型，保留已有会话、任务身份、权限和私有数据。',
   'knowledge-base@0.8.1': '改用插件内问答与结果侧栏，集中呈现结论、流程和引用，改善窄屏布局、目录管理与模型设置。保留多目录资料和 MCP。',
@@ -132,9 +120,10 @@ function listing(folder, previous) {
   const id = owner + '.' + m.id;
   const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
   if (
-    m.manifestVersion !== 2 ||
+    m.manifestVersion !== 0 ||
+    m.pluginApi !== 0 ||
     !stable.test(m.version) ||
-    !m.engines.work.startsWith('>=') ||
+    !m.engines?.work?.startsWith('>=') ||
     !stable.test(m.engines.work.slice(2)) ||
     m.version !== JSON.parse(git('show', 'HEAD:' + folder + '/package.json')).version
   ) {
@@ -156,8 +145,7 @@ function listing(folder, previous) {
     // The host reads previews from the catalog root, not the package root.
     return { ...img, path: path + '/' + img.path, sha256 };
   }
-  // Keep summaries readable by Work 1.4. The host reads all executable
-  // contributions, including the sidebar and automation actions, at review.
+  // The host reads executable contributions from the package at review.
   const contributes = (m.contributes?.panels ?? []).map((panel) => {
     const page = m.leftSidebar?.find((item) => item.panel === panel.id);
     return {
@@ -167,6 +155,10 @@ function listing(folder, previous) {
       icon: panel.icon,
     };
   });
+  const providers = m.contributes?.previewProviders ?? [];
+  for (const provider of providers) {
+    contributes.push({ kind: 'previewProviders', name: provider.title ?? provider.id, detail: provider.extensions.join(' · ') });
+  }
   for (const task of m.commands ?? []) {
     contributes.push({ kind: 'chat', name: task.title, detail: task.slash ? '/' + task.slash : '消息操作' });
   }
@@ -179,6 +171,8 @@ function listing(folder, previous) {
     updatedAt,
     changelog: notes[m.id + '@' + m.version],
     minimumWork: m.engines.work.slice(2),
+    pluginApi: m.pluginApi,
+    ...(providers.length && { fileTypes: [...new Set(providers.flatMap(provider => provider.extensions))] }),
     execution: m.execution,
     capabilities: m.capabilities,
     contributes,
@@ -187,7 +181,11 @@ function listing(folder, previous) {
   return {
     id,
     description: m.description,
-    categories: m.main ? ['panels', 'integrations'] : ['panels'],
+    categories: [
+      ...(m.contributes?.panels?.length ? ['panels'] : []),
+      ...(providers.length ? ['preview'] : []),
+      ...(m.main ? ['integrations'] : []),
+    ],
     source: { kind: 'git', url, ref: 'main', path },
     releases: [release],
   };
@@ -197,7 +195,14 @@ const { values } = parseArgs({ options: { check: { type: 'boolean' } } });
 const previous = git('ls-tree', 'HEAD', '--', catalog).length
   ? JSON.parse(git('show', 'HEAD:' + catalog)).plugins
   : [];
-const plugins = packages.map((folder) => listing(folder, previous));
+// Keep releases outside this working tree pinned to their commits, paths and positions.
+const updates = packages.map((folder) => listing(folder, previous));
+const active = new Map(updates.map(plugin => [plugin.id, plugin]));
+if (active.size !== updates.length) throw new Error('目录中有重复插件 ID');
+const plugins = previous.map(plugin => active.get(plugin.id) ?? plugin);
+for (const plugin of updates) {
+  if (!previous.some(item => item.id === plugin.id)) plugins.push(plugin);
+}
 if (new Set(plugins.map((plugin) => plugin.id)).size !== plugins.length) throw new Error('目录中有重复插件 ID');
 const contents = JSON.stringify({ catalogVersion: 2, name: 'Work 插件', plugins }, null, 2) + '\n';
 const file = resolve(root, catalog);

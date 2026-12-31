@@ -55,6 +55,7 @@ export function useTargetDirectory(kind: string, term: string, composing: boolea
   const {
     state: { profile },
     online,
+    active,
     demo,
   } = useDesk();
   const group = kind === 'group';
@@ -70,7 +71,7 @@ export function useTargetDirectory(kind: string, term: string, composing: boolea
 
   // The list must keep advancing independently of typing, IME and selection.
   useEffect(() => {
-    if (!canRead) return;
+    if (!active || !canRead) return;
     const saved = readDirectory(key);
     if (saved && !request && (!group || !saved.more)) {
       setListing(false);
@@ -142,7 +143,7 @@ export function useTargetDirectory(kind: string, term: string, composing: boolea
       window.clearTimeout(timer);
       ctrl.abort();
     };
-  }, [canRead, demo, group, key, profile, kind, request]);
+  }, [active, canRead, demo, group, key, profile, kind, request]);
 
   const q = normalize(term);
   const index = useMemo(
@@ -157,6 +158,7 @@ export function useTargetDirectory(kind: string, term: string, composing: boolea
   const lookupFailed = lookupError.query === q && lookupError.message;
   const query =
     !listing &&
+    active &&
     canRead &&
     !demo &&
     !composing &&

@@ -6,7 +6,7 @@ import { launch } from './harness.mjs';
 async function layout(f, stage) {
   const over = await f.locator('body').evaluate((b) => {
     const names =
-      '.panel-shell,.panel-nav,.panel-status,.page,.page-head,.collection,.task-collection,.task-list,.document,.preferences,.task-detail,[role=dialog],.pref-group,.pref-row,.task-row,.message-row,.task-filters,.target-picker,.dialog-content,.tabs,.customer-data,.properties,.person-row,.detail,.scroll-pane,.welcome,.preview-rows,.empty,.task-inline,.original,.review-rules,[role=dialog] footer,.mode-picker,.field,.status-link,[data-sheet-values],[data-sheet-values] dd';
+      '.page-shell,.page-toolbar,.panel-shell,.panel-nav,.panel-status,.page,.page-head,.collection,.task-collection,.task-list,.document,.preferences,.task-detail,[role=dialog],.pref-group,.pref-row,.task-row,.message-row,.task-filters,.target-picker,.dialog-content,.tabs,.customer-data,.properties,.person-row,.detail,.scroll-pane,.welcome,.preview-rows,.empty,.task-inline,.original,.review-rules,[role=dialog] footer,.mode-picker,.field,.status-link,[data-sheet-values],[data-sheet-values] dd';
     return [...b.querySelectorAll(names)]
       .filter((n) => n.clientWidth && n.scrollWidth > n.clientWidth + 2)
       .map((n) => [n.className, n.scrollWidth, n.clientWidth, n.tagName]);
@@ -300,6 +300,8 @@ test('监听编辑使用右侧面板，整页和侧栏保持各自布局', async
   const { open, snapshot } = await launch(t);
   for (const surface of ['page', 'panel']) {
     const { f, click, btn, resize, shot } = await open({ surface, width: 1100, height: 780, scheme: surface === 'panel' ? 'dark' : 'light' });
+    assert.equal(await f.locator('.page-shell').count(), surface === 'page' ? 1 : 0);
+    assert.equal(await f.locator('[data-panel-surface=sidebar]').count(), surface === 'panel' ? 1 : 0);
     if (surface === 'panel') {
       const toolbar = f.locator('.panel-shell > [data-panel-header]');
       const style = await toolbar.evaluate(el => ({ height: el.getBoundingClientRect().height, padding: getComputedStyle(el).paddingLeft, title: getComputedStyle(el.querySelector('[data-panel-heading]')).fontSize }));
@@ -307,6 +309,8 @@ test('监听编辑使用右侧面板，整页和侧栏保持各自布局', async
       assert.equal(style.padding, '20px');
       assert.equal(style.title, '14px');
     }
+    await click('设置');
+    await shot('settings-' + surface);
     await click('监听规则');
     const status = await f.locator('.panel-status').boundingBox();
     assert.ok(status && (surface === 'page' ? status.y < 5 : status.y > 700));
@@ -434,7 +438,7 @@ test('收集文本、编辑规则、切换账号和个人待办同步确认', as
   await f.locator('.customer-data').getByText('星海设计（示例）').waitFor();
   await f.locator('.task-inline button:not(.task-check)').click();
   await click('同步到钉钉');
-  await f.getByRole('dialog').getByRole('button', { name: '同步到钉钉' }).click();
+  await f.getByRole('dialog').getByRole('button', { name: '同步到钉钉', exact: true }).click();
   await f.getByRole('dialog').waitFor({ state: 'hidden' });
   assert.equal((await snapshot()).tasks[0].sync, 'synced');
   assert.ok(ledger().every((args) => !args.join(' ').includes('ke@example.com')));
@@ -552,7 +556,8 @@ test('登录可取消、权限错误可见、停止后可重新连接', async (t
   await click('监听规则');
   await click('启动监听');
   await f.locator('.status-link').filter({ hasText: '监听中断' }).waitFor();
-  await f.locator('.banner').filter({ hasText: '权限' }).click();
+  await f.getByRole('alert').filter({ hasText: '权限' }).getByRole('button', { name: '查看监听规则' }).click();
+  await f.getByRole('heading', { name: '监听规则', exact: true }).waitFor();
   assert.equal((await snapshot()).running, false);
   writeFileSync(join(home, 'mode'), 'card');
   await click('启动监听');
@@ -825,7 +830,8 @@ test('未提供任务接口时可选中并复制待办或消息草稿，不依�
     const dialog = f.getByRole('dialog', { name: '复制任务草稿' });
     await dialog.waitFor();
     assert.ok((await dialog.innerText()).includes(hint));
-    const text = dialog.getByLabel('任务草稿');
+    assert.equal(await dialog.getAttribute('data-side'), 'right');
+    const text = dialog.getByRole('textbox', { name: '任务草稿', exact: true });
     assert.doesNotMatch(await text.inputValue(), /顾舟|user@example.com|example:person/);
     assert.match(await text.inputValue(), /确认材料/);
     assert.ok(
@@ -1436,7 +1442,7 @@ test('两处入口共用收集进度，清除预览时同步取消另一面板�
   assert.equal((await snapshot()).tasks.length, 0);
 });
 
-test('Work v2 待办面板按能力打开自己的整页，拒绝时保留数据并可重试', async (t) => {
+test('Work 协议 0 待办面板按能力打开自己的整页，拒绝时保留数据并可重试', async (t) => {
   const { open, snapshot, ledger } = await launch(t);
   const calls = [];
   const openPage = (params) => {
@@ -1454,6 +1460,11 @@ test('Work v2 待办面板按能力打开自己的整页，拒绝时保留数据
   assert.equal(await main.f.locator('nav').getAttribute('data-entry'), 'page');
   assert.equal(await inbox.f.locator('nav').getAttribute('data-entry'), 'inbox');
   assert.deepEqual(calls, []);
+  const setPage = (enabled) => side.f.locator('html').evaluate((_, on) => window.setWorkMethod('work.openPage', on), enabled);
+  await setPage(false);
+  await side.btn(label).waitFor({ state: 'detached' });
+  await setPage(true);
+  await side.btn(label).waitFor();
   await side.click('新建待办');
   await side.f.getByLabel('待办标题').fill('在面板录入，整页继续处理');
   await side.click('创建待办');
@@ -1521,4 +1532,50 @@ test('中文候选期间不会提交或关闭编辑框，Esc 返回后恢复键�
   await btn('移除 客户反馈群').waitFor();
   await click('取消');
   assert.equal((await snapshot()).rules.length, 1);
+});
+
+test('菜单缓存隐藏时暂停轮询，恢复后刷新列表并保留正在编辑的待办', async (t) => {
+  const { open, methods, call, snapshot } = await launch(t);
+  const { f, click, page } = await open({ push: false });
+  const { profile } = await snapshot();
+  await click('新建待办');
+  const field = f.getByLabel('待办标题', { exact: true });
+  await field.fill('未提交草稿');
+  const visibility = (visible) => f.locator('html').evaluate((_, visible) => {
+    window.postToPanel({ event: 'visibility.changed', payload: { visible } });
+  }, visible);
+  await visibility(false);
+  await call('saveTask', profile, '', '', 0, { title: '来自侧栏的待办', priority: 20, due: 0, note: '' });
+  const start = methods.length;
+  await page.waitForTimeout(1700);
+  assert.deepEqual(methods.slice(start), [], '隐藏期间不应轮询或获取快照');
+  await visibility(true);
+  await f.locator('.task-row').filter({ hasText: '来自侧栏的待办' }).waitFor();
+  assert.equal(await field.inputValue(), '未提交草稿');
+  await click('取消');
+  assert.equal((await snapshot()).tasks.length, 1);
+});
+
+test('宿主切换任务或服务开关时，更新入口并保留当前操作', async (t) => {
+  const { open, call, snapshot } = await launch(t);
+  const sent = [];
+  const { f, btn, click } = await open({ openTask(input) { sent.push(input); return { opened: true }; } });
+  const { profile } = await snapshot();
+  await call('saveTask', profile, '', '', 0, { title: '复核退货', priority: 20, due: 0, note: '' });
+  const setMethod = (method, enabled) => f.locator('html').evaluate((_, args) => window.setWorkMethod(...args), [method, enabled]);
+  await btn('工作台').waitFor();
+  await setMethod('work.openTask', false);
+  await f.locator('[aria-description="打开可以复制的任务草稿"]').first().waitFor();
+  await click('工作台');
+  await f.getByRole('dialog', { name: '复制任务草稿' }).waitFor();
+  await click('关闭');
+  assert.equal(sent.length, 0);
+  await setMethod('work.openTask', true);
+  await click('工作台');
+  await t.waitFor(() => assert.equal(sent.length, 1));
+  await setMethod('plugin.request', false);
+  await f.getByRole('alert').filter({ hasText: '启动插件服务' }).waitFor();
+  await setMethod('plugin.request', true);
+  await f.getByRole('alert').filter({ hasText: '启动插件服务' }).waitFor({ state: 'hidden' });
+  await f.locator('.task-detail h2').filter({ hasText: '复核退货' }).waitFor();
 });

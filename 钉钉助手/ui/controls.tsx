@@ -1,13 +1,13 @@
 import { useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
-import { Clock3, Flag, Search, X, type LucideIcon } from 'lucide-react';
+import { Clock3, Flag, X, type LucideIcon } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button as Control } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog as DialogRoot, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Panel, PanelContent, PanelTitle, PanelHeader, PanelBody, PanelFooter } from './panel-layout';
 import { getPanelAPI } from '../src/sdk';
-import { Empty as EmptyState, EmptyTitle, EmptyDescription } from '@/components/ui/empty';
-import { Input } from '@/components/ui/input';
+import { PageState } from '@/components/ui/page-state';
+import { SearchField } from '@/components/ui/search-field';
 import { SelectField } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
@@ -41,17 +41,11 @@ export function Button({
   return (
     <Control
       type={type}
-      variant={variants[variant]}
+      variant={variant === 'plain' && !children ? 'ghost-muted' : variants[variant]}
       size={children ? (compact ? 'toolbar' : 'sm') : 'icon-toolbar'}
       {...props}
       disabled={props.disabled || loading}
-      className={cn(
-        'btn',
-        variant === 'solid' && 'solid',
-        variant === 'plain' && 'plain',
-        compact && 'compact',
-        className,
-      )}
+      className={cn('btn', className)}
     >
       {loading ? <Spinner data-icon="inline-start" /> : Icon && <Icon aria-hidden data-icon="inline-start" />}
       {children}
@@ -103,9 +97,16 @@ export function Tabs<T extends string>({
   return (
     <div role="group" aria-label={label} className="tabs">
       {options.map(([k, name, count]) => (
-        <Control variant="plain" key={k} type="button" aria-pressed={k === value} onClick={() => change(k)}>
+        <Control
+          variant={k === value ? 'secondary' : 'ghost-muted'}
+          size="toolbar"
+          key={k}
+          type="button"
+          aria-pressed={k === value}
+          onClick={() => change(k)}
+        >
           {name}
-          {count !== undefined && <span>{count}</span>}
+          {count !== undefined && <span className="tabular-nums text-muted-foreground">{count}</span>}
         </Control>
       ))}
     </div>
@@ -123,31 +124,15 @@ export function SearchBox({
   label?: string;
 }) {
   return (
-    <div className="search">
-      <Search />
-      <Input
-        surface="embedded"
-        data-search
-        type="text"
-        aria-label={label}
-        placeholder={hint}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            onChange('');
-            e.currentTarget.blur();
-          }
-        }}
-      />
-      {value ? (
-        <Control variant="plain" type="button" aria-label="清空搜索" onClick={() => onChange('')}>
-          <X />
-        </Control>
-      ) : (
-        <kbd>{/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}K</kbd>
-      )}
-    </div>
+    <SearchField
+      className="search"
+      data-search
+      label={label}
+      placeholder={hint}
+      value={value}
+      change={onChange}
+      shortcut={<kbd>{/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}K</kbd>}
+    />
   );
 }
 export function Select({
@@ -206,12 +191,14 @@ export function Empty({
   children?: ReactNode;
 }) {
   return (
-    <EmptyState className="empty">
-      <Icon className="mb-2 size-8" strokeWidth={1.5} />
-      <EmptyTitle>{title}</EmptyTitle>
-      {detail && <EmptyDescription>{detail}</EmptyDescription>}
-      {children && <div className="mt-2 flex flex-wrap items-center justify-center gap-2">{children}</div>}
-    </EmptyState>
+    <PageState
+      className="empty min-h-0 justify-center-safe overflow-auto px-2 py-4"
+      title={title}
+      icon={<Icon aria-hidden />}
+      description={detail}
+    >
+      {children && <div className="flex max-w-full flex-wrap items-center justify-center gap-2">{children}</div>}
+    </PageState>
   );
 }
 export function CheckCircle({ task, action }: { task: Task; action: () => void }) {
@@ -252,7 +239,7 @@ export function Priority({ rank }: { rank: number }) {
 export function Due({ task }: { task: Task }) {
   const { now } = useDesk();
   return task.draft.due ? (
-    <span className={'inline-flex items-center gap-1 ' + (!task.done && task.draft.due < now ? 'text-danger' : '')}>
+    <span className={'inline-flex items-center gap-1 ' + (!task.done && task.draft.due < now ? 'text-destructive' : '')}>
       <Clock3 className="size-3.5" />
       {dueText(task.draft.due)}
     </span>
@@ -308,7 +295,7 @@ export function Dialog({
       <Content
         showClose={false}
         aria-describedby={undefined}
-        className={side ? 'desk-rule-panel' : 'desk-dialog gap-0 overflow-hidden p-0'}
+        className={side ? undefined : 'desk-dialog gap-0 overflow-hidden p-0'}
         onOpenAutoFocus={(event) => {
           const target = form.current?.querySelector<HTMLElement>('[data-initial]');
           if (!target) return;
@@ -346,8 +333,8 @@ export function Dialog({
             }
           }}
         >
-          <Header className={side ? 'flex-row items-center justify-between gap-2 pr-5' : 'flex items-center justify-between px-6 pt-5 pb-3'}>
-            <Title className={side ? 'min-w-0' : 'dialog-title text-lg font-semibold'}>{title}</Title>
+          <Header className={side ? 'flex-row items-center justify-between gap-2' : 'flex items-center justify-between gap-2 px-4 py-3'}>
+            <Title className={side ? 'min-w-0' : 'text-sm font-semibold'}>{title}</Title>
             <IconButton
               icon={X}
               label={side ? '关闭' + title : '关闭对话框'}
@@ -355,7 +342,7 @@ export function Dialog({
               onClick={() => show(null)}
             />
           </Header>
-          <Body className={side ? 'rule-panel-body' : 'dialog-content'}>
+          <Body className={side ? undefined : 'dialog-content'}>
             {children}
             {error && (
               <Alert variant="destructive">

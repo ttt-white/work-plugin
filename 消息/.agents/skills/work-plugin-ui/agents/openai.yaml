@@ -1,4 +1,0 @@
-interface:
-  display_name: "Work 插件界面开发"
-  short_description: "用公共包内的 shadcn 组件开发与 Work 同风格的插件面板和菜单页"
-  default_prompt: "使用 $work-plugin-ui 开发一个与 Work 风格一致的插件面板和菜单页，并检查组件、主题和构建产物。"

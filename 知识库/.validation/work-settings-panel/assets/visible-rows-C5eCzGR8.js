@@ -1,1 +1,0 @@
-function e(e,t,n,r,i,a){let o=Math.min(e,Math.max(0,Math.floor(n/t)-a)),s=Math.min(e,Math.max(o,Math.ceil((n+r)/t)+a)),c=Array.from({length:s-o},(e,t)=>o+t);return i<0||i>=e||i>=o&&i<s?c:i<o?[i,...c]:[...c,i]}export{e as t};

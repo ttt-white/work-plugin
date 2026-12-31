@@ -83,6 +83,7 @@ function responses() {
 }
 
 export async function activate(work           ) {
+  if (work.api?.protocol !== 0 || work.api.major !== 0) throw Error('钉钉助手需要 Work 插件协议 0');
   const child = startService();
   const ready = Promise.withResolvers      ();
   const output = responses();

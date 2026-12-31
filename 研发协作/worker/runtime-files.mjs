@@ -1,12 +1,20 @@
+import { readFileSync } from 'node:fs';
+import { storyDocId } from '../shared/protocol.ts';
+
+const skill = 'skills/' + storyDocId + '/';
+const instructions = skill + 'SKILL.md';
+const downloader = skill + 'scripts/download-images.mjs';
+
 // Work uses the registered panel icon. The toolbar also embeds the local image.
 export function runtimeFiles(work, version) {
   if (
-    work?.manifestVersion !== 2 ||
-    work.engines?.work !== '>=1.11.0' ||
+    work?.manifestVersion !== 0 ||
+    work.pluginApi !== 0 ||
+    work.engines?.work !== '>=0.1.0' ||
     Object.keys(work.engines).length !== 1 ||
     Object.hasOwn(work, 'icon')
   )
-    throw new Error('请使用 work-plugin.json v2 和 engines.work，图标应声明在面板中');
+    throw new Error('请使用 work-plugin.json v0、pluginApi 0 和 engines.work >=0.1.0，图标应声明在面板中');
   if (
     work.publisher !== 'local' ||
     work.id !== 'tapd' ||
@@ -27,13 +35,18 @@ export function runtimeFiles(work, version) {
   const command = work.commands?.[0];
   if (
     work.commands?.length !== 1 ||
-    command?.id !== 'tapd-fix' ||
-    command.slash !== 'tapd-fix' ||
+    command?.id !== storyDocId ||
+    command.slash !== storyDocId ||
+    command.title !== '一键修复' ||
+    command.defaultEnabled !== true ||
     command.template !== '{{input}}' ||
     command.messageAction
   ) {
-    throw new Error('请保留 TAPD 的 /tapd-fix 任务命令和输入模板');
+    throw new Error('请核对 TAPD 的 /tapd-story-doc 一键修复命令');
   }
+  const skillSource = readFileSync(new URL('../src/' + instructions, import.meta.url), 'utf8');
+  if (!skillSource.split(/\r?\n/).includes('name: ' + storyDocId) || !skillSource.includes('scripts/download-images.mjs'))
+    throw new Error('请核对 tapd-story-doc 技能名称与下载工具路径');
   const panels = work.contributes?.panels;
   const panel = panels?.[0];
   const page = work.leftSidebar?.[0];
@@ -45,9 +58,21 @@ export function runtimeFiles(work, version) {
     panel.frame !== 'iframe' ||
     work.leftSidebar?.length !== 1 ||
     page?.panel !== panel.id ||
+    (page.frame !== undefined && page.frame !== 'iframe') ||
     page.entry !== 'page.html'
   )
     throw new Error('TAPD 需要独立的面板和整页入口');
+  const query = work.queries?.[0];
+  if (
+    work.queries?.length !== 1 ||
+    query?.id !== 'related' ||
+    query.panel !== panel.id ||
+    !Array.isArray(query.methods) ||
+    query.methods.length !== 2 ||
+    !query.methods.includes('tapd.connect') ||
+    !query.methods.includes('tapd.list')
+  )
+    throw new Error('请保留 TAPD 相关工单的只读查询入口');
   if (!work.cover || !Array.isArray(work.screenshots) || !work.screenshots.length)
     throw new Error('请提供 TAPD 封面和截图');
   const images = ['assets/icon.png', work.cover.path, ...work.screenshots.map(({ path }) => path)];
@@ -57,6 +82,8 @@ export function runtimeFiles(work, version) {
   }
   return new Set([
     'work-plugin.json',
+    instructions,
+    downloader,
     'sdk.ts',
     work.main,
     'GEIST-LICENSE.txt',

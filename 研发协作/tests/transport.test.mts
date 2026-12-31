@@ -142,7 +142,7 @@ for (const [runtime, activate] of [['source', sourceActivate], ['packaged', pack
       handlers.set(name, async (input, { signal }) => fn(input, { signal, panel: { id: 'tapd', surface: 'panels' } }));
       return { dispose: () => handlers.delete(name) };
     };
-    const close = activate({ panels: { handle } } as WorkerAPI);
+    const close = activate({ api: { protocol: 0, major: 0, minor: 1, patch: 0 }, panels: { handle } } as WorkerAPI);
     t.after(close);
     const run = <K extends keyof Requests>(name: K, input: Requests[K][0]) =>
       handlers.get(name)!(input, { signal: t.signal }) as Promise<Requests[K][1]>;

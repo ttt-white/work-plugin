@@ -92,7 +92,7 @@ export function Comments({
   thread: ReturnType<typeof useComments>;
   target: Target;
   disabledReason: string;
-  repair: (comment: IssueComment) => void;
+  repair: () => void;
   busy: boolean;
 }) {
   const [shown, show] = useState(20);
@@ -102,7 +102,7 @@ export function Comments({
   return (
     <section
       aria-label="工单评论"
-      className="mx-3.5 scroll-mt-2 border-t border-border/80 pt-4 pb-6 outline-none @lg:mx-5"
+      className="mx-5 scroll-mt-2 border-t pt-4 pb-6 outline-none"
     >
       <div className="flex items-center gap-2">
         <MessageSquare className="size-3.5 text-muted-foreground" />
@@ -142,7 +142,7 @@ export function Comments({
               value={text}
               onChange={(event) => thread.change(event.currentTarget.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+                if (event.key === 'Escape' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
                   event.stopPropagation();
                   event.currentTarget.blur();
                 }
@@ -221,10 +221,10 @@ export function Comments({
                   <Button
                     variant="ghost-muted"
                     size="xs"
-                    aria-label={'根据第 ' + (i + 1) + ' 条评论一键修复'}
-                    title="使用这条评论和工单描述创建任务草稿"
-                    disabled={busy}
-                    onClick={() => repair(comment)}
+                    aria-label={'从第 ' + (i + 1) + ' 条评论发起一键修复'}
+                    title="使用工单标题和链接发起一键修复"
+                    disabled={busy || sending}
+                    onClick={repair}
                   >
                     <WandSparkles data-icon="inline-start" className="size-3.5" />
                     一键修复
@@ -244,7 +244,7 @@ export function Comments({
       {error ? (
         <Alert retry={refresh}>
           {comments.length ? '部分评论未能加载。' : '无法读取评论。'}
-          {error} 一键修复只会使用已加载的资料。
+          {error}
         </Alert>
       ) : (
         !loading && !comments.length && <p className="py-5 text-center text-xs text-muted-foreground">暂无评论</p>

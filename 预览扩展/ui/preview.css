@@ -1,0 +1,15 @@
+@reference './theme.css';
+:root { color-scheme: light dark; }
+html, body, #root { height: 100%; overflow: hidden; }
+#root { min-height: 0; }
+canvas { max-width: none; }
+.preview-strip { @apply flex min-h-10 shrink-0 items-center gap-1 overflow-x-auto border-b bg-background px-2 py-1 text-xs whitespace-nowrap; scrollbar-width: thin; }
+.preview-paper { color-scheme: light; color: CanvasText; }
+.preview-surface { @apply flex h-full min-h-0 flex-col bg-muted; }
+.preview-spacer { @apply flex-1; }
+.slide-board > * { margin: auto; flex-shrink: 0; }
+.raster-grid {
+  --grid: color-mix(in srgb, var(--foreground) 6%, transparent);
+  background-image: repeating-conic-gradient(var(--grid) 0 25%, transparent 25% 50%);
+  background-size: 20px 20px;
+}

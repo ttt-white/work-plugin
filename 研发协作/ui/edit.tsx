@@ -340,12 +340,13 @@ export function EditSheet({ target, close, complete }: { target: Target; close: 
                   </div>
                   <Textarea
                     id="tapd-markdown"
+                    variant="code"
                     aria-label="描述（Markdown）"
                     aria-describedby="description-help"
                     spellCheck={false}
                     autoComplete="off"
                     rows={14}
-                    className="max-h-[58vh] min-h-60 resize-y overflow-auto"
+                    className="max-h-[58vh] min-h-60 resize-y overflow-auto leading-6 [tab-size:2]"
                     value={changes.description ?? form.markdown}
                     onChange={(e) => {
                       const value = e.target.value;

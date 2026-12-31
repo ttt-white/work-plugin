@@ -1,0 +1,131 @@
+{
+  "manifestVersion": 0,
+  "pluginApi": 0,
+  "publisher": "local",
+  "id": "preview-extension",
+  "name": "预览扩展",
+  "version": "0.1.0",
+  "description": "在工作区和其他插件中预览 Office 文档、Photoshop 图层、高清图片和音视频。仅在打开对应文件时加载，全程离线。",
+  "execution": "sandboxed-ui",
+  "engines": {
+    "work": ">=0.1.0"
+  },
+  "capabilities": [],
+  "contributes": {
+    "previewProviders": [
+      {
+        "id": "word",
+        "title": "Word 文档",
+        "entry": "word.html",
+        "extensions": [
+          ".docx",
+          ".docm",
+          ".dotx",
+          ".dotm",
+          ".doc"
+        ]
+      },
+      {
+        "id": "sheet",
+        "title": "Excel 表格",
+        "entry": "sheet.html",
+        "extensions": [
+          ".xlsx",
+          ".xlsm",
+          ".xltx",
+          ".xltm",
+          ".xls",
+          ".csv",
+          ".tsv"
+        ]
+      },
+      {
+        "id": "slides",
+        "title": "PowerPoint 演示",
+        "entry": "slides.html",
+        "extensions": [
+          ".pptx",
+          ".pptm",
+          ".ppsx",
+          ".ppsm",
+          ".potx",
+          ".potm",
+          ".ppt"
+        ]
+      },
+      {
+        "id": "psd",
+        "title": "Photoshop 图层",
+        "entry": "psd.html",
+        "extensions": [
+          ".psd",
+          ".psb"
+        ]
+      },
+      {
+        "id": "image",
+        "title": "图片查看",
+        "entry": "image.html",
+        "extensions": [
+          ".png",
+          ".jpg",
+          ".jpeg",
+          ".gif",
+          ".webp",
+          ".bmp",
+          ".avif",
+          ".ico",
+          ".apng",
+          ".jfif"
+        ]
+      },
+      {
+        "id": "tiff",
+        "title": "多页 TIFF",
+        "entry": "tiff.html",
+        "extensions": [
+          ".tif",
+          ".tiff"
+        ]
+      },
+      {
+        "id": "heif",
+        "title": "HEIF 图片",
+        "entry": "heif.html",
+        "extensions": [
+          ".heic",
+          ".heif"
+        ]
+      },
+      {
+        "id": "jxl",
+        "title": "JPEG XL",
+        "entry": "jxl.html",
+        "extensions": [
+          ".jxl"
+        ]
+      },
+      {
+        "id": "media",
+        "title": "影音播放",
+        "entry": "media.html",
+        "extensions": [
+          ".mp4",
+          ".m4v",
+          ".mov",
+          ".webm",
+          ".mkv",
+          ".m4a",
+          ".aac",
+          ".mp3",
+          ".flac",
+          ".wav",
+          ".ogg",
+          ".oga",
+          ".ogv",
+          ".opus"
+        ]
+      }
+    ]
+  }
+}

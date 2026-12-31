@@ -1,0 +1,239 @@
+/* Generated from packages/work-ui/styles.css. */
+/* Components own their focus treatment. Custom controls also need a fallback. */
+:where(a[href], button, input, textarea, select, summary, [tabindex]:not([tabindex^='-'])):not([data-slot]):focus-visible {
+  outline: 2px solid var(--ring, currentColor);
+  outline-offset: 2px;
+}
+
+[data-slot='button'] {
+  transition-duration: var(--work-ui-duration-fast);
+}
+
+/* Read-only values remain selectable; only editable fields invite a change. */
+[data-slot='input'][data-surface='default'][data-variant='default']:read-only,
+[data-slot='input'][data-surface='background'][data-variant='default']:read-only,
+[data-slot='textarea']:is([data-variant='default'], [data-variant='code']):read-only {
+  background-color: color-mix(in srgb, var(--muted) 40%, var(--background));
+  box-shadow: none;
+}
+
+:is([data-slot='input'], [data-slot='textarea']):not(:disabled, :read-only, :focus-visible, [aria-invalid='true']):hover {
+  border-color: color-mix(in srgb, var(--muted-foreground) 60%, var(--input));
+}
+
+:is([data-slot='checkbox'], [data-slot='switch'])[aria-invalid='true'] {
+  border-color: var(--destructive);
+}
+
+[data-slot='field'][data-orientation='horizontal'] {
+  min-height: 1.75rem;
+}
+
+:is(a, button)[data-slot='badge'] {
+  min-height: 1.25rem;
+}
+
+/* Keep the familiar compact switch while giving its track a forgiving hit area. */
+[data-slot='switch']::before {
+  position: absolute;
+  inset: -4px 0;
+  content: '';
+}
+
+@media (pointer: coarse) {
+  [data-slot='switch']::before {
+    inset: -12px -4px;
+  }
+
+  /* Dialog and picker actions can grow without changing the desktop workbench. */
+  :is([data-slot='dialog-content'], [data-slot='sheet-content'], [data-slot='popover-content'])
+    [data-slot='button']:not([data-variant='plain']),
+  [data-slot='select-trigger'],
+  [data-slot='select-item'],
+  [data-slot='dropdown-menu-item'],
+  [data-slot='dropdown-menu-checkbox-item'],
+  [data-slot='dropdown-menu-radio-item'],
+  [data-slot='dropdown-menu-sub-trigger'],
+  [data-slot='context-menu-item'],
+  [data-slot='context-menu-checkbox-item'],
+  [data-slot='context-menu-radio-item'],
+  [data-slot='context-menu-sub-trigger'],
+  [data-slot='command-item'],
+  [data-slot='tabs-trigger'],
+  [data-slot='toggle'],
+  [data-slot='toggle-group-item'],
+  [data-slot='collapsible-trigger'],
+  [data-slot='radio-group-item'][data-variant='pill'],
+  [data-slot='input']:is([data-surface='default'], [data-surface='background']) {
+    min-height: 2.75rem;
+  }
+
+  :is([data-slot='dialog-content'], [data-slot='sheet-content'], [data-slot='popover-content'])
+    [data-slot='button'][data-size^='icon'] {
+    min-width: 2.75rem;
+  }
+
+  [data-slot='dialog-header'] {
+    padding-inline-end: 3rem;
+  }
+
+  [data-slot='checkbox'],
+  [data-slot='radio-group-item'][data-variant='default'] {
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+
+  [data-slot='field'][data-orientation='horizontal'],
+  :is(a, button)[data-slot='badge'] {
+    min-height: 2.75rem;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :is(
+    .work-menu,
+    .work-dialog,
+    [data-slot='popover-content'][data-tone='default'],
+    [data-slot='sheet-content'],
+    [data-slot='select-content']
+  ) {
+    background-color: var(--popover);
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :is([data-slot='input'], [data-slot='textarea'], [data-slot='select-trigger'], [data-slot='checkbox']) {
+    border-color: var(--muted-foreground);
+  }
+
+  :is([role='menuitem'], [role='menuitemcheckbox'], [role='menuitemradio'], [role='option']):focus {
+    outline: 1px solid currentColor;
+    outline-offset: -1px;
+  }
+}
+
+@media (forced-colors: active) {
+  [data-slot='scroll-area-thumb'] {
+    background-color: ButtonText;
+    forced-color-adjust: none;
+  }
+
+  [data-slot='switch'] {
+    border-color: ButtonText;
+  }
+
+  [data-slot='switch'][data-state='checked'],
+  [data-slot='checkbox']:is([data-state='checked'], [data-state='indeterminate']) {
+    color: HighlightText;
+    background-color: Highlight;
+    forced-color-adjust: none;
+  }
+
+  [data-slot='switch-thumb'] {
+    background-color: ButtonText;
+  }
+
+  [data-slot='switch'][data-state='checked'] [data-slot='switch-thumb'] {
+    background-color: HighlightText;
+  }
+
+  :is(a[href], button, input, textarea, select, summary, [tabindex]:not([tabindex^='-'])):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    /* Even a fractional transition can delay inherited colors by a frame per
+       ancestor in WebKit, leaving dark fields with dark text during a switch. */
+    transition-duration: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Liquid Glass: one lit edge and a diffuse contact shadow per control group.
+   Only controls react to focus/press. Never blur each list row, icon or field. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (color: light-dark(white, black)) {
+  @media (not (prefers-contrast: more)) and (not (forced-colors: active)) {
+    :is(:root, [data-work-react-root])[data-work-material='liquid']:not([data-work-transparency='reduced'], [data-work-opaque]) {
+      --glass-surface: var(--background, var(--color-surface));
+      --glass-ink: var(--foreground, var(--color-ink));
+      --glass-light: light-dark(var(--glass-surface), var(--glass-ink));
+      --glass-dark: light-dark(var(--glass-ink), var(--glass-surface));
+      --glass-gleam: light-dark(
+        color-mix(in srgb, var(--glass-light) 88%, transparent),
+        color-mix(in srgb, var(--glass-light) 18%, transparent)
+      );
+      --glass-rim: color-mix(in srgb, var(--glass-ink) 13%, transparent);
+      --glass-shade: light-dark(
+        color-mix(in srgb, var(--glass-dark) 13%, transparent),
+        color-mix(in srgb, var(--glass-dark) 50%, transparent)
+      );
+      --glass-face: light-dark(
+        color-mix(in srgb, var(--glass-light) 66%, transparent),
+        color-mix(in srgb, var(--glass-light) 11%, transparent)
+      );
+      --glass-plane: color-mix(in srgb, var(--glass-surface) 62%, transparent);
+      --glass-reflection: linear-gradient(
+        125deg,
+        color-mix(in srgb, var(--glass-gleam) 27%, transparent),
+        transparent 38%,
+        transparent 74%,
+        color-mix(in srgb, var(--glass-gleam) 15%, transparent)
+      );
+      --glass-edge: inset 0 1px 0 var(--glass-gleam), inset 0 0 0 1px var(--glass-rim);
+      --glass-depth: var(--glass-edge), 0 2px 5px var(--glass-shade);
+      --glass-filter: blur(24px) saturate(145%);
+
+      /* Elevate the colored fill without tinting the label or its focus ring. */
+      &
+        :is(
+          [data-slot='button']:is([data-variant='default'], [data-variant='composer-primary'], [data-variant='destructive']),
+          .action:not(.secondary),
+          .prominent
+        ):not(:disabled, [aria-disabled='true']) {
+        background-image: linear-gradient(to bottom, color-mix(in srgb, var(--glass-light) 9%, transparent), transparent 60%);
+        &:not(:focus-visible) {
+          box-shadow:
+            inset 0 1px 0 color-mix(in srgb, var(--glass-light) 26%, transparent),
+            inset 0 0 0 1px color-mix(in srgb, var(--glass-dark) 8%, transparent),
+            0 2px 5px var(--glass-shade);
+        }
+        &:active {
+          background-image: linear-gradient(color-mix(in srgb, var(--glass-dark) 9%, transparent), transparent);
+        }
+      }
+      &
+        :is(
+          [data-slot='button'][data-size^='icon'],
+          [data-slot='toggle'],
+          [data-slot='toggle-group-item'],
+          [data-slot='tabs-trigger'],
+          [data-slot='switch-thumb'],
+          [data-slot='slider-thumb'],
+          .icon
+        ):not(:disabled, [aria-disabled='true']):is(:active, :focus-visible) {
+        background-image: var(--glass-reflection);
+      }
+      & :is([data-slot='slider-thumb'], [data-slot='switch-thumb']):not(:focus-visible) {
+        box-shadow: var(--glass-depth);
+      }
+      &
+        :is(
+          [data-slot='input'][data-surface='default'],
+          [data-slot='textarea'][data-variant='default'],
+          [data-slot='select-trigger'],
+          .field
+        ):not(:focus-visible, :disabled, [aria-invalid='true']) {
+        background-image: var(--glass-reflection);
+        border-color: var(--glass-rim);
+      }
+    }
+  }
+}

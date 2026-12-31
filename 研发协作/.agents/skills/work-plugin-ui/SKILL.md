@@ -5,11 +5,13 @@ description: 在 Work 插件开发公共包或由它生成的插件中，新建�
 
 # Work 插件界面开发
 
-从本目录向上三级找到插件根目录。先读 `README.md`、`src/work-plugin.json` 及其对应的界面入口。Work v2 在这一份清单中声明 `engines.work`、入口、命令、设置与权限，`capabilities` 使用字符串数组。确认入口是侧面板、左侧全页还是编辑器，沿用已有清单 ID、数据结构、权限与用户编辑。用 `src/sdk.ts` 的类型和 `getPanelAPI()` 访问宿主。
+从本目录向上三级找到插件根目录。先读 `README.md`、`src/work-plugin.json` 及其对应的界面入口。清单显式声明 `manifestVersion: 0`、`pluginApi: 0`、`engines.work: ">=0.1.0"`、入口、命令和权限。`capabilities` 使用字符串数组。通过 `work.api.protocol === 0` 判断协议。确认入口是侧面板、左侧全页还是编辑器，沿用已有清单 ID、数据结构、权限与用户编辑。用 `src/sdk.ts` 的类型和 `getPanelAPI()` 访问宿主。
 
 ## 选择界面入口
 
-- 右侧面板在 `src/work-plugin.json` 的 `contributes.panels` 注册。左侧整页在同一清单的 `leftSidebar` 引用同一 `panel` ID。一个插件内保留原有权限和存储。
+- 右侧面板在 `src/work-plugin.json` 的 `contributes.panels` 注册。左侧整页在同一清单的 `leftSidebar` 引用同一 `panel` ID。两个入口共用插件的权限和存储。侧栏、菜单和任务分别使用宿主的功能开关。通过 `host.methodsChanged` 和 `host.has` 更新可用操作，卸载时释放监听。
+- 整页与侧栏独立排版。整页的弹框通过 `ui/panel-layout.tsx` 从右侧展开，默认 560px，需对照时用 800px，窄窗口铺满。标题 14px 半粗体，两侧留白 20px。标题栏和操作区固定，正文独立滚动，操作按钮靠右。
+- 隐藏时暂停界面请求，恢复后保留未提交草稿。先检查 `host.has('plugin.request')` 再通过 `work.plugin.request` 请求 Worker。
 - 需要不同界面时指定 `leftSidebar[].entry` 为独立的包内 HTML，例如 `page.html`。分别编辑 `ui/panel.tsx`、`ui/page.tsx`。每个 `src/<名称>.html` 对应 `ui/<名称>.tsx`，引用构建生成的同名 JS 和 CSS。两个入口分别导入主题，把可复用的业务逻辑放在共享模块中。
 - 需要共用页面时省略 `leftSidebar[].entry`。可用 `getPanelAPI().surface` 区分 `panel` 和 `page`。在用户点击右侧面板按钮时可以检查 `host.has('work.openPage')`，保存草稿后调用 `host.call('work.openPage')` 打开本面板的整页。
 - 工作台面板优先展示当天内容和高频操作。整页为编辑和回看留出空间，按实际任务选择布局。用 `pnpm dev` 监听源码，分别验证两个入口、共享数据、切换时保存和错误恢复。

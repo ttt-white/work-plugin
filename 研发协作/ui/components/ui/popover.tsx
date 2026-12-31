@@ -12,11 +12,14 @@ const MENU_SURFACE_CLASS = 'work-menu';
 const popoverToneVariants = cva('', {
   variants: {
     tone: {
-      default: cn('overflow-hidden rounded-md border border-floating-border bg-popover text-popover-foreground', FLOATING_SHADOW),
+      default: cn(
+        'overflow-x-hidden overflow-y-auto rounded-lg border border-floating-border bg-popover text-popover-foreground',
+        FLOATING_SHADOW,
+      ),
       inverted: 'overflow-visible rounded-lg bg-foreground p-2.5 text-xs text-background shadow-floating',
-      menu: cn('overflow-hidden', MENU_SURFACE_CLASS),
+      menu: cn('overflow-x-hidden overflow-y-auto', MENU_SURFACE_CLASS),
       panel:
-        'overflow-hidden rounded-[10px] border border-panel-border bg-panel-surface p-0 text-popover-foreground [--foreground:var(--popover-foreground)] shadow-floating',
+        'overflow-x-hidden overflow-y-auto rounded-[10px] border border-panel-border bg-panel-surface p-0 text-popover-foreground [--foreground:var(--popover-foreground)] shadow-floating',
     },
   },
 });
@@ -38,6 +41,7 @@ function PopoverContent({
   className,
   align = 'center',
   sideOffset = 4,
+  collisionPadding = 8,
   tone = 'default',
   onEscapeKeyDown,
   ...props
@@ -51,10 +55,12 @@ function PopoverContent({
         <PopoverPrimitive.Content
           ref={layer.ref}
           data-slot="popover-content"
+          data-tone={tone}
           align={align}
           sideOffset={sideOffset}
+          collisionPadding={collisionPadding}
           className={cn(
-            'z-[60] origin-(--radix-popover-content-transform-origin) outline-none',
+            'scrollbar-sleek z-[60] max-h-(--radix-popover-content-available-height) max-w-(--radix-popover-content-available-width) origin-(--radix-popover-content-transform-origin) overscroll-contain outline-none',
             popoverToneVariants({ tone }),
             className,
           )}

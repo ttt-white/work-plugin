@@ -27,7 +27,9 @@ function setup(t: TestContext) {
   const calls: Batch[] = [];
   const fail = { write: false, read: false };
   const work = {
-    api: { major: 1, minor: 0 },
+    api: { protocol: 0, major: 0, minor: 1, patch: 0 },
+    visible: true,
+    host: { has: (method: string) => method === 'plugin.request' },
     storage: {
       get: async (key: string) => store.get(key),
       keys: async () => Array.from(store.keys()),

@@ -1,6 +1,7 @@
 import type { ComponentProps } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { handleSearchEscape } from '@/components/ui/search-field';
 import {
   Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle,
 } from '@/components/ui/sheet';
@@ -15,7 +16,7 @@ export function PanelSurface({
   as: Surface = 'main', className, ...props
 }: Omit<ComponentProps<'main'>, 'ref'> & { as?: 'main' | 'section' | 'div' }) {
   return <Surface data-panel-surface="sidebar" className={cn(
-    'flex h-dvh min-h-0 w-full min-w-0 flex-col overflow-hidden bg-background text-[13px] leading-5 text-foreground', className,
+    'flex h-dvh min-h-0 w-full min-w-0 flex-col overflow-hidden bg-background text-form leading-5 text-foreground', className,
   )} {...props} />;
 }
 
@@ -34,7 +35,7 @@ export function PanelHeading({
 }
 
 export function PanelContent({
-  children, className, wide = false, showClose = true, ...props
+  children, className, wide = false, showClose = true, onEscapeKeyDown, ...props
 }: Omit<ComponentProps<typeof SheetContent>, 'side' | 'showCloseButton'> & {
   wide?: boolean;
   showClose?: boolean;
@@ -44,8 +45,13 @@ export function PanelContent({
     side="right"
     data-panel-surface="drawer"
     showCloseButton={false}
+    onEscapeKeyDown={(event) => {
+      onEscapeKeyDown?.(event);
+      if (!event.defaultPrevented) handleSearchEscape(event);
+    }}
     className={cn(
-      '@container gap-0 overflow-hidden bg-background p-0 text-[13px] leading-5 text-foreground data-[side=right]:w-full data-[side=right]:max-w-full',
+      '@container gap-0 overflow-hidden bg-background p-0 text-form leading-5 text-foreground data-[side=right]:w-full data-[side=right]:max-w-full',
+      showClose && '[&>[data-panel-header]>*]:mr-9 pointer-coarse:[&>[data-panel-header]>*]:mr-13',
       wide ? 'data-[side=right]:sm:max-w-[800px]' : 'data-[side=right]:sm:max-w-[560px]',
       className,
     )}
@@ -61,7 +67,7 @@ export function PanelContent({
 
 export function PanelHeader({ className, ...props }: ComponentProps<'header'>) {
   return <header data-panel-header className={cn(
-    'flex min-h-14 shrink-0 flex-col justify-center gap-1 border-b px-5 py-3.5 pr-14', className,
+    'flex min-h-14 shrink-0 flex-col justify-center gap-1 border-b px-5 py-3.5', className,
   )} {...props} />;
 }
 

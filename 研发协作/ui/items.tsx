@@ -1,4 +1,4 @@
-import { PanelToolbar, PanelHeading } from './panel-layout';
+import { PanelBody, PanelFooter, PanelToolbar, PanelHeading } from './panel-layout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -13,9 +13,10 @@ import { Comments, useComments } from './comments.tsx';
 import { Blocks } from './images.tsx';
 import { taskText } from './task.ts';
 import { PageDialog } from './layout.tsx';
+import { useHostMethod } from './use-data.ts';
 import { BookOpen, Bug, ExternalLink, Link2, UserRound, PencilLine, WandSparkles, Copy, X, Clock3 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { kinds, type Detail, type IssueComment, type Item, type Saved } from '../shared/protocol.ts';
+import { kinds, storyDocId, type Detail, type Item, type Saved } from '../shared/protocol.ts';
 import { message, request } from './bridge.ts';
 import { Alert, Busy, Header, RefreshButton, StarButton } from './controls.tsx';
 
@@ -146,6 +147,7 @@ export function DetailView({
   back: () => void;
   navigation?: ReactNode;
 } & Actions) {
+  const canOpenDraft = useHostMethod('task.openDraft');
   const [detail, setDetail] = useState<Detail>();
   const [error, setError] = useState('');
   const [openError, setOpenError] = useState('');
@@ -160,25 +162,28 @@ export function DetailView({
   const [copied, copiedOk] = useState(false);
   const target = { workspace, kind, id, session };
   const thread = useComments(target, drafts);
-  async function repair(comment?: IssueComment) {
-    if (!detail || busy) return;
+  async function repair() {
+    if (!detail || busy || thread.draft.sending) return;
     keepSelection();
-    const input = taskText(
-      detail,
-      comment ? { comments: [comment], focused: true } : { comments: thread.comments, incomplete: !!thread.error },
-    );
+    let input: string;
+    try {
+      input = taskText(detail);
+    } catch (e) {
+      setOpenError(message(e));
+      return;
+    }
     const host = getPanelAPI().host;
     setOpenError('');
     copiedOk(false);
     if (!host.has('task.openDraft')) {
-      setOpenError('当前工作区无法直接打开任务。可以复制任务内容到工作区。');
+      setOpenError('当前工作区无法直接打开任务。请将下方三行复制到已启用该技能的对话中。');
       copyText(input);
       return;
     }
     setBusy(true);
     try {
-      const result = await host.call('task.openDraft', { taskId: 'tapd-fix', input });
-      if (!result?.opened) throw new Error('未打开任务确认，请重试。');
+      const result = await host.call('task.openDraft', { taskId: storyDocId, input });
+      if (!result?.opened) throw new Error('未能打开修复任务，可复制提示词后重试。');
     } catch (e) {
       setOpenError(message(e));
       copyText(input);
@@ -311,12 +316,12 @@ export function DetailView({
             target={target}
             disabledReason={commentDisabledReason}
             busy={busy}
-            repair={(c) => void repair(c)}
+            repair={() => void repair()}
           />
         )}
       </article>
       {detail && (
-        <footer className="@container min-h-14 shrink-0 border-t bg-background px-5 py-3">
+        <PanelFooter className="@container block">
           {openError && !fallback && (
             <p role="alert" className="mb-2 text-xs text-muted-foreground">
               {openError}
@@ -333,7 +338,7 @@ export function DetailView({
               className="mb-2"
             />
           )}
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
             <Button
               variant="ghost-muted"
               size="icon-toolbar"
@@ -377,17 +382,15 @@ export function DetailView({
             <Button
               size="toolbar"
               variant="composer-primary"
-              title={
-                thread.loading ? '正在读取评论' : thread.error ? '仅使用已读取的资料' : '使用工单描述和评论创建任务草稿'
-              }
-              disabled={busy || thread.loading || thread.draft.sending}
+              title={canOpenDraft ? '先生成需求文档，确认后再编码' : '查看并复制修复提示词'}
+              disabled={busy || thread.draft.sending}
               onClick={() => void repair()}
             >
               <WandSparkles data-icon="inline-start" className="hidden size-3.5 @min-[310px]:block" />
               一键修复
             </Button>
           </div>
-        </footer>
+        </PanelFooter>
       )}
       {editing && (
         <EditSheet
@@ -412,8 +415,8 @@ export function DetailView({
             setOpenError('');
           }}
         >
-          <header className="toolbar">
-            <h3 className="flex-1 font-medium">修复任务</h3>
+          <PanelToolbar>
+            <PanelHeading as="h2">修复任务</PanelHeading>
             <Button
               variant="ghost-muted"
               size="icon-toolbar"
@@ -425,33 +428,36 @@ export function DetailView({
             >
               <X data-icon="inline-start" />
             </Button>
-          </header>
-          <p className="p-3 text-xs leading-5 text-muted-foreground">{openError}</p>
-          <Textarea
-            className="mx-3 min-h-0 w-auto flex-1 resize-none"
-            aria-label="修复提示词"
-            id="repair-copy"
-            readOnly
-            value={fallback}
-            onFocus={(e) => e.currentTarget.select()}
-          />
-          <Button
-            size="sm"
-            className="m-3"
-            onClick={() => {
-              const el = document.getElementById('repair-copy') as HTMLTextAreaElement;
-              el.select();
-              let ok = false;
-              try {
-                ok = document.execCommand('copy');
-              } catch {}
-              copiedOk(ok);
-              if (!ok) setOpenError('已选择全部内容，也可以按 ⌘C 或 Ctrl+C 复制。');
-            }}
-          >
-            <Copy data-icon="inline-start" />
-            {copied ? '已复制' : '复制修复提示词'}
-          </Button>
+          </PanelToolbar>
+          <PanelBody>
+            <p role="status" className="text-xs leading-5 wrap-anywhere text-muted-foreground">{openError}</p>
+            <Textarea
+              className="min-h-32 resize-none wrap-anywhere"
+              aria-label="修复提示词"
+              id="repair-copy"
+              readOnly
+              value={fallback}
+              onFocus={(e) => e.currentTarget.select()}
+            />
+          </PanelBody>
+          <PanelFooter>
+            <Button
+              size="sm"
+              onClick={() => {
+                const el = document.getElementById('repair-copy') as HTMLTextAreaElement;
+                el.select();
+                let ok = false;
+                try {
+                  ok = document.execCommand('copy');
+                } catch {}
+                copiedOk(ok);
+                if (!ok) setOpenError('已选择全部内容，也可以按 ⌘C 或 Ctrl+C 复制。');
+              }}
+            >
+              <Copy data-icon="inline-start" />
+              {copied ? '已复制' : '复制修复提示词'}
+            </Button>
+          </PanelFooter>
         </PageDialog>
       )}
     </>

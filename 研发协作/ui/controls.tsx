@@ -1,12 +1,14 @@
-import { PanelToolbar, PanelHeading } from './panel-layout';
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupButton } from '@/components/ui/input-group';
+import { PanelToolbar, PanelHeading, PanelBody, PanelFooter } from './panel-layout';
+import { SearchField } from '@/components/ui/search-field';
 import { Alert as WorkAlert, AlertDescription, AlertAction } from '@/components/ui/alert';
 import { FieldLabel, FieldSet, FieldLegend } from '@/components/ui/field';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Spinner } from '@/components/ui/spinner';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { PageState } from '@/components/ui/page-state';
 import { Button } from '@/components/ui/button';
-import { ArrowLeft, RefreshCw, CircleAlert, CircleDashed, Search, Star, X } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowLeft, RefreshCw, CircleAlert, Star, X } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
 import tapdIcon from '../src/assets/icon.png?inline';
 import { sources, type Connection, type Source } from '../shared/protocol.ts';
 
@@ -61,18 +63,13 @@ export function Header({ title, back, children }: { title: string; back: () => v
     </PanelToolbar>
   );
 }
-export function Busy({ children }: { children: ReactNode }) {
-  return (
-    <div role="status" className="flex items-center justify-center gap-2 px-2 py-8 text-xs text-muted-foreground">
-      <Spinner />
-      {children}
-    </div>
-  );
+export function Busy({ children }: { children: string }) {
+  return <PageState state="loading" title={children} compact />;
 }
 export function Alert({ children, retry, close }: { children: ReactNode; retry?: () => void; close?: () => void }) {
   return (
     <div className="mx-3 my-2 shrink-0">
-      <WorkAlert>
+      <WorkAlert variant="destructive">
         <CircleAlert />
         <AlertDescription className="min-w-0 wrap-anywhere">
           {children}
@@ -83,7 +80,7 @@ export function Alert({ children, retry, close }: { children: ReactNode; retry?:
           )}
         </AlertDescription>
         {close && (
-          <AlertAction>
+          <AlertAction className="justify-end">
             <Button variant="ghost-muted" size="icon-xs" aria-label="关闭提示" onClick={close}>
               <X data-icon="inline-start" />
             </Button>
@@ -130,46 +127,17 @@ export function SearchBox({
   placeholder: string;
   focus?: boolean;
 }) {
-  const input = useRef<HTMLInputElement>(null);
   return (
-    <InputGroup className="min-w-0 flex-1">
-      <InputGroupAddon align="inline-start">
-        <Search aria-hidden="true" />
-      </InputGroupAddon>
-      <InputGroupInput
-        ref={input}
-        autoFocus={focus}
-        className="h-full"
-        maxLength={300}
-        autoComplete="off"
-        spellCheck={false}
-        aria-label={placeholder}
-        placeholder={placeholder}
-        value={value}
-        onChange={(e) => onChange(e.currentTarget.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape' && value && !e.nativeEvent.isComposing) {
-            e.stopPropagation();
-            onChange('');
-          }
-        }}
-      />
-      {value && (
-        <InputGroupAddon align="inline-end">
-          <InputGroupButton
-            type="button"
-            size="icon-xs"
-            aria-label="清空搜索"
-            onClick={() => {
-              onChange('');
-              input.current?.focus();
-            }}
-          >
-            <X data-icon="inline-start" className="size-3.5" />
-          </InputGroupButton>
-        </InputGroupAddon>
-      )}
-    </InputGroup>
+    <SearchField
+      className="flex-1"
+      autoFocus={focus}
+      maxLength={300}
+      autoComplete="off"
+      spellCheck={false}
+      label={placeholder}
+      value={value}
+      change={onChange}
+    />
   );
 }
 const paths: Record<Source, string> = {
@@ -196,11 +164,11 @@ export function Settings({
   return (
     <>
       <Header title="MCP 连接" back={back} />
-      <section className="scroll pb-4 text-xs leading-5">
+      <PanelBody className="text-xs leading-5">
         {error ? (
-          <Alert>{error}</Alert>
+          <PageState state="error" title="连接失败" description={error} />
         ) : (
-          <div className="flex items-center gap-2 px-3.5 py-3 text-muted-foreground">
+          <div role="status" className="flex items-center gap-2 text-muted-foreground">
             {connection ? (
               <>
                 <span className="size-1.5 rounded-full bg-status-success" />
@@ -208,13 +176,13 @@ export function Settings({
               </>
             ) : (
               <>
-                <CircleDashed className="size-3.5 motion-safe:animate-spin" />
+                <Spinner />
                 正在连接
               </>
             )}
           </div>
         )}
-        <FieldSet className="mx-3 gap-2">
+        <FieldSet className="gap-2">
           <FieldLegend>配置来源</FieldLegend>
           <RadioGroup
             layout="rows"
@@ -223,10 +191,10 @@ export function Settings({
             onValueChange={(id) => {
               if (Object.hasOwn(sources, id)) setChoice(id as Source);
             }}
-            className="divide-y rounded-lg border"
+            className="gap-0 divide-y overflow-hidden rounded-lg border"
           >
             {(Object.keys(sources) as Source[]).map((id) => (
-              <FieldLabel className="cursor-pointer items-start gap-2.5 px-3 py-2.5 hover:bg-accent" key={id}>
+              <FieldLabel className="w-full cursor-pointer items-start gap-2.5 px-3 py-2.5 hover:bg-accent" key={id}>
                 <RadioGroupItem value={id} aria-label={sources[id]} className="mt-0.5" />
                 <span className="min-w-0 flex-1">
                   <span className="block font-medium">{sources[id]}</span>
@@ -237,26 +205,28 @@ export function Settings({
           </RadioGroup>
         </FieldSet>
         {connection && (
-          <div className="mx-3 mt-3 rounded-lg border border-border p-3">
-            <h3 className="mb-1 font-semibold">当前连接的更新能力</h3>需求 ·{' '}
-            {connection.writes.story ? '可编辑草稿' : '只读'}　Bug · {connection.writes.bug ? '可编辑草稿' : '只读'}
-            <p className="mt-1">评论 · {connection.commentDisabledReason || '支持提交'}</p>
-            <p className="mt-1 text-muted-foreground">需求描述仅供预览。保存和评论权限由 TAPD 在提交时校验。</p>
-          </div>
+          <Card size="sm">
+            <CardHeader><CardTitle>当前连接的更新能力</CardTitle></CardHeader>
+            <CardContent className="grid gap-1 text-xs leading-5">
+              <p>需求 · {connection.writes.story ? '可编辑草稿' : '只读'}</p>
+              <p>Bug · {connection.writes.bug ? '可编辑草稿' : '只读'}</p>
+              <p>评论 · {connection.commentDisabledReason || '支持提交'}</p>
+              <p className="text-muted-foreground">需求描述仅供预览。保存和评论权限由 TAPD 在提交时校验。</p>
+            </CardContent>
+          </Card>
         )}
-        <div className="flex flex-col gap-3 px-3 pt-3">
-          <p className="text-muted-foreground">
-            请在所选来源中配置并启用 <code className="wrap-anywhere">mcp-server-tapd</code>。支持 stdio 和 Streamable
-            HTTP。凭据由本机配置提供。
-          </p>
-          <Button size="sm" className="w-full" type="button" onClick={() => apply(choice)}>
-            {connection && choice === source ? '重新连接' : '连接 TAPD'}
-          </Button>
-          <p className="text-[11px] leading-4.5 text-muted-foreground">
-            仅访问 CPS项目汇总。点击确认保存或提交评论才会写入 TAPD。
-          </p>
-        </div>
-      </section>
+        <p className="text-muted-foreground">
+          请在所选来源中配置并启用 <code className="wrap-anywhere">mcp-server-tapd</code>。支持 stdio 和 Streamable
+          HTTP。凭据由本机配置提供。
+        </p>
+        <p className="text-muted-foreground">仅访问 CPS项目汇总。点击确认保存或提交评论才会写入 TAPD。</p>
+      </PanelBody>
+      <PanelFooter>
+        <Button variant="outline" size="sm" type="button" onClick={back}>取消</Button>
+        <Button size="sm" type="button" onClick={() => apply(choice)}>
+          {connection && choice === source ? '重新连接' : '连接 TAPD'}
+        </Button>
+      </PanelFooter>
     </>
   );
 }

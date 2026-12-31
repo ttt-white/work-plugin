@@ -4,18 +4,10 @@
 @source './';
 @custom-variant dark (&:is(.dark *));
 
-/* The iframe cannot load the workbench's font file. Vite embeds this subset. */
-@font-face {
-  font-family: 'Geist Variable';
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-  src: url('@fontsource-variable/geist/files/geist-latin-wght-normal.woff2') format('woff2');
-}
-
-/* Work provides these values on <html> and refreshes them on theme changes. */
-:root {
-  --radius: var(--work-radius, 0.5rem);
+/* Work provides these values on <html> or the React shadow host and refreshes them on theme changes. */
+:root,
+:host {
+  --radius: var(--work-radius, 0.75rem);
   --background: var(--work-background, Canvas);
   --foreground: var(--work-foreground, CanvasText);
   --card: var(--work-card, var(--background));
@@ -31,28 +23,16 @@
   --accent: var(--work-accent, var(--muted));
   --accent-foreground: var(--work-accent-foreground, var(--foreground));
   --destructive: var(--work-destructive, MarkText);
+  --destructive-fill: var(--work-destructive-fill, #de332a);
+  --destructive-foreground: var(--work-destructive-foreground, #ffffff);
+  --theme-accent: var(--work-theme-accent, var(--ring));
   --border: var(--work-border, color-mix(in srgb, var(--foreground) 12%, transparent));
   --input: var(--work-input, var(--border));
   --ring: var(--work-ring, var(--muted-foreground));
-  --tapd-status-planned: var(--color-blue-600);
-  --tapd-status-active: var(--color-violet-600);
-  --tapd-status-testing: var(--color-cyan-700);
-  --tapd-status-completed: var(--work-status-success, var(--color-emerald-600));
-  --tapd-status-suspended: var(--work-status-warning-text, var(--color-amber-700));
-  --tapd-status-ended: var(--work-destructive, var(--color-rose-600));
-}
-
-.dark {
-  --tapd-status-planned: var(--color-blue-400);
-  --tapd-status-active: var(--color-violet-400);
-  --tapd-status-testing: var(--color-cyan-400);
-  --tapd-status-completed: var(--work-status-success, var(--color-emerald-400));
-  --tapd-status-suspended: var(--work-status-warning-text, var(--color-amber-400));
-  --tapd-status-ended: var(--work-destructive, var(--color-rose-400));
 }
 
 @theme inline {
-  --font-sans: 'Geist Variable', 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   --font-heading: var(--font-sans);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -75,12 +55,6 @@
   --color-status-success: var(--work-status-success, var(--primary));
   --color-status-warning: var(--work-status-warning, var(--muted-foreground));
   --color-status-warning-text: var(--work-status-warning-text, var(--foreground));
-  --color-status-planned: var(--tapd-status-planned);
-  --color-status-active: var(--tapd-status-active);
-  --color-status-testing: var(--tapd-status-testing);
-  --color-status-completed: var(--tapd-status-completed);
-  --color-status-suspended: var(--tapd-status-suspended);
-  --color-status-ended: var(--tapd-status-ended);
   --color-floating-surface: var(--work-floating-surface, var(--popover));
   --color-floating-border: var(--work-floating-border, var(--work-floating-border-default, var(--border)));
   --color-panel-surface: var(--work-panel-surface, var(--popover));
@@ -90,15 +64,16 @@
   --color-chat-foreground: var(--foreground);
   --color-chat-foreground-faint: var(--muted-foreground);
   --color-chat-foreground-strong: var(--foreground);
-  --color-theme-accent: var(--primary);
+  --color-theme-accent: var(--theme-accent);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
-  body {
-    @apply bg-background text-foreground m-0 font-sans text-sm tracking-[0.01em] antialiased;
+  body,
+  [data-work-react-root] {
+    @apply bg-background text-foreground m-0 font-sans text-sm antialiased;
   }
   #root {
     @apply min-h-dvh;
@@ -108,7 +83,7 @@
     *::before,
     *::after {
       animation-duration: 0.01ms !important;
-      transition-duration: 0.01ms !important;
+      transition-duration: 0s !important;
     }
   }
 }
@@ -125,4 +100,28 @@
   [data-slot='textarea'].text-base {
     @apply text-form;
   }
+}
+
+/* Use the host palette first. Supply distinct fallbacks for an unthemed iframe. */
+:root, :host {
+  --tapd-active: var(--color-blue-700);
+  --tapd-success: var(--color-emerald-700);
+  --tapd-warning: var(--color-amber-800);
+  --tapd-danger: var(--color-rose-700);
+}
+
+.dark {
+  --tapd-active: var(--color-blue-300);
+  --tapd-success: var(--color-emerald-300);
+  --tapd-warning: var(--color-amber-300);
+  --tapd-danger: var(--color-rose-300);
+}
+
+@theme inline {
+  --color-status-planned: var(--muted-foreground);
+  --color-status-active: var(--work-theme-accent, var(--tapd-active));
+  --color-status-testing: color-mix(in srgb, var(--foreground) 58%, var(--theme-accent));
+  --color-status-completed: var(--work-status-success, var(--tapd-success));
+  --color-status-suspended: var(--work-status-warning-text, var(--tapd-warning));
+  --color-status-ended: var(--work-destructive, var(--tapd-danger));
 }

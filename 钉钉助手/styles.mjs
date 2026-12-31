@@ -51,8 +51,12 @@ for (const name of entries) {
     );
   }
   for (const asset of output) {
-    if (asset.fileName === 'THIRD-PARTY.md') licenses.add(Buffer.from(asset.source).toString());
-    else
+    if (asset.fileName === 'THIRD-PARTY.md') {
+      for (const block of Buffer.from(asset.source)
+        .toString()
+        .split(/\n(?=## )/))
+        licenses.add(block.trim());
+    } else
       assets.set(
         'src/' + name + (asset.type === 'chunk' ? '.js' : '.css'),
         asset.type === 'chunk' ? asset.code : asset.source,
@@ -80,10 +84,11 @@ function publish(path, content) {
 }
 for (const [path, content] of assets) publish(path, content);
 if (manifest.execution === 'trusted-worker') {
-  const { supportedTargets, targets } = await import('./worker/runtime-files.mjs');
+  const { supportedTargets, packageTarget } = await import('./worker/runtime-files.mjs');
+  const current = packageTarget();
   for (const target of supportedTargets) {
     rmSync(join(root, 'src/bin/' + target + '.gz'), { force: true });
-    if (!targets.includes(target)) rmSync(join(root, 'src/bin/' + target + '.br'), { force: true });
+    if (target !== current) rmSync(join(root, 'src/bin/' + target + '.br'), { force: true });
   }
 }
 publish('src/THIRD-PARTY.md', [...licenses].join('\n\n'));

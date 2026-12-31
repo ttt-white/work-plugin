@@ -1,12 +1,16 @@
 import { test, type TestContext } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { testDocument, type Surface } from './entry.mts';
 import { webkit, chromium, type Page } from 'playwright';
 import { fixture, iterations, row } from './fixture.mts';
 
+const { commands } = JSON.parse(readFileSync(join(process.env.TAPD_TEST_PACKAGE || 'dist', 'work-plugin.json'), 'utf8'));
 const documents = { page: await testDocument('page'), panel: await testDocument('panel') };
 async function shot(page: Page, name: string) {
-  if (process.env.TAPD_SCREENSHOTS) await page.screenshot({ path: process.env.TAPD_SCREENSHOTS + '/' + name + '.png' });
+  if (!process.env.TAPD_SCREENSHOTS) return;
+  await page.screenshot({ path: process.env.TAPD_SCREENSHOTS + '/' + name + '.png', animations: 'disabled' });
 }
 async function setup(t: TestContext, engine = webkit, surface: Surface = 'page') {
   const browser = await engine.launch();
@@ -34,6 +38,8 @@ async function setup(t: TestContext, engine = webkit, surface: Surface = 'page')
 
 const title = '消息列表支持按未读和提及筛选';
 const storyButton = '查看需求 · ' + title;
+const storyInput = '/tapd-story-doc\n【' + title + '】\nhttps://www.tapd.cn/tapd_fe/68905005/story/detail/' + row('story', 0).id;
+const bugInput = '/tapd-story-doc\n【' + row('bug', 0).title + '】\nhttps://www.tapd.cn/tapd_fe/68905005/bug/detail/' + row('bug', 0).id;
 for (const engine of [webkit, chromium]) {
   test(engine.name() + ' · 花费面板登记日期、小数时长和备注，回读记录且重复点击只提交一次', async (t) => {
     const { page, button, calls, switches } = await setup(t, engine);
@@ -309,6 +315,13 @@ for (const engine of [webkit, chromium]) {
     assert.equal(geometry[2]!.right, 1350);
     await fits(page);
     await shot(page, name + '-workspace');
+    await button('关闭详情').click();
+    await detail.waitFor({ state: 'detached' });
+    const expanded = await page.getByRole('region', { name: '工单浏览' }).boundingBox();
+    assert.ok(expanded && Math.abs(expanded.width - geometry[1]!.width - geometry[2]!.width) <= 1);
+    await shot(page, name + '-list');
+    await button(storyButton).click();
+    await detail.getByText('需求描述').waitFor();
     assert.equal(await button('上一条').isDisabled(), true);
     await button('下一条').click();
     await detail.getByText('优化项目切换时的加载体验').waitFor();
@@ -430,20 +443,21 @@ for (const engine of [webkit, chromium]) {
     await button('一键修复').click();
     await page.waitForTimeout(100);
     const call = calls.find((c) => c.name === 'task.openDraft');
-    assert.equal(call?.input.taskId, 'tapd-fix');
-    assert.match(String(call?.input.input), /实现需求/);
-    assert.match(String(call?.input.input), /工单评论（2 条[\s\S]*请补充空列表场景[\s\S]*隐藏角标/);
+    assert.deepEqual(call?.input, { taskId: 'tapd-story-doc', input: storyInput });
     await page.evaluate(() => {
-      const { host } = Reflect.get(window, 'work');
-      const has = host.has;
-      host.has = (method: string) => method !== 'task.openDraft' && has(method);
+      Reflect.get(window, 'setWorkMethod')('task.openDraft', false);
     });
     await button('一键修复').click();
     const fallback = page.getByRole('dialog', { name: '修复任务' });
     await fallback.waitFor();
     await fallback.getByText(/当前工作区无法直接打开任务/).waitFor();
+    assert.equal(await fallback.getAttribute('data-side'), 'right');
     assert.equal(calls.filter((c) => c.name === 'task.openDraft').length, 1);
-    assert.equal(await page.getByLabel('修复提示词', { exact: true }).inputValue(), call!.input.input);
+    const content = await page.getByLabel('修复提示词', { exact: true }).inputValue();
+    assert.equal(content, commands[0].template.replace('{{input}}', () => storyInput));
+    assert.equal(content, storyInput);
+    assert.equal(content.split('\n').length, 3);
+    await shot(page, name + '-task');
     await button('复制修复提示词').click();
     await button('关闭任务').click();
     await button('编辑').click();
@@ -714,7 +728,7 @@ for (const engine of [webkit, chromium]) {
     assert.equal(Object.hasOwn(changes, 'description'), false);
     assert.ok(!calls.some((c) => c.name === 'tapd.save'));
   });
-  test(name + ' · 详情评论、评论图片、整单与单条修复、空评论和读取失败重试', async (t) => {
+  test(name + ' · 详情和评论区一键修复发送相同的三行技能调用，评论支持图片、空结果和重试', async (t) => {
     const { page, button, calls, switches, storage } = await setup(t, engine);
     switches.commentImage = true;
     await page.setViewportSize({ width: 1240, height: 840 });
@@ -725,18 +739,13 @@ for (const engine of [webkit, chromium]) {
     await comments.getByText(/已和设计确认/).scrollIntoViewIfNeeded();
     await button('放大查看 评论示意图').click();
     await button('关闭图片').click();
-    await button('根据第 2 条评论一键修复').click();
+    await button('从第 2 条评论发起一键修复').click();
     await page.waitForFunction(() => !document.querySelector('footer button[data-variant=default]:disabled'));
     const prompt = String(calls.find((c) => c.name === 'task.openDraft')?.input.input);
-    assert.match(prompt, /所选评论[\s\S]*方晴[\s\S]*2026-12-25[\s\S]*隐藏角标/);
-    assert.match(prompt, /工单描述[\s\S]*用户可以通过顶部筛选/);
-    assert.doesNotMatch(prompt, /请补充空列表场景/);
+    assert.equal(prompt, storyInput);
     await button('一键修复').click();
     await page.waitForFunction(() => !document.querySelector('footer button[data-variant=default]:disabled'));
-    assert.match(
-      String(calls.filter((c) => c.name === 'task.openDraft').at(-1)?.input.input),
-      /请补充空列表场景[\s\S]*评论示意图[\s\S]*隐藏角标/,
-    );
+    assert.equal(calls.filter((c) => c.name === 'task.openDraft').at(-1)?.input.input, storyInput);
     assert.doesNotMatch(JSON.stringify([...storage.values()]), /请补充空列表场景|隐藏角标/);
     await button('下一条').click();
     await page.getByRole('status', { name: '评论数量 0', exact: true }).waitFor();
@@ -755,12 +764,9 @@ for (const engine of [webkit, chromium]) {
     await button('Bug').click();
     await page.getByRole('status', { name: '评论数量 2', exact: true }).waitFor();
     await comments.getByText('流转备注').waitFor();
-    await button('根据第 1 条评论一键修复').click();
+    await button('从第 1 条评论发起一键修复').click();
     await page.waitForFunction(() => !document.querySelector('footer button[data-variant=default]:disabled'));
-    assert.match(
-      String(calls.filter((c) => c.name === 'task.openDraft').at(-1)?.input.input),
-      /回归测试[\s\S]*流转备注[\s\S]*切回原工作区/,
-    );
+    assert.equal(calls.filter((c) => c.name === 'task.openDraft').at(-1)?.input.input, bugInput);
     assert.ok(!calls.some((c) => c.name === 'tapd.save'));
     assertScope(calls);
   });
@@ -786,7 +792,7 @@ test('评论分页去重，分批展示，检测重复页和切换工单时取�
   switches.slowComments = true;
   await button('刷新评论').click();
   await page.getByText('正在读取评论…').waitFor();
-  assert.equal(await button('一键修复').isDisabled(), true);
+  assert.equal(await button('一键修复').isEnabled(), true);
   await button('下一条').click();
   await page.getByRole('status', { name: '评论数量 0', exact: true }).waitFor();
   await page.waitForTimeout(650);
@@ -826,7 +832,7 @@ test('Bug 只读描述不显示，仅改可编辑描述的差异预览与撤销'
   assert.ok(!calls.some((c) => c.name === 'tapd.save'));
 });
 
-test('部分评论加载失败时保留已读内容，整单任务标注缺失，重试后带齐全部评论', async (t) => {
+test('评论分页失败和重试均不影响一键修复的三行提示词', async (t) => {
   const { page, button, switches, calls } = await setup(t);
   switches.manyComments = true;
   switches.failCommentsPage = 2;
@@ -836,18 +842,18 @@ test('部分评论加载失败时保留已读内容，整单任务标注缺失�
   await button('一键修复').click();
   const prompt = () => String(calls.filter((c) => c.name === 'task.openDraft').at(-1)?.input.input);
   await page.waitForFunction(() => !document.querySelector('footer button[data-variant=default]:disabled'));
-  assert.match(prompt(), /评论未完整读取[\s\S]*测试评论 10/);
+  assert.equal(prompt(), storyInput);
   switches.failCommentsPage = 0;
   await button('重试').click();
   await page.getByRole('status', { name: '评论数量 23', exact: true }).waitFor();
   await button('一键修复').click();
   await page.waitForFunction(() => !document.querySelector('footer button[data-variant=default]:disabled'));
-  assert.match(prompt(), /工单评论（23 条[\s\S]*测试评论 23/);
-  assert.doesNotMatch(prompt(), /评论未完整读取/);
+  assert.equal(prompt(), storyInput);
+  assert.equal(calls.filter((c) => c.name === 'task.openDraft').length, 2);
 });
 
 for (const engine of [webkit, chromium]) {
-  test(engine.name() + ' · 直接提交需求与 Bug 评论，底部无评论按钮，发送后计数和两种修复草稿同步', async (t) => {
+  test(engine.name() + ' · 直接提交需求与 Bug 评论，底部无评论按钮，发送后计数同步且不把评论带入修复任务', async (t) => {
     const { page, button, calls, storage, switches } = await setup(t, engine);
     await page.setViewportSize({ width: 1200, height: 760 });
     const area = page.getByRole('region', { name: '工单评论' });
@@ -884,12 +890,11 @@ for (const engine of [webkit, chromium]) {
     assert.equal(payload.author, undefined);
     assert.ok(calls.some((c) => c.name === 'tapd.comments' && c.input.refresh === true));
     assert.equal(await area.getByRole('listitem').count(), 3);
-    for (const b of ['一键修复', '根据第 1 条评论一键修复']) {
+    for (const b of ['一键修复', '从第 1 条评论发起一键修复']) {
       await button(b).click();
       await page.waitForFunction(() => !document.querySelector('footer button[data-variant=default]:disabled'));
       const prompt = String(calls.filter((c) => c.name === 'task.openDraft').at(-1)!.input.input);
-      assert.match(prompt, /第一行[\s\S]*ok/);
-      if (b !== '一键修复') assert.doesNotMatch(prompt, /隐藏角标/);
+      assert.equal(prompt, storyInput);
     }
     switches.slowPost = false;
     await button('下一条').click();
@@ -962,7 +967,7 @@ test('评论草稿、延迟回执、权限错误、结果未知与回读滞后�
   assert.equal(await page.getByText('留在原工单').count(), 1);
   assert.equal(calls.filter((c) => c.name === 'tapd.addComment').length, 3);
 });
-test('只读 MCP 可以查看评论和生成修复草稿，不能提交', async (t) => {
+test('只读 MCP 可以查看评论和发起一键修复，不能提交', async (t) => {
   const { page, button, load, switches, calls } = await setup(t);
   switches.commentDisabledReason = '当前 MCP 未提供新增评论工具';
   await load();
@@ -970,7 +975,7 @@ test('只读 MCP 可以查看评论和生成修复草稿，不能提交', async 
   await page.getByText(/未提供新增评论/).waitFor();
   assert.equal(await button('提交评论').count(), 0);
   assert.equal(await page.getByLabel('评论内容').count(), 0);
-  await button('根据第 1 条评论一键修复').click();
+  await button('从第 1 条评论发起一键修复').click();
   assert.equal(calls.filter((c) => c.name === 'tapd.addComment').length, 0);
 });
 
@@ -1020,13 +1025,107 @@ test('分区刷新只请求对应数据，离屏进度不预取，刷新失败�
 });
 
 for (const engine of [webkit, chromium]) {
-  test(engine.name() + ' · 关闭设置、迭代、工单编辑和修复草稿后恢复键盘焦点', async (t) => {
+  test(engine.name() + ' · Worker 停用时保留已读详情，恢复后手动重试且不重复请求', async (t) => {
+    const { page, button, calls } = await setup(t, engine, 'panel');
+    await button(storyButton).click();
+    const text = page.getByRole('textbox', { name: '评论内容' });
+    await text.fill('保留草稿');
+    const reads = () => calls.filter((call) => call.name === 'tapd.detail').length;
+    assert.equal(reads(), 1);
+    await page.evaluate(() => Reflect.get(window, 'setWorkMethod')('plugin.request', false));
+    await button('刷新工单详情').click();
+    const warning = page.getByRole('alert').filter({ hasText: '确认 TAPD Worker 正在运行' });
+    await warning.waitFor();
+    assert.equal(reads(), 1);
+    await page.evaluate(() => Reflect.get(window, 'setWorkMethod')('plugin.request', true));
+    await warning.getByRole('button', { name: '重试' }).click();
+    await warning.waitFor({ state: 'detached' });
+    await page.waitForFunction(() => !document.querySelector('button[aria-label="刷新工单详情"]:disabled'));
+    assert.equal(reads(), 2);
+    assert.equal(await text.inputValue(), '保留草稿');
+    assert.ok(!calls.some(({ name }) => name === 'tapd.addComment'));
+  });
+
+  test(engine.name() + ' · 隐藏整页暂停读取，恢复时保留评论并按当前任务能力更新入口', async (t) => {
+    const { page, button, calls } = await setup(t, engine);
+    await page.setViewportSize({ width: 1160, height: 740 });
+    const text = page.getByRole('textbox', { name: '评论内容' });
+    const repair = button('一键修复');
+    await text.fill('此草稿保留到切回');
+    await page.getByRole('status', { name: '评论数量 2', exact: true }).waitFor();
+    const count = (name: string) => calls.filter((call) => call.name === name).length;
+    const reads = count('storage.keys');
+    const visibility = (visible: boolean) => page.evaluate((visible) => {
+      Reflect.get(window, 'postToPanel')({ event: 'visibility.changed', payload: { visible } });
+    }, visible);
+    await visibility(false);
+    await page.evaluate(() => {
+      Reflect.get(window, 'notifyStorage')('preferences');
+      Reflect.get(window, 'setWorkMethod')('task.openDraft', false);
+    });
+    await page.waitForTimeout(120);
+    assert.equal(count('storage.keys'), reads);
+    await visibility(true);
+    await page.waitForFunction(() => document.querySelector('[title="查看并复制修复提示词"]') !== null);
+    assert.equal(await text.inputValue(), '此草稿保留到切回');
+    assert.equal(count('storage.keys'), reads + 1);
+    assert.equal(count('tapd.connect'), 1);
+    await page.evaluate(() => Reflect.get(window, 'setWorkMethod')('task.openDraft', true));
+    assert.equal(await repair.getAttribute('title'), '先生成需求文档，确认后再编码');
+    assert.equal(count('task.openDraft'), 0);
+    assert.equal(count('tapd.addComment'), 0);
+  });
+
+  test(engine.name() + ' · 宿主配色和字号应用到整页与右侧设置，窄窗保留选项和固定操作栏', async (t) => {
+    const { page, button } = await setup(t, engine);
+    await page.setViewportSize({ width: 1140, height: 760 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(() => {
+      const root = document.documentElement;
+      root.className = 'dark';
+      root.style.cssText = [
+        'color-scheme:dark', '--work-background:#16191f', '--work-foreground:#f0f2f6', '--work-border:#343a44',
+        '--work-muted:#272c35', '--work-muted-foreground:#afb4c0', '--work-accent:#30343b', '--work-radius:10px',
+        '--work-form-font-size:14px', '--work-theme-accent:#8fbcfa', '--work-status-success:#5fcb85',
+      ].join(';');
+    });
+    await page.getByText('需求描述', { exact: true }).waitFor();
+    const row = button(storyButton);
+    assert.deepEqual(await row.evaluate((el) => {
+      const css = getComputedStyle(el);
+      return [css.backgroundColor, css.color, css.fontSize];
+    }), ['rgb(48, 52, 59)', 'rgb(240, 242, 246)', '14px']);
+    await button('MCP 连接设置').click();
+    const drawer = page.getByRole('dialog', { name: 'MCP 连接', exact: true });
+    const choice = drawer.getByRole('radio', { name: 'TAPD 独立配置' });
+    await choice.click();
+    await shot(page, engine.name() + '-settings');
+    const bounds = await drawer.boundingBox();
+    assert.ok(bounds && bounds.width === 560 && bounds.x === 580);
+    await page.setViewportSize({ width: 330, height: 480 });
+    assert.equal(await choice.getAttribute('aria-checked'), 'true');
+    const footer = drawer.locator('[data-panel-footer]');
+    const before = await footer.boundingBox();
+    await drawer.getByText('当前连接的更新能力').scrollIntoViewIfNeeded();
+    assert.deepEqual(await footer.boundingBox(), before);
+    assert.ok(before && before.y + before.height === 480);
+    const narrow = await drawer.boundingBox();
+    assert.ok(narrow && narrow.x === 0 && narrow.width === 330);
+    await fits(page);
+    await shot(page, engine.name() + '-settings-compact');
+    await button('取消').click();
+    await drawer.waitFor({ state: 'detached' });
+  });
+
+  test(engine.name() + ' · 关闭设置、迭代、工单编辑和修复任务后恢复键盘焦点', async (t) => {
     const { page, button } = await setup(t, engine, 'panel');
     async function checkDialog(action: string, title: string) {
       const trigger = button(action);
       await trigger.press('Enter');
       const dialog = page.getByRole('dialog', { name: title, exact: true });
       await dialog.waitFor();
+      assert.equal(await dialog.getAttribute('data-side'), 'right');
+      assert.equal(await dialog.getAttribute('data-slot'), 'sheet-content');
       await page.waitForFunction(() => document.activeElement?.closest('[role=dialog]') !== null);
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'detached' });
@@ -1038,10 +1137,33 @@ for (const engine of [webkit, chromium]) {
     await page.getByText('需求描述').waitFor();
     await checkDialog('编辑', '编辑工单');
     await page.evaluate(() => {
-      Reflect.get(window, 'work').host.has = () => false;
+      Reflect.get(window, 'setWorkMethod')('task.openDraft', false);
     });
     await page.getByRole('status', { name: '评论数量 2', exact: true }).waitFor();
     await checkDialog('一键修复', '修复任务');
+  });
+
+  test(engine.name() + ' · 侧栏打开任务失败可复制相同的三行提示词，保留未发送评论且不带入提示词', async (t) => {
+    const { page, button, calls } = await setup(t, engine, 'panel');
+    await page.setViewportSize({ width: 300, height: 680 });
+    await button(storyButton).click();
+    const comment = page.getByLabel('评论内容', { exact: true });
+    await comment.fill('仅保存在当前窗口的未发送评论');
+    await page.evaluate(() => {
+      const host = Reflect.get(window, 'work').host;
+      const call = host.call;
+      host.call = (method: string, params: unknown) =>
+        method === 'task.openDraft' ? Promise.resolve({ opened: false }) : call(method, params);
+    });
+    await button('从第 1 条评论发起一键修复').click();
+    const dialog = page.getByRole('dialog', { name: '修复任务' });
+    await dialog.getByText(/未能打开修复任务/).waitFor();
+    const content = await dialog.getByLabel('修复提示词').inputValue();
+    assert.equal(content, commands[0].template.replace('{{input}}', () => storyInput));
+    await fits(page);
+    await button('关闭任务').click();
+    assert.equal(await comment.inputValue(), '仅保存在当前窗口的未发送评论');
+    assert.ok(!calls.some(({ name }) => name === 'tapd.addComment' || name === 'tapd.save'));
   });
 
   test(engine.name() + ' · 双入口布局独立，整页跳转保护草稿，降级可继续操作', async (t) => {
@@ -1053,12 +1175,14 @@ for (const engine of [webkit, chromium]) {
     await page.setViewportSize({ width: 1280, height: 760 });
     await page.locator('main[data-surface=panel]').waitFor();
     await launch.waitFor();
+    await shot(page, engine.name() + '-panel-wide');
     assert.equal(await detail.count(), 0);
     assert.equal(await page.getByRole('navigation').count(), 0);
     await button('展开迭代').waitFor();
     await fits(page);
     await page.setViewportSize({ width: 300, height: 680 });
     await fits(page);
+    await shot(page, engine.name() + '-panel');
     await button(storyButton).focus();
     await page.keyboard.press('Enter');
     await text.fill('仅留在当前窗口');
@@ -1098,10 +1222,12 @@ for (const engine of [webkit, chromium]) {
     );
     assert.ok(!calls.some(({ name }) => name === 'tapd.addComment'));
     await page.evaluate(() => {
-      Reflect.get(window, 'work').host.has = () => false;
+      Reflect.get(window, 'setWorkMethod')('work.openPage', false);
     });
-    await button('Bug').click();
     await launch.waitFor({ state: 'detached' });
+    await page.evaluate(() => Reflect.get(window, 'setWorkMethod')('work.openPage', true));
+    await launch.waitFor();
+    await button('Bug').click();
     await button('查看Bug · 切换工作区后，搜索条件未重置').click();
     await detail.getByText('缺陷描述').waitFor();
     await load('page');

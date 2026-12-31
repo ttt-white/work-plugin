@@ -23,7 +23,7 @@ const buttonVariants = cva(
         landing: 'border border-border/80 bg-secondary/70 text-foreground hover:bg-accent',
         'composer-primary': `bg-primary text-primary-foreground hover:bg-primary/90 ${composerDisabledButtonClasses}`,
         'composer-secondary': `bg-secondary text-secondary-foreground hover:bg-secondary/80 ${composerDisabledButtonClasses}`,
-        destructive: 'bg-destructive text-white hover:bg-destructive/90',
+        destructive: 'bg-destructive-fill text-white hover:bg-destructive-hover',
         outline: outlineButtonClasses,
         secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
         ghost: 'hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50',
@@ -34,7 +34,7 @@ const buttonVariants = cva(
           'text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground focus-visible:bg-foreground/[0.08] focus-visible:text-foreground aria-expanded:bg-foreground/[0.08] aria-expanded:text-foreground data-[state=open]:bg-foreground/[0.08] data-[state=open]:text-foreground aria-pressed:bg-foreground/15 aria-pressed:text-foreground data-[active=true]:bg-foreground/15 data-[active=true]:text-foreground',
         'chat-tool':
           'text-chat-foreground-faint hover:bg-accent hover:text-chat-foreground aria-expanded:bg-accent aria-expanded:text-chat-foreground aria-pressed:bg-theme-accent/16 aria-pressed:text-theme-accent aria-pressed:hover:bg-theme-accent/22 aria-pressed:hover:text-theme-accent',
-        link: 'text-primary underline-offset-4 hover:underline',
+        link: 'text-action-text underline-offset-4 hover:underline',
       },
       size: {
         landing: "max-w-full gap-1.5 px-4 py-2 @max-xs:w-full @max-xs:px-2 [&_svg:not([class*='size-'])]:size-3.5",

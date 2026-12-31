@@ -76,7 +76,8 @@ export function searchOptions(q: string, kind: Kind): Raw {
   if (/^https?:\/\//i.test(s)) {
     const url = URL.parse(s);
     if (!url || !url.pathname.split('/').includes(project.id)) throw new TapdError('仅支持 CPS项目汇总的工单链接。');
-    id = url.pathname.match(/\/view\/(\d+)(?:\/|$)/)?.[1] ?? url.searchParams.get('workitemId') ?? '';
+    id = url.pathname.match(/\/(?:view|(?:story|bug)\/detail)\/(\d+)(?:\/|$)/)?.[1]
+      ?? url.searchParams.get('workitemId') ?? '';
     if (!id) throw new TapdError('未识别工单链接，请输入工单编号。');
   }
   if (!id) return { [kind === 'story' ? 'name' : 'title']: '%' + s + '%' };

@@ -78,7 +78,8 @@ test('离线面板与当前源码匹配，未引入外部样式或脚本', async
     assert.doesNotMatch(css, /@import|url\(["']?(?:https?:|\/\/)/i);
     assert.match(css, /--work-background/);
     assert.match(css, /--work-ring/);
-    assert.match(css, /data:font\/woff2/);
+    assert.match(css, /font-family:-apple-system,BlinkMacSystemFont/);
+    assert.doesNotMatch(css, /@font-face/);
     assert.ok(read('src/' + name + '.js').length > 0);
   }
 });
@@ -101,11 +102,12 @@ function sandbox(t) {
   writeFileSync(
     join(dir, 'src/work-plugin.json'),
     JSON.stringify({
-      manifestVersion: 2,
+      manifestVersion: 0,
+      pluginApi: 0,
       id: 'test-plugin',
       name: '构建示例',
       version: '0.1.0',
-      engines: { work: '>=1.4.0' },
+      engines: { work: '>=0.1.0' },
       execution: 'sandboxed-ui',
       contributes: { panels: [{ id: 'mini', title: '侧栏', entry: 'mini.html' }] },
     }),
@@ -116,7 +118,7 @@ function sandbox(t) {
   return { dir, build };
 }
 
-test('只发布 Work v2 单清单，拒绝混用旧清单和旧权限格式', (t) => {
+test('只发布 Work v0 单清单，拒绝混用旧清单和旧权限格式', (t) => {
   const { dir, build } = sandbox(t);
   const file = join(dir, 'src/work-plugin.json');
   const manifest = JSON.parse(readFileSync(file, 'utf8'));
@@ -132,7 +134,19 @@ test('只发布 Work v2 单清单，拒绝混用旧清单和旧权限格式', (t
     assert.match(result.stderr, /仅支持 work-plugin.json/);
     rmSync(path);
   }
-  for (const invalid of [{ manifestVersion: 1 }, { engines: {} }, { capabilities: [{ kind: 'storage:own' }] }]) {
+  for (const invalid of [
+    { manifestVersion: undefined },
+    { manifestVersion: 2 },
+    { pluginApi: undefined },
+    { pluginApi: null },
+    { pluginApi: 1 },
+    { engines: { work: '>=1.14.0' } },
+    { engines: {} },
+    { capabilities: [{ kind: 'storage:own' }] },
+    { contributes: { panels: [{ ...manifest.contributes.panels[0], defaultEnabled: 'true' }] } },
+    { leftSidebar: [{ panel: 'mini', title: '菜单', defaultEnabled: 0 }] },
+    { commands: [{ id: 'task', title: '任务', template: '{{input}}', defaultEnabled: null }] },
+  ]) {
     writeFileSync(file, JSON.stringify({ ...manifest, ...invalid }));
     const result = build();
     assert.equal(result.status, 1);
@@ -145,7 +159,6 @@ test('改回原生控件时构建报错，保留已验证的成品', (t) => {
   const { dir, build } = sandbox(t);
   const first = build();
   assert.equal(first.status, 0, first.stderr);
-  const { id } = JSON.parse(readFileSync(join(dir, 'src/work-plugin.json'), 'utf8'));
   const artifact = join(dir, 'dist', 'mini.js');
   const before = readFileSync(artifact);
   writeFileSync(join(dir, 'ui/mini.tsx'), 'export function Panel() { return <button>保存</button> }');
@@ -163,7 +176,7 @@ test('菜单可以共享面板，也可以指向独立页面，缺失或重复�
   const panel = manifest.contributes.panels[0].id;
   const link = { panel, title: '完整页面' };
   const set = (links) => writeFileSync(file, JSON.stringify({ ...manifest, leftSidebar: links }));
-  for (const links of [[], [link], [{ ...link, entry: 'mini.html' }]]) {
+  for (const links of [[], [link], [{ ...link, entry: 'mini.html', defaultEnabled: false }]]) {
     set(links);
     const result = build();
     assert.equal(result.status, 0, result.stderr);
@@ -171,6 +184,7 @@ test('菜单可以共享面板，也可以指向独立页面，缺失或重复�
   const publish = join(dir, 'dist', 'work-plugin.json');
   const previous = readFileSync(publish);
   for (const links of [
+    [{ ...link, frame: 'react' }],
     [{ ...link, entry: 'missing.html' }],
     [{ ...link, entry: null }],
     [{ ...link, entry: 'mini.js' }],

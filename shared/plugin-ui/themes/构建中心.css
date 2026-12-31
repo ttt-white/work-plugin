@@ -1,0 +1,2 @@
+/* Compact-height build panel; this variant is independent of window width. */
+@custom-variant short (@media (height < 20rem));

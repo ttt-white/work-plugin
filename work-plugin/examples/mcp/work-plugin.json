@@ -1,0 +1,54 @@
+{
+  "manifestVersion": 0,
+  "pluginApi": 0,
+  "id": "mcp-notes",
+  "publisher": "local",
+  "name": "资料 MCP 示例",
+  "version": "0.1.0",
+  "engines": {
+    "work": ">=0.1.0"
+  },
+  "execution": "trusted-worker",
+  "main": "worker.mjs",
+  "service": {
+    "scope": "application",
+    "protocol": 0
+  },
+  "capabilities": ["storage:own"],
+  "contributes": {
+    "panels": [
+      {
+        "id": "notes",
+        "title": "资料",
+        "entry": "notes.json",
+        "frame": "declarative"
+      }
+    ]
+  },
+  "mcpServers": [
+    {
+      "id": "notes",
+      "title": "资料查询 MCP",
+      "panel": "notes",
+      "defaultEnabled": false,
+      "tools": [
+        {
+          "name": "search",
+          "description": "按关键词查询此插件内用户保存的资料，返回只读摘录。",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "required": ["query"],
+            "additionalProperties": false
+          }
+        }
+      ]
+    }
+  ]
+}

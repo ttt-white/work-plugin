@@ -54,6 +54,7 @@ async function openLink(link: string) {
 }
 
 export function activate(work: WorkerAPI) {
+  if (work.api?.protocol !== 0 || work.api.major !== 0) throw Error('TAPD 需要 Work 插件协议 0');
   type Active = {
     source: Source;
     connection: Connection;

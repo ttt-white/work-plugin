@@ -38,7 +38,7 @@ function taskText(source: Source) {
   ].join('\n');
 }
 export function WorkActions(source: Source) {
-  const { toast, show } = useDesk();
+  const { toast, show, canOpenTask } = useDesk();
   const [pending, setPending] = useState<Destination>();
   const open = async (destination: Destination) => {
     const text = taskText(source);
@@ -63,8 +63,8 @@ export function WorkActions(source: Source) {
           key={key}
           icon={Icon}
           compact
-          title={hint}
-          aria-description={hint}
+          title={canOpenTask ? hint : '复制任务草稿，粘贴到' + name}
+          aria-description={canOpenTask ? hint : '打开可以复制的任务草稿'}
           disabled={!!pending}
           loading={pending === key}
           onClick={() => void open(key)}

@@ -1,0 +1,45 @@
+--- a/src/renderer/Metal.zig
++++ b/src/renderer/Metal.zig
+@@ -67,7 +67,12 @@
+ 
+     // Create a MTLCommandQueue for our app-scoped MTLDevice.
+     const mtl_device = device.device;
+-    const queue = mtl_device.msgSend(objc.Object, objc.sel("newCommandQueue"), .{});
++    // Use a common queue so the embedder's cached pane textures and UI
++    // redraws are ordered with this render pass, even across split panes.
++    const queue = if (objc.getClass("WorkTerminalFrame")) |sink|
++        sink.msgSend(objc.Object, objc.sel("sharedCommandQueue"), .{}).retain()
++    else
++        mtl_device.msgSend(objc.Object, objc.sel("newCommandQueue"), .{});
+     errdefer queue.release();
+ 
+     const ViewInfo = struct {
+--- a/src/renderer/metal/Frame.zig
++++ b/src/renderer/metal/Frame.zig
+@@ -78,7 +78,7 @@
+     };
+ 
+     // If the frame is healthy, present it.
+-    if (health == .healthy) {
++    if (health == .healthy and objc.getClass("WorkTerminalFrame") == null) {
+         block.renderer.api.present(
+             block.target.*,
+             block.sync,
+@@ -106,6 +106,17 @@
+ ///
+ /// If `sync` is true, this will block until the frame is presented.
+ pub inline fn complete(self: *Self, sync: bool) void {
++    // Export before commit. Copying the render target on this command
++    // buffer keeps it alive until frameCompleted releases the slot, with
++    // no blocking GPU wait or extra render-thread round trip.
++    if (objc.getClass("WorkTerminalFrame")) |sink| {
++        sink.msgSend(void, objc.sel("encodeOnLayer:surface:commandBuffer:"), .{
++            self.block.renderer.api.layer.layer.value,
++            self.block.target.surface,
++            self.buffer.value,
++        });
++    }
++
+     // If we don't need to complete synchronously,
+     // we add our block as a completion handler.
+     //

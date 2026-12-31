@@ -1,12 +1,13 @@
 {
-  "manifestVersion": 2,
+  "manifestVersion": 0,
+  "pluginApi": 0,
   "id": "chat-dingtalk",
   "publisher": "local",
   "name": "钉钉助手",
   "version": "0.1.3",
   "description": "按群聊和联系人监听钉钉消息，在本机整理待办和用户资料。从近一个月访问过的 XLSX 中收集问题，核对后可在 Work 中继续处理。",
   "engines": {
-    "work": ">=1.4.0"
+    "work": ">=0.1.0"
   },
   "execution": "trusted-worker",
   "main": "worker.mjs",
@@ -22,14 +23,16 @@
         "title": "钉钉任务待办",
         "entry": "panel.html",
         "icon": "dingtalk",
-        "frame": "iframe"
+        "frame": "iframe",
+        "defaultEnabled": true
       },
       {
         "id": "inbox",
         "title": "钉钉消息监听",
         "entry": "inbox.html",
         "icon": "dingtalk",
-        "frame": "iframe"
+        "frame": "iframe",
+        "defaultEnabled": true
       }
     ]
   },
@@ -41,45 +44,45 @@
   "screenshots": [
     {
       "path": "assets/tasks.webp",
-      "alt": "按截止时间查看待办，右侧显示优先级、用户信息和原文",
+      "alt": "按截止时间浏览待办，右侧显示待办详情、用户信息和来源消息",
       "caption": "待办和来源消息",
-      "sha256": "493d63558c4b05e15ef032dfa6d0db5fd28f83a8383dcaa0acfe54cee6fd4c88"
+      "sha256": "db03d7c96cb1f821ae78b0088fed053dcf4f1e946cb8ece306664ada26975a37"
     },
     {
       "path": "assets/groups.webp",
-      "alt": "按群名或群 ID 即时筛选，已选客户反馈群和研发协作群",
+      "alt": "在右侧新建监听规则，选择客户反馈群和研发协作群",
       "caption": "一条规则监听多个群聊",
-      "sha256": "e85fc997fa7571e237b462d101024ff37a816e2d1e87e75028e26beaa505d77f"
+      "sha256": "a5dc10dfe9c65543778dfb438213176b9f546ed0d5e3ac3708e03c0a21728e69"
     },
     {
       "path": "assets/sheets.webp",
-      "alt": "表格收集页按文件列出问题、工作表和行号，区分已加入待办与待确认的记录",
+      "alt": "按文件核对工作表、行号、问题和待办状态",
       "caption": "从最近访问的 XLSX 收集问题",
-      "sha256": "6da5c719ab48979be9968e2275cbb85541237fa94299dc9683ba471c06d689f3"
+      "sha256": "dae0d31d1eba77f00320637b6e911b2e7683b773b7064e72dfa14cdb5a126fb6"
     },
     {
       "path": "assets/workflow.webp",
-      "alt": "从待办打开 Work 工作台草稿，确认内容、模型和工作区",
-      "caption": "在工作台、编排或自动化中继续处理",
-      "sha256": "0b2a620aa406315eca49db47653c2e3de0666803b69449f415ee18111834c7ab"
+      "alt": "在右侧复制从钉钉消息整理出的任务草稿",
+      "caption": "工作区无法直接打开任务时可复制草稿",
+      "sha256": "fd0b236fcc8cd6469f14e672603c12fd4b7dbf5644f4b6a927aefab234b05f71"
     },
     {
       "path": "assets/inbox-dark.webp",
-      "alt": "深色主题下按联系人和任务状态筛选收到的消息",
+      "alt": "在深色主题下查看消息原文和关联待办",
       "caption": "钉钉消息与关联待办",
-      "sha256": "0e7fcae18396488f9e72840a4e0534fe61ba221f8cafcd7eb1a7e4b9be67fd72"
+      "sha256": "347173db9b7c2711014b0ee12523a7168c57f161501567964b44724646554052"
     },
     {
       "path": "assets/contacts.webp",
-      "alt": "查看用户资料、信息提供人及其关联待办",
+      "alt": "查看联系人、用户资料和关联待办",
       "caption": "联系人和用户资料",
-      "sha256": "b90cf6ee188c5638d1c1292e6ba9d06fd08a6e5df1f66d51231218a586fb0999"
+      "sha256": "5f640738d83d3bdf1234312588d020b88255767a5ae9d99039ada49febfacdbd"
     },
     {
       "path": "assets/rules.webp",
-      "alt": "在监听规则中设置消息来源、关键词和识别方式",
-      "caption": "监听范围和生成方式",
-      "sha256": "61f0841aab4c3b62e59dc9075df6479491267e5d94cce71c996c85ecc4d67612"
+      "alt": "查看各条规则的监听范围、识别方式和启用状态",
+      "caption": "管理消息监听规则",
+      "sha256": "392404b1c799f5cfeb54a1c41944883719740c42dd04555b4665ce3ac1c35dc4"
     }
   ],
   "commands": [
@@ -87,6 +90,7 @@
       "id": "follow-up",
       "title": "跟进钉钉事项",
       "slash": "ding-task",
+      "defaultEnabled": true,
       "template": "{{input}}"
     }
   ],
@@ -94,7 +98,8 @@
     {
       "panel": "tasks",
       "title": "钉钉任务待办",
-      "entry": "page.html"
+      "entry": "page.html",
+      "defaultEnabled": true
     }
   ]
 }

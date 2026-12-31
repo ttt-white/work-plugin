@@ -7,6 +7,7 @@ export const sources = {
 } as const;
 export type Source = keyof typeof sources;
 export const kinds = { story: '需求', bug: 'Bug' } as const;
+export const storyDocId = 'tapd-story-doc';
 export type Kind = keyof typeof kinds;
 export type Tab = Kind | 'saved';
 export const project = { id: '68905005', name: 'CPS项目汇总' } as const;

@@ -1,19 +1,15 @@
-import { PanelToolbar } from './panel-layout';
 import { getPanelAPI } from '../src/sdk.ts';
-import type { ComponentType, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Separator } from '@/components/ui/separator';
 import { Spinner } from '@/components/ui/spinner';
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
+import { PageState } from '@/components/ui/page-state';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { cn } from '@/lib/class-names';
 import {
   Bookmark,
   Bug,
   BookOpen,
   ChevronDown,
-  Inbox,
   PanelLeftOpen,
   Plug,
   RefreshCw,
@@ -35,22 +31,19 @@ import {
 } from '../shared/protocol.ts';
 import { CommentDrafts } from './comment-drafts.ts';
 import { snapshot } from './bridge.ts';
-import { Alert, Busy, RefreshButton, Mark, SearchBox, Settings, useEscape } from './controls.tsx';
+import { Alert, Busy, RefreshButton, SearchBox, Settings, useEscape } from './controls.tsx';
 import { Filters } from './filters.tsx';
 import { Iterations, usePins } from './iterations.tsx';
 import { DetailView, ItemRow } from './items.tsx';
 import { DetailActions, PageDialog } from './layout.tsx';
-import { useConnection, useIterations, useLibrary, useResults } from './use-data.ts';
+import { useConnection, useIterations, useLibrary, usePanelVisible, useResults } from './use-data.ts';
 
 const labels = { ...kinds, saved: '收藏' };
 const tabs = { story: BookOpen, bug: Bug, saved: Star };
-type WorkbenchProps = {
-  surface: 'panel' | 'page';
-  wide?: boolean;
-  split?: boolean;
-  pageAction?: ComponentType<{ drafts: CommentDrafts; report: (error: string) => void }>;
-};
-export function Workbench({ surface, wide = false, split = false, pageAction: PageAction }: WorkbenchProps) {
+// The two entries place these views independently. Keep the same detail instance
+// across page resizes so an open editor and its unsubmitted draft survive.
+export function useWorkbench({ wide = false, split = false } = {}) {
+  const visible = usePanelVisible();
   const library = useLibrary(),
     { preferences, saved } = library;
   const { connection, error, reconnect } = useConnection(preferences?.source);
@@ -60,7 +53,6 @@ export function Workbench({ surface, wide = false, split = false, pageAction: Pa
   const windowData = useIterations(session);
   const { info, key, error: iterationError } = windowData;
   const pins = usePins();
-  const [pageError, report] = useState('');
   const [collapsed, collapse] = useState(false),
     [drawer, openDrawer] = useState(false),
     [settings, configure] = useState(false);
@@ -106,13 +98,14 @@ export function Workbench({ surface, wide = false, split = false, pageAction: Pa
   const overlay = !!selected && !split;
   const shownNav = wide && !collapsed;
   useEffect(() => {
+    if (!visible) return;
     const timer = setTimeout(() => find(search.trim()), search.trim() ? 280 : 0);
     return () => clearTimeout(timer);
-  }, [search]);
+  }, [search, visible]);
   useEffect(() => {
     if (list.current) list.current.scrollTop = 0;
   }, [tab, query, iteration, related, statuses, revision, local]);
-  const loadNext = result.loading || overlay ? undefined : result.load;
+  const loadNext = !visible || result.loading || overlay ? undefined : result.load;
   const observeEnd = useCallback(
     (end: HTMLDivElement | null) => {
       if (!end || !loadNext) return;
@@ -187,6 +180,7 @@ export function Workbench({ surface, wide = false, split = false, pageAction: Pa
   }
   const nav = (
     <Iterations
+      drawer={!wide}
       info={info}
       pins={pins}
       selected={iteration}
@@ -205,34 +199,20 @@ export function Workbench({ surface, wide = false, split = false, pageAction: Pa
       }}
     />
   );
-  const Toolbar = surface === 'panel' ? PanelToolbar : 'header';
   const refreshBusy = loading || (!failure && (browsing ? library.refreshing : stories.loading || bugs.loading));
   const label = browsing ? '刷新收藏' : '刷新需求和 Bug';
-  return (
-    <main data-surface={surface} data-panel-surface={surface === 'panel' ? 'sidebar' : undefined} className="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background text-[13px] leading-5 text-foreground">
-      <Toolbar
-        inert={overlay}
-        className={cn(
-          'flex shrink-0 items-center border-b bg-background',
-          surface === 'panel' ? 'flex-nowrap' : 'h-12 gap-2 px-3.5 sm:px-4',
-        )}
-      >
-        <Mark />
-        <h1 data-panel-heading className="shrink-0 text-sm leading-6 font-semibold">Tapd</h1>
-        <Separator
-          orientation="vertical"
-          className="mx-1 data-[orientation=vertical]:h-4 data-[orientation=vertical]:self-center"
-        />
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="truncate font-medium" title={project.name}>
-            {project.name}
-          </span>
-          <span className="hidden text-xs text-muted-foreground tabular-nums sm:inline">{project.id}</span>
-        </div>
+  return {
+    overlay,
+    drafts,
+    navigation: shownNav && nav,
+    actions: (
+      <>
         <Button
           variant="ghost-muted"
           size="toolbar"
           aria-label="MCP 连接设置"
+          aria-haspopup="dialog"
+          aria-expanded={settings}
           title={error ? 'MCP 未连接' : connecting ? 'MCP 连接中' : 'MCP 已连接'}
           onClick={() => configure(true)}
         >
@@ -243,7 +223,7 @@ export function Workbench({ surface, wide = false, split = false, pageAction: Pa
             }
           />
           MCP<span className="hidden sm:inline">{error ? '未连接' : connecting ? '连接中' : '已连接'}</span>
-          <ChevronDown data-icon="inline-start" className="size-3.5" />
+          <ChevronDown data-icon="inline-end" className="size-3.5" />
         </Button>
         <Button
           variant="ghost-muted"
@@ -260,288 +240,276 @@ export function Workbench({ surface, wide = false, split = false, pageAction: Pa
           />
           <span className="hidden sm:inline">刷新</span>
         </Button>
-        {PageAction && <PageAction drafts={drafts} report={report} />}
-      </Toolbar>
-      {pageError && <Alert close={() => report('')}>{pageError}</Alert>}
-      {library.error && <Alert close={library.clearError}>{library.error}</Alert>}
-      {notice && (
-        <div
-          className="absolute top-14 left-1/2 z-30 -translate-x-1/2 rounded-lg border border-border bg-background px-4 py-2 text-xs whitespace-nowrap text-status-success shadow-md"
-          role="status"
-        >
-          {notice}
-        </div>
-      )}
-      <div className="flex min-h-0 min-w-0 flex-1">
-        {shownNav && (
-          <div inert={overlay} className="w-[clamp(224px,19vw,272px)] shrink-0 border-r border-(--sidebar-border)">
-            {nav}
-          </div>
-        )}
-        <section
-          inert={overlay}
-          aria-label="工单浏览"
-          className={
-            'flex min-h-0 min-w-0 flex-col ' +
-            (selected && split ? 'w-[clamp(336px,32vw,480px)] shrink-0 border-r border-border' : 'flex-1')
-          }
-        >
-          <div className={cn('column-header',surface === 'panel' ? 'px-5' : 'px-2 sm:px-3')}>
-            {!shownNav && (
-              <Button
-                variant="ghost-muted"
-                size="icon-toolbar"
-                className="mr-1"
-                aria-label="展开迭代"
-                title="展开迭代"
-                onClick={() => (wide ? collapse(false) : openDrawer(true))}
-              >
-                <PanelLeftOpen data-icon="inline-start" />
-              </Button>
-            )}
-            <ToggleGroup
-              type="single"
-              value={tab}
-              size="xs"
-              density="compact"
-              variant="segmented-card"
-              spacing={1}
-              aria-label="工单分类"
-              className="min-w-0 flex-1 grid-cols-3"
-              onValueChange={(id) => {
-                if (!Object.hasOwn(labels, id)) return;
-                setTab(id as Tab);
-                select(undefined);
-              }}
-            >
-              {(Object.keys(labels) as Tab[]).map((id) => {
-                const Icon = tabs[id];
-                return (
-                  <ToggleGroupItem key={id} value={id} aria-label={labels[id]} className="min-w-0 gap-1">
-                    <Icon data-icon="inline-start" className="hidden min-[510px]:block" />
-                    {labels[id]}
-                    <Badge variant="secondary" className="min-w-0 shrink px-1 tabular-nums">
-                      <span className="truncate">{totals[id] ?? '–'}</span>
-                    </Badge>
-                  </ToggleGroupItem>
-                );
-              })}
-            </ToggleGroup>
-            <RefreshButton
-              label={browsing ? '仅刷新收藏' : '刷新' + labels[tab] + '列表'}
-              disabled={!connection || (!info && !browsing)}
-              loading={browsing ? library.refreshing : !!scope && result.loading}
-              refresh={browsing ? reload : result.refresh}
-              stamp={browsing ? undefined : result.updatedAt}
-            />
-          </div>
-          <div className={cn('@container shrink-0 border-b border-border/80 py-2.5',surface === 'panel' ? 'px-5' : 'px-3')}>
-            <div className="mb-2 flex items-center justify-between gap-2 text-xs">
-              <span className="truncate font-medium">
-                {browsing ? '本机收藏' : iteration === '0' ? '待规划' : (active?.name ?? '全部迭代')}
-              </span>
-              <span className="shrink-0 text-[11px] text-muted-foreground">
-                {browsing
-                  ? library.summary
-                  : result.scanning && result.items.length
-                    ? '正在核对数量…'
-                    : result.updatedAt
-                      ? '更新于 ' +
-                        new Date(result.updatedAt).toLocaleTimeString('zh-CN', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                          hour12: false,
-                        })
-                      : '按更新时间倒序'}
-              </span>
-            </div>
-            <div className="flex flex-col gap-2 @min-[580px]:flex-row">
-              {!browsing && (
-                <Filters
-                  key={tab}
-                  kind={tab}
-                  map={info?.statuses[tab] ?? fallbackStatus[tab]}
-                  chosen={statuses[tab]}
-                  related={related}
-                  change={(next) => {
-                    select(undefined);
-                    setStatuses((prev) => ({ ...prev, [tab]: next }));
-                  }}
-                  setRelated={toggleRelated}
-                />
-              )}
-              <SearchBox
-                placeholder={browsing ? '搜索本机收藏' : '搜索标题、编号或工单链接'}
-                value={browsing ? local : search}
-                onChange={(q) => {
-                  select(undefined);
-                  if (browsing) filterSaved(q);
-                  else type(q);
-                }}
-              />
-            </div>
-          </div>
-          <div ref={list} className="scroll">
-            {!browsing && failure ? (
-              <Empty>
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <Plug />
-                  </EmptyMedia>
-                  <EmptyTitle>{error ? '无法连接 TAPD' : '迭代加载失败'}</EmptyTitle>
-                  <EmptyDescription role="alert">{failure}</EmptyDescription>
-                </EmptyHeader>
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => configure(true)}>
-                    连接设置
-                  </Button>
-                  <Button size="sm" onClick={reload}>
-                    {error ? '重新连接' : '重试'}
-                  </Button>
-                </div>
-              </Empty>
-            ) : !browsing && (loading || waiting) ? (
-              <Busy>
-                {connecting ? '正在连接 TAPD MCP…' : loading ? '正在读取迭代…' : '正在筛选' + labels[tab] + '…'}
-              </Busy>
-            ) : (
-              <>
-                {rows.length ? (
-                  <ul aria-label={labels[tab] + '列表'} className="flex flex-col gap-0.5 p-1.5">
-                    {rows.map((item) => (
-                      <ItemRow
-                        key={itemKey(item)}
-                        item={item}
-                        open={(trigger) => show(item, trigger)}
-                        selected={!!selected && itemKey(item) === itemKey(selected)}
-                        {...actions(item)}
-                      />
-                    ))}
-                  </ul>
-                ) : (
-                  !(result.error && !browsing) && (
-                    <Empty role="status" className="mt-5">
-                      <EmptyHeader>
-                        <EmptyMedia variant="icon">
-                          {browsing ? <Bookmark /> : <Inbox data-icon="inline-start" />}
-                        </EmptyMedia>
-                        <EmptyTitle>
-                          {browsing && !local
-                            ? '还没有收藏'
-                            : !browsing && related
-                              ? '暂无涂江林相关的' + labels[tab]
-                              : '没有匹配的工单'}
-                        </EmptyTitle>
-                        <EmptyDescription>
-                          {browsing && !local
-                            ? '点击工单右侧的星标即可收藏。'
-                            : !browsing && related
-                              ? '可以保留当前迭代和状态，查看其他人员的工单。'
-                              : '请尝试调整筛选条件或搜索内容。'}
-                        </EmptyDescription>
-                      </EmptyHeader>
-                      {!browsing && related && (
-                        <Button variant="outline" size="sm" className="mt-1" onClick={() => toggleRelated(false)}>
-                          <Users data-icon="inline-start" className="size-3.5" />
-                          查看全部人员
-                        </Button>
-                      )}
-                      {!!(browsing ? local : search) && (
-                        <Button variant="outline" size="sm" onClick={() => (browsing ? filterSaved('') : type(''))}>
-                          清空搜索
-                        </Button>
-                      )}
-                    </Empty>
-                  )
-                )}
-                {!browsing && result.error ? (
-                  <Alert retry={result.load}>{result.error}</Alert>
-                ) : (
-                  !browsing &&
-                  result.hasMore && (
-                    <div
-                      ref={observeEnd}
-                      role="status"
-                      className="flex h-8 items-center justify-center gap-2 text-xs text-muted-foreground tabular-nums"
-                    >
-                      {result.loading && (
-                        <>
-                          <Spinner aria-hidden="true" className="size-3" />
-                          加载中…
-                        </>
-                      )}
-                      {result.total !== null && <span>{rows.length} / {result.total}</span>}
-                    </div>
-                  )
-                )}
-              </>
-            )}
-          </div>
-        </section>
-        {selected && (
-          <aside
-            ref={detail}
-            tabIndex={-1}
-            className={
-              'flex min-h-0 min-w-0 flex-col bg-background outline-none ' + (split ? 'flex-1' : 'absolute inset-0 z-20')
-            }
-            aria-label="工单详情"
+      </>
+    ),
+    messages: (
+      <>
+        {library.error && <Alert close={library.clearError}>{library.error}</Alert>}
+        {notice && (
+          <div
+            className="absolute top-14 left-1/2 z-30 -translate-x-1/2 rounded-lg border border-floating-border bg-floating-surface px-4 py-2 text-xs whitespace-nowrap text-status-success shadow-floating"
+            role="status"
           >
-            <DetailView
-              key={itemKey(selected) + '/' + session}
-              item={selected}
-              session={session}
-              canEdit={!!connection?.writes[selected.kind]}
-              canLogTime={!!connection?.timesheets}
-              drafts={drafts}
-              commentDisabledReason={connection?.commentDisabledReason ?? ''}
-              back={close}
-              keepSelection={() => select(selected)}
-              savedItem={savedItem}
-              navigation={<DetailActions rows={rows} current={selected} show={show} close={close} />}
-              {...actions(selected)}
-            />
-          </aside>
+            {notice}
+          </div>
         )}
-      </div>
-      {drawer && !wide && (
-        <PageDialog lightweight title="选择迭代" close={() => openDrawer(false)}>
-          {nav}
-        </PageDialog>
-      )}
-      {settings && (
-        <PageDialog lightweight title="MCP 连接" close={() => configure(false)}>
-          <Settings
-            source={preferences?.source ?? 'auto'}
-            connection={connection}
-            error={error}
-            back={() => configure(false)}
-            apply={(source) => {
-              library.remember({ source, workspace: project.id });
-              if (source === preferences?.source) reconnect();
-              configure(false);
+      </>
+    ),
+    categories: (
+      <>
+        {!shownNav && (
+          <Button
+            variant="ghost-muted"
+            size="icon-toolbar"
+            aria-expanded={drawer}
+            aria-haspopup={wide ? undefined : 'dialog'}
+            aria-label="展开迭代"
+            title="展开迭代"
+            onClick={() => (wide ? collapse(false) : openDrawer(true))}
+          >
+            <PanelLeftOpen data-icon="inline-start" />
+          </Button>
+        )}
+        <ToggleGroup
+          type="single"
+          value={tab}
+          size="xs"
+          density="compact"
+          variant="segmented-card"
+          spacing={1}
+          aria-label="工单分类"
+          className="min-w-0 flex-1 grid-cols-3"
+          onValueChange={(id) => {
+            if (!Object.hasOwn(labels, id)) return;
+            setTab(id as Tab);
+            select(undefined);
+          }}
+        >
+          {(Object.keys(labels) as Tab[]).map((id) => {
+            const Icon = tabs[id];
+            return (
+              <ToggleGroupItem key={id} value={id} aria-label={labels[id]} className="min-w-0 gap-1">
+                <Icon data-icon="inline-start" className="hidden min-[510px]:block" />
+                {labels[id]}
+                <Badge variant="secondary" className="min-w-0 shrink px-1 tabular-nums">
+                  <span className="truncate">{totals[id] ?? '–'}</span>
+                </Badge>
+              </ToggleGroupItem>
+            );
+          })}
+        </ToggleGroup>
+        <RefreshButton
+          label={browsing ? '仅刷新收藏' : '刷新' + labels[tab] + '列表'}
+          disabled={!connection || (!info && !browsing)}
+          loading={browsing ? library.refreshing : !!scope && result.loading}
+          refresh={browsing ? reload : result.refresh}
+          stamp={browsing ? undefined : result.updatedAt}
+        />
+      </>
+    ),
+    filters: (
+      <>
+        <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+          <span className="truncate font-medium">
+            {browsing ? '本机收藏' : iteration === '0' ? '待规划' : (active?.name ?? '全部迭代')}
+          </span>
+          <span className="shrink-0 text-xs text-muted-foreground">
+            {browsing
+              ? library.summary
+              : result.scanning && result.items.length
+                ? '正在核对数量…'
+                : result.updatedAt
+                  ? '更新于 ' +
+                    new Date(result.updatedAt).toLocaleTimeString('zh-CN', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      hour12: false,
+                    })
+                  : '按更新时间倒序'}
+          </span>
+        </div>
+        <div className="flex flex-col gap-2 @min-[580px]:flex-row">
+          {!browsing && (
+            <Filters
+              key={tab}
+              kind={tab}
+              map={info?.statuses[tab] ?? fallbackStatus[tab]}
+              chosen={statuses[tab]}
+              related={related}
+              change={(next) => {
+                select(undefined);
+                setStatuses((prev) => ({ ...prev, [tab]: next }));
+              }}
+              setRelated={toggleRelated}
+            />
+          )}
+          <SearchBox
+            placeholder={browsing ? '搜索本机收藏' : '搜索标题、编号或工单链接'}
+            value={browsing ? local : search}
+            onChange={(q) => {
               select(undefined);
+              if (browsing) filterSaved(q);
+              else type(q);
             }}
           />
-        </PageDialog>
-      )}
-    </main>
-  );
+        </div>
+      </>
+    ),
+    results: (
+      <div ref={list} className="scroll">
+        {!browsing && failure ? (
+          <div className="p-4">
+            <PageState
+              state="error"
+              title={error ? '无法连接 TAPD' : '迭代加载失败'}
+              description={failure}
+              icon={<Plug />}
+            >
+              <Button variant="outline" size="sm" onClick={() => configure(true)}>
+                连接设置
+              </Button>
+              <Button size="sm" onClick={reload}>
+                {error ? '重新连接' : '重试'}
+              </Button>
+            </PageState>
+          </div>
+        ) : !browsing && (loading || waiting) ? (
+          <Busy>
+            {connecting ? '正在连接 TAPD MCP…' : loading ? '正在读取迭代…' : '正在筛选' + labels[tab] + '…'}
+          </Busy>
+        ) : (
+          <>
+            {rows.length ? (
+              <ul aria-label={labels[tab] + '列表'} className="flex flex-col gap-0.5 p-1.5">
+                {rows.map((item) => (
+                  <ItemRow
+                    key={itemKey(item)}
+                    item={item}
+                    open={(trigger) => show(item, trigger)}
+                    selected={!!selected && itemKey(item) === itemKey(selected)}
+                    {...actions(item)}
+                  />
+                ))}
+              </ul>
+            ) : (
+              !(result.error && !browsing) && (
+                <PageState
+                  icon={browsing ? <Bookmark /> : undefined}
+                  title={browsing && !local
+                    ? '还没有收藏'
+                    : !browsing && related
+                      ? '暂无涂江林相关的' + labels[tab]
+                      : '没有匹配的工单'}
+                  description={browsing && !local
+                    ? '点击工单右侧的星标即可收藏。'
+                    : !browsing && related
+                      ? '可以保留当前迭代和状态，查看其他人员的工单。'
+                      : '请尝试调整筛选条件或搜索内容。'}
+                >
+                  {!browsing && related && (
+                    <Button variant="outline" size="sm" className="mt-1" onClick={() => toggleRelated(false)}>
+                      <Users data-icon="inline-start" className="size-3.5" />
+                      查看全部人员
+                    </Button>
+                  )}
+                  {!!(browsing ? local : search) && (
+                    <Button variant="outline" size="sm" onClick={() => (browsing ? filterSaved('') : type(''))}>
+                      清空搜索
+                    </Button>
+                  )}
+                </PageState>
+              )
+            )}
+            {!browsing && result.error ? (
+              <Alert retry={result.load}>{result.error}</Alert>
+            ) : (
+              !browsing &&
+              result.hasMore && (
+                <div
+                  ref={observeEnd}
+                  role="status"
+                  className="flex h-8 items-center justify-center gap-2 text-xs text-muted-foreground tabular-nums"
+                >
+                  {result.loading && (
+                    <>
+                      <Spinner aria-hidden="true" className="size-3" />
+                      加载中…
+                    </>
+                  )}
+                  {result.total !== null && <span>{rows.length} / {result.total}</span>}
+                </div>
+              )
+            )}
+          </>
+        )}
+      </div>
+    ),
+    detail: selected && (
+      <aside
+        ref={detail}
+        tabIndex={-1}
+        className={
+          'flex min-h-0 min-w-0 flex-col bg-background outline-none ' + (split ? 'flex-1' : 'absolute inset-0 z-20')
+        }
+        aria-label="工单详情"
+      >
+        <DetailView
+          key={itemKey(selected) + '/' + session}
+          item={selected}
+          session={session}
+          canEdit={!!connection?.writes[selected.kind]}
+          canLogTime={!!connection?.timesheets}
+          drafts={drafts}
+          commentDisabledReason={connection?.commentDisabledReason ?? ''}
+          back={close}
+          keepSelection={() => select(selected)}
+          savedItem={savedItem}
+          navigation={<DetailActions rows={rows} current={selected} show={show} close={close} />}
+          {...actions(selected)}
+        />
+      </aside>
+    ),
+    drawers: (
+      <>
+        {drawer && !wide && (
+          <PageDialog title="选择迭代" close={() => openDrawer(false)}>
+            {nav}
+          </PageDialog>
+        )}
+        {settings && (
+          <PageDialog title="MCP 连接" close={() => configure(false)}>
+            <Settings
+              source={preferences?.source ?? 'auto'}
+              connection={connection}
+              error={error}
+              back={() => configure(false)}
+              apply={(source) => {
+                library.remember({ source, workspace: project.id });
+                if (source === preferences?.source) reconnect();
+                configure(false);
+                select(undefined);
+              }}
+            />
+          </PageDialog>
+        )}
+      </>
+    ),
+  };
 }
+
 export function mountTapd(app: ReactNode) {
   const root = createRoot(document.getElementById('root')!);
   try {
-    const { plugin, storage } = getPanelAPI();
-    if (!plugin?.request || !storage?.onDidChange) throw new Error('Work 插件接口不可用');
+    const { plugin, storage, on } = getPanelAPI();
+    if (!plugin?.request || !storage?.onDidChange || !on) throw new Error('Work 插件接口不可用');
     root.render(app);
   } catch {
     root.render(
-      <Empty>
-        <EmptyHeader>
-          <EmptyTitle>请在 Work 桌面端打开 TAPD</EmptyTitle>
-          <EmptyDescription>从左侧菜单或右侧插件面板进入，并确认已启动此版本的 Worker。</EmptyDescription>
-        </EmptyHeader>
-      </Empty>,
+      <PageState
+        title="请在 Work 桌面端打开 TAPD"
+        description="从左侧菜单或右侧插件面板进入，并确认已启动此版本的 Worker。"
+        icon={<Plug />}
+      />,
     );
   }
 }

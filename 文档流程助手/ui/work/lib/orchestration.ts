@@ -1,1 +1,0 @@
-export const workerAgents = ["pi", "claude", "codex", "antigravity", "dsh", "hermes", "gemini", "opencode", "kimi", "copilot", "omp", "grokbuild", "codebuddy", "qoder", "qoder-cn", "mcode", "zcode", "stepcode", "openclaw"];

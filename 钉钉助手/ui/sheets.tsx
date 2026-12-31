@@ -1,3 +1,6 @@
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { PageState } from '@/components/ui/page-state';
+import { Spinner } from '@/components/ui/spinner';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Button as Control } from '@/components/ui/button';
@@ -10,7 +13,6 @@ import {
   CircleCheck,
   FileSpreadsheet,
   ListFilter,
-  LoaderCircle,
   Plus,
   RefreshCw,
   Settings2,
@@ -48,9 +50,9 @@ function IssueRow({
   const { draft, source, taskId } = issue;
   const id = 'issue-' + issue.id;
   return (
-    <div className="flex min-w-0 items-start gap-3 border-t border-line py-3 pl-2 pr-1 first:border-t-0 sm:pl-7">
+    <div className="flex min-w-0 items-start gap-3 border-t border-border py-3 pl-2 pr-1 first:border-t-0 sm:pl-7">
       {taskId ? (
-        <CircleCheck className="mt-0.5 size-4 shrink-0 text-ok" aria-label="已加入待办" />
+        <CircleCheck className="mt-0.5 size-4 shrink-0 text-status-success" aria-label="已加入待办" />
       ) : (
         <Checkbox
           id={id}
@@ -94,7 +96,7 @@ function IssueRow({
           {source.status && <span>{source.status}</span>}
           {draft.priority !== 20 && <Priority rank={draft.priority} />}
           {!!draft.due && <span>{dueText(draft.due)}</span>}
-          <span className={cn('rounded bg-subtle px-1.5', issue.mine && 'text-secondary-foreground')}>
+          <span className={cn('rounded bg-muted px-1.5', issue.mine && 'text-secondary-foreground')}>
             {taskId ? '已加入待办' : issue.deleted ? '已删除，可重新加入' : issue.reason}
           </span>
         </div>
@@ -131,12 +133,12 @@ function Book({
     .join(' · ');
   const Chevron = open ? ChevronDown : ChevronRight;
   return (
-    <section className="min-w-0 border-b border-line" aria-label={file.name}>
+    <section className="min-w-0 border-b border-border" aria-label={file.name}>
       <Control
         type="button"
         variant="plain"
         aria-expanded={open}
-        className="flex w-full min-w-0 items-center gap-2 rounded-md px-1 py-3 text-left hover:bg-subtle sm:gap-3"
+        className="flex w-full min-w-0 items-center gap-2 rounded-md px-1 py-3 text-left hover:bg-muted sm:gap-3"
         onClick={() => setOpen(!open)}
       >
         <Chevron aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
@@ -155,7 +157,7 @@ function Book({
         <span
           className={cn(
             'shrink-0 text-xs tabular-nums text-muted-foreground',
-            file.problem && 'text-danger',
+            file.problem && 'text-destructive',
             items.length > 0 && !file.problem && 'text-foreground',
           )}
         >
@@ -177,7 +179,7 @@ function Book({
             </div>
           )}
           {file.problem && (
-            <p role="alert" className="px-2 pb-2 text-xs leading-5 text-danger">
+            <p role="alert" className="px-2 pb-2 text-xs leading-5 text-destructive">
               {file.problem}
             </p>
           )}
@@ -207,7 +209,7 @@ function Book({
 }
 
 export function SheetsView() {
-  const { state: s, run, busy, online, demo, open, show, toast } = useDesk();
+  const { state: s, active, run, busy, online, demo, open, show, toast } = useDesk();
   const progress = s.sheetProgress;
   const [report, setReport] = useState<SheetReport>();
   const [options, setOptions] = useState(defaults);
@@ -224,6 +226,7 @@ export function SheetsView() {
     .map((t) => t.id)
     .join(',');
   useEffect(() => {
+    if (!active) return;
     const ctrl = new AbortController();
     Service.sheetResults(s.profile, { signal: ctrl.signal })
       .then((r) => {
@@ -243,7 +246,7 @@ export function SheetsView() {
         if (!ctrl.signal.aborted) fail(errorText(e));
       });
     return () => ctrl.abort();
-  }, [s.profile, progress.revision, revision, stateKey]);
+  }, [active, s.profile, progress.revision, revision, stateKey]);
   const all = useMemo(() => report?.files.flatMap((f) => f.issues) ?? [], [report]);
   const books = useMemo(() => {
     // Keep the service's most-recent-visit order, including files without issues.
@@ -333,31 +336,26 @@ export function SheetsView() {
         ) : null}
       </PageHeader>
       <div className="min-h-0 min-w-0 flex-1 overflow-auto">
-        <div className="mx-auto flex min-h-full w-full max-w-5xl flex-col gap-3 px-3 pb-4 text-[13px] sm:px-6">
+        <div className="mx-auto flex min-h-full w-full max-w-5xl flex-col gap-3 px-(--gutter) pb-4 text-form">
           {progress.error && (
-            <p role="alert" className="pt-2 text-xs text-danger">
-              {progress.error}
-            </p>
+            <Alert variant="destructive">
+              <AlertDescription>{progress.error}</AlertDescription>
+            </Alert>
           )}
           {failed && (
-            <div className="flex flex-wrap items-center gap-1 text-xs text-danger" role="alert">
-              {failed}
+            <PageState state="error" title="无法读取收集记录" description={failed}>
               <Button compact onClick={() => reload((v) => v + 1)}>
                 重试
               </Button>
-            </div>
+            </PageState>
           )}
-          {!report && !failed && (
-            <div className="m-auto text-muted-foreground">
-              <LoaderCircle aria-label="读取收集记录" className="size-4 animate-spin" />
-            </div>
-          )}
+          {!report && !failed && <PageState state="loading" title="读取收集记录" />}
           {progress.busy && (
             <div
-              className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-line px-3 py-2.5 text-xs"
+              className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-border px-3 py-2.5 text-xs"
               role="status"
             >
-              <LoaderCircle className="size-4 animate-spin text-muted-foreground" />
+              <Spinner className="text-muted-foreground" />
               {progress.phase}
               {progress.total > 0 && (
                 <span className="ml-auto tabular-nums">
@@ -380,7 +378,7 @@ export function SheetsView() {
             <div
               className={cn(
                 'flex w-full flex-col gap-4 pointer-fine:gap-3',
-                hasReport ? 'border-b border-line py-4' : 'mx-auto my-auto max-w-lg py-5',
+                hasReport ? 'border-b border-border py-4' : 'mx-auto my-auto max-w-lg py-5',
               )}
             >
               {!hasReport && (
@@ -448,15 +446,13 @@ export function SheetsView() {
                 )}
               </div>
               {!!report.warnings.length && (
-                <div className="rounded-md border border-line p-2 text-xs leading-5 text-danger" role="alert">
-                  <div className="flex items-center gap-1 font-medium">
-                    <AlertCircle className="size-3.5" />
-                    部分结果未能读取
-                  </div>
-                  {report.warnings.map((w) => (
-                    <p key={w}>{w}</p>
-                  ))}
-                </div>
+                <Alert variant="destructive">
+                  <AlertCircle aria-hidden />
+                  <AlertTitle>部分结果未能读取</AlertTitle>
+                  <AlertDescription>
+                    {report.warnings.map((w) => <p key={w}>{w}</p>)}
+                  </AlertDescription>
+                </Alert>
               )}
               {report.files.length > 0 && (
                 <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 [&>.search]:min-w-28 [&>.search]:flex-1 sm:[&>.search]:max-w-sm">
@@ -500,7 +496,7 @@ export function SheetsView() {
         </div>
       </div>
       {selected.size > 0 && (
-        <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2 text-xs sm:px-6">
+        <div className="flex flex-wrap items-center gap-2 border-t border-border px-(--gutter) py-2 text-xs">
           <span>已选 {selected.size} 条</span>
           <Button compact variant="plain" onClick={() => select(new Set())}>
             清空

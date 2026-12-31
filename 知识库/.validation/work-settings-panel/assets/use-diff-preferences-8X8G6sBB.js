@@ -1,1 +1,0 @@
-import{r as e}from"./rolldown-runtime-BLXQ4ufn.js";import{$p as t,ic as n}from"./index-DBgDWf6D.js";var r=e(t(),1);function i(e){let t=e;return{tree:t?.tree===!0,split:t?.split===!0,wrap:t?.wrap===!0,whitespace:t?.whitespace===!0}}function a(){let[e,t]=n(`work-git-diff-preferences`,i);return[e,r.useCallback((e,n)=>{t(t=>({...t,[e]:n??!t[e]}))},[t])]}export{a as t};

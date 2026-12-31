@@ -10,7 +10,7 @@ import { FloatingLayerContext, useFloatingLayer } from './floating-layer';
 const MENU_SURFACE_CLASS = 'work-menu';
 
 const ROW_BASE =
-  'relative flex cursor-default items-center gap-2 rounded-md px-2.5 py-[5px] text-[13px] leading-4 font-normal outline-hidden select-none [&_svg]:pointer-events-none [&_svg]:shrink-0';
+  'relative flex min-h-7 min-w-0 cursor-default items-center gap-2 rounded-md px-2.5 py-1.5 text-form leading-4 font-normal wrap-anywhere outline-hidden select-none [&_svg]:pointer-events-none [&_svg]:shrink-0';
 const ROW_FOCUS = 'focus:bg-accent focus:text-accent-foreground';
 const ROW_DISABLED = 'data-[disabled]:pointer-events-none data-[disabled]:opacity-40';
 const ROW_ICON =
@@ -56,8 +56,10 @@ function DropdownMenuContent({
   ref,
   className,
   sideOffset = 4,
+  collisionPadding = 8,
   children,
   onCloseAutoFocus,
+  onEscapeKeyDown,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content> & {
   // Forwarded by Radix Menu to the opening FocusScope.
@@ -72,12 +74,17 @@ function DropdownMenuContent({
           data-slot="dropdown-menu-content"
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
           sideOffset={sideOffset}
+          collisionPadding={collisionPadding}
           className={cn(
-            'scrollbar-sleek z-[70] max-h-(--radix-dropdown-menu-content-available-height) min-w-[11rem] origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto',
+            'scrollbar-sleek z-[70] max-h-(--radix-dropdown-menu-content-available-height) max-w-(--radix-dropdown-menu-content-available-width) min-w-[min(11rem,var(--radix-dropdown-menu-content-available-width))] origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto overscroll-contain',
             MENU_SURFACE_CLASS,
             className,
           )}
           {...props}
+          onEscapeKeyDown={(event) => {
+            if (event.isComposing || event.keyCode === 229) event.preventDefault();
+            else onEscapeKeyDown?.(event);
+          }}
           onCloseAutoFocus={(event) => {
             onCloseAutoFocus?.(event);
             // Radix restores focus after the exit animation. A newer picker or
@@ -232,7 +239,7 @@ function DropdownMenuSubTrigger({
         ROW_FOCUS,
         ROW_DISABLED,
         ROW_ICON,
-        'data-[state=open]:bg-black/8 dark:data-[state=open]:bg-white/14',
+        'data-[state=open]:bg-accent data-[state=open]:text-accent-foreground',
         className,
       )}
       {...props}
@@ -251,7 +258,13 @@ function DropdownMenuSubTrigger({
   );
 }
 
-function DropdownMenuSubContent({ ref, className, ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.SubContent>) {
+function DropdownMenuSubContent({
+  ref,
+  className,
+  collisionPadding = 8,
+  onEscapeKeyDown,
+  ...props
+}: React.ComponentProps<typeof DropdownMenuPrimitive.SubContent>) {
   const layer = useFloatingLayer(ref);
   return (
     <FloatingLayerContext value={layer.owner}>
@@ -259,13 +272,18 @@ function DropdownMenuSubContent({ ref, className, ...props }: React.ComponentPro
         <DropdownMenuPrimitive.SubContent
           ref={layer.ref}
           data-slot="dropdown-menu-sub-content"
+          collisionPadding={collisionPadding}
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
           className={cn(
-            'scrollbar-sleek z-[70] max-h-(--radix-dropdown-menu-content-available-height) max-w-(--radix-dropdown-menu-content-available-width) min-w-[min(11rem,var(--radix-dropdown-menu-content-available-width))] origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto',
+            'scrollbar-sleek z-[70] max-h-(--radix-dropdown-menu-content-available-height) max-w-(--radix-dropdown-menu-content-available-width) min-w-[min(11rem,var(--radix-dropdown-menu-content-available-width))] origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto overscroll-contain',
             MENU_SURFACE_CLASS,
             className,
           )}
           {...props}
+          onEscapeKeyDown={(event) => {
+            if (event.isComposing || event.keyCode === 229) event.preventDefault();
+            else onEscapeKeyDown?.(event);
+          }}
         />
       </DropdownMenuPrimitive.Portal>
     </FloatingLayerContext>

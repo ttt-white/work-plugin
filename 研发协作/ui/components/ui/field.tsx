@@ -1,17 +1,55 @@
 // Generated from packages/work-ui. Edit the source, then run pnpm ui:sync.
-import { useMemo } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useState } from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from './class-names';
 
 import { Label } from './label';
 import { Separator } from './separator';
 
+type FieldContextValue = {
+  invalid: boolean;
+  descriptions: string[];
+  errors: string[];
+  register: (kind: 'descriptions' | 'errors', id: string) => () => void;
+};
+
+const FieldContext = createContext<FieldContextValue | null>(null);
+
+/** Preserve explicit ARIA while connecting a control to its field's help and errors. */
+function useFieldControlProps(props: React.AriaAttributes) {
+  const field = useContext(FieldContext);
+  const invalid = props['aria-invalid'] ?? (field?.invalid || undefined);
+  const describedBy = [
+    ...new Set(
+      [...(props['aria-describedby']?.split(/\s+/) ?? []), ...(field?.descriptions ?? []), ...(field?.errors ?? [])].filter(
+        Boolean,
+      ),
+    ),
+  ].join(' ');
+  return {
+    'aria-describedby': describedBy || undefined,
+    'aria-invalid': invalid,
+    'aria-errormessage': props['aria-errormessage'] ?? (invalid && field?.errors.length ? field.errors.join(' ') : undefined),
+  };
+}
+
+function useFieldMessage(kind: 'descriptions' | 'errors', explicitId?: string, active = true) {
+  const field = useContext(FieldContext);
+  const generatedId = useId();
+  const id = explicitId ?? generatedId;
+  const register = field?.register;
+  useEffect(() => {
+    return active ? register?.(kind, id) : undefined;
+  }, [active, id, kind, register]);
+  return id;
+}
+
 function FieldSet({ className, ...props }: React.ComponentProps<'fieldset'>) {
   return (
     <fieldset
       data-slot="field-set"
       className={cn(
-        'flex flex-col gap-3 has-[>[data-slot=checkbox-group]]:gap-3 has-[>[data-slot=radio-group]]:gap-3',
+        'flex min-w-0 flex-col gap-3 has-[>[data-slot=checkbox-group]]:gap-3 has-[>[data-slot=radio-group]]:gap-3',
         className,
       )}
       {...props}
@@ -39,7 +77,7 @@ function FieldGroup({ className, ...props }: React.ComponentProps<'div'>) {
     <div
       data-slot="field-group"
       className={cn(
-        'group/field-group @container/field-group flex w-full flex-col gap-3 data-[slot=checkbox-group]:gap-3 *:data-[slot=field-group]:gap-3',
+        'group/field-group @container/field-group flex w-full min-w-0 flex-col gap-3 data-[slot=checkbox-group]:gap-3 *:data-[slot=field-group]:gap-3',
         className,
       )}
       {...props}
@@ -47,7 +85,7 @@ function FieldGroup({ className, ...props }: React.ComponentProps<'div'>) {
   );
 }
 
-const fieldVariants = cva('group/field flex w-full gap-2 data-[invalid=true]:text-destructive', {
+const fieldVariants = cva('group/field flex w-full min-w-0 gap-2 data-[invalid=true]:text-destructive', {
   variants: {
     orientation: {
       vertical: 'flex-col gap-1 *:w-full [&>.sr-only]:w-auto',
@@ -65,16 +103,27 @@ const fieldVariants = cva('group/field flex w-full gap-2 data-[invalid=true]:tex
 function Field({
   className,
   orientation = 'vertical',
+  'data-invalid': explicitInvalid,
   ...props
-}: React.ComponentProps<'div'> & VariantProps<typeof fieldVariants>) {
+}: React.ComponentProps<'div'> & VariantProps<typeof fieldVariants> & { 'data-invalid'?: boolean | 'true' | 'false' }) {
+  const [messages, setMessages] = useState({ descriptions: [] as string[], errors: [] as string[] });
+  const register = useCallback((kind: 'descriptions' | 'errors', id: string) => {
+    setMessages((previous) => ({ ...previous, [kind]: [...previous[kind], id] }));
+    return () => setMessages((previous) => ({ ...previous, [kind]: previous[kind].filter((value) => value !== id) }));
+  }, []);
+  const invalid = explicitInvalid === true || explicitInvalid === 'true' || messages.errors.length > 0;
+  const context = useMemo(() => ({ ...messages, invalid, register }), [messages, invalid, register]);
   return (
-    <div
-      role="group"
-      data-slot="field"
-      data-orientation={orientation}
-      className={cn(fieldVariants({ orientation }), className)}
-      {...props}
-    />
+    <FieldContext.Provider value={context}>
+      <div
+        role="group"
+        data-slot="field"
+        data-orientation={orientation}
+        data-invalid={invalid || undefined}
+        className={cn(fieldVariants({ orientation }), className)}
+        {...props}
+      />
+    </FieldContext.Provider>
   );
 }
 
@@ -82,7 +131,7 @@ function FieldContent({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="field-content"
-      className={cn('group/field-content flex flex-1 flex-col gap-0.5 leading-snug', className)}
+      className={cn('group/field-content flex min-w-0 flex-1 flex-col gap-0.5 leading-snug', className)}
       {...props}
     />
   );
@@ -93,7 +142,7 @@ function FieldLabel({ className, ...props }: React.ComponentProps<typeof Label>)
     <Label
       data-slot="field-label"
       className={cn(
-        'group/field-label peer/field-label has-data-[state=checked]:border-primary/30 has-data-[state=checked]:bg-primary/5 has-[>[data-slot=field]]:not-has-[:disabled,[data-disabled]]:hover:bg-muted/50 has-[>[data-slot=field]]:has-[:focus-visible]:border-ring has-[>[data-slot=field]]:has-[:focus-visible]:ring-ring/50 dark:has-data-[state=checked]:border-primary/20 dark:has-data-[state=checked]:bg-primary/10 flex w-fit gap-2 leading-snug group-data-[disabled=true]/field:opacity-50 has-[>[data-slot=field]]:rounded-lg has-[>[data-slot=field]]:border has-[>[data-slot=field]]:has-[:focus-visible]:ring-3 *:data-[slot=field]:p-2.5',
+        'group/field-label peer/field-label has-data-[state=checked]:border-primary/30 has-data-[state=checked]:bg-primary/5 has-[>[data-slot=field]]:not-has-[:disabled,[data-disabled]]:hover:bg-muted/50 has-[>[data-slot=field]]:has-[:focus-visible]:border-ring has-[>[data-slot=field]]:has-[:focus-visible]:ring-ring/50 dark:has-data-[state=checked]:border-primary/20 dark:has-data-[state=checked]:bg-primary/10 flex w-fit min-w-0 gap-2 leading-snug group-data-[disabled=true]/field:opacity-50 has-[>[data-slot=field]]:rounded-lg has-[>[data-slot=field]]:border has-[>[data-slot=field]]:has-[:focus-visible]:ring-3 *:data-[slot=field]:p-2.5',
         'has-[>[data-slot=field]]:w-full has-[>[data-slot=field]]:flex-col',
         className,
       )}
@@ -106,20 +155,25 @@ function FieldTitle({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="field-label"
-      className={cn('text-form flex w-fit items-center gap-2 font-medium group-data-[disabled=true]/field:opacity-50', className)}
+      className={cn(
+        'text-form flex w-fit min-w-0 flex-wrap items-center gap-2 leading-snug font-medium wrap-anywhere group-data-[disabled=true]/field:opacity-50',
+        className,
+      )}
       {...props}
     />
   );
 }
 
-function FieldDescription({ className, ...props }: React.ComponentProps<'p'>) {
+function FieldDescription({ className, id: explicitId, ...props }: React.ComponentProps<'p'>) {
+  const id = useFieldMessage('descriptions', explicitId);
   return (
     <p
       data-slot="field-description"
+      id={id}
       className={cn(
-        'text-muted-foreground text-form text-left leading-normal font-normal group-has-data-horizontal/field:text-balance [[data-variant=legend]+&]:-mt-1.5',
+        'text-muted-foreground text-form min-w-0 text-left leading-normal font-normal wrap-anywhere group-has-data-horizontal/field:text-balance [[data-variant=legend]+&]:-mt-1.5',
         'last:mt-0 nth-last-2:-mt-1',
-        '[&>a:hover]:text-primary [&>a]:underline [&>a]:underline-offset-4',
+        '[&>a:hover]:text-action-text [&>a]:underline [&>a]:underline-offset-4',
         className,
       )}
       {...props}
@@ -158,6 +212,7 @@ function FieldError({
   className,
   children,
   errors,
+  id: explicitId,
   ...props
 }: React.ComponentProps<'div'> & {
   errors?: Array<{ message?: string } | undefined>;
@@ -171,25 +226,37 @@ function FieldError({
       return null;
     }
 
-    const uniqueErrors = [...new Map(errors.map((error) => [error?.message, error])).values()];
+    const uniqueErrors = [
+      ...new Set(errors.map((error) => error?.message).filter((message): message is string => !!message?.trim())),
+    ];
 
     if (uniqueErrors.length === 1) {
-      return uniqueErrors[0]?.message;
+      return uniqueErrors[0];
     }
+    if (!uniqueErrors.length) return null;
 
     return (
       <ul className="ml-4 flex list-disc flex-col gap-1">
-        {uniqueErrors.map((error, index) => error?.message && <li key={index}>{error.message}</li>)}
+        {uniqueErrors.map((message) => (
+          <li key={message}>{message}</li>
+        ))}
       </ul>
     );
   }, [children, errors]);
+  const id = useFieldMessage('errors', explicitId, !!content);
 
   if (!content) {
     return null;
   }
 
   return (
-    <div role="alert" data-slot="field-error" className={cn('text-destructive text-form font-normal', className)} {...props}>
+    <div
+      role="alert"
+      id={id}
+      data-slot="field-error"
+      className={cn('text-destructive text-form min-w-0 font-normal wrap-anywhere', className)}
+      {...props}
+    >
       {content}
     </div>
   );
@@ -206,4 +273,5 @@ export {
   FieldSet,
   FieldContent,
   FieldTitle,
+  useFieldControlProps,
 };

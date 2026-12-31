@@ -1,4 +1,3 @@
-import { ActionPopover } from '@/components/ui/action-popover';
 import { Textarea } from '@/components/ui/textarea';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -297,7 +296,7 @@ function RuleSheet({ initial }: { initial?: Rule }) {
       {(overLimit || subscriptions >= s.streamLimit - 3) && (
         <p
           role={overLimit ? 'alert' : 'status'}
-          className={overLimit ? 'text-xs text-danger' : 'text-xs text-muted-foreground'}
+          className={overLimit ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}
         >
           {selected.length > s.streamLimit
             ? '每条规则最多选择 ' + s.streamLimit + ' 个群聊。'
@@ -330,13 +329,14 @@ function RuleSheet({ initial }: { initial?: Rule }) {
           onChange={(e) => update({ keywords: e.target.value })}
         />
       </Field>
-      <div className="field">
-        待办生成方式
-        <div className="mode-picker">
+      <Field className="field">
+        <FieldLabel id="rule-mode">待办生成方式</FieldLabel>
+        <div role="group" aria-labelledby="rule-mode" className="mode-picker">
           {modes.map(([key, label]) => (
             <Control
               type="button"
-              variant="plain"
+              variant={r.mode === key ? 'secondary' : 'outline'}
+              size="toolbar"
               key={key}
               aria-pressed={r.mode === key}
               onClick={() => update({ mode: key })}
@@ -352,8 +352,8 @@ function RuleSheet({ initial }: { initial?: Rule }) {
               ? '每条匹配消息都会生成待办，适合专门的反馈群。'
               : '只放入收件箱，可在阅读消息时手动转为待办。'}
         </p>
-      </div>
-      <div className="flex items-center justify-between text-[13px] font-medium">
+      </Field>
+      <div className="flex items-center justify-between text-form font-medium">
         启用规则
         <Toggle label="启用规则" checked={r.enabled} change={() => update({ enabled: !r.enabled })} />
       </div>
@@ -443,7 +443,12 @@ export function Modals({ modal: m }: { modal: Modal }) {
       }[m.destination];
       const close = () => show(null);
       return (
-        <ActionPopover title="复制任务草稿" close={close}>
+        <Dialog
+          title="复制任务草稿"
+          onSave={close}
+          locked={false}
+          footer={() => <Button variant="solid" onClick={close}>关闭</Button>}
+        >
           <p className="text-sm leading-6 text-secondary-foreground">
             当前工作区无法直接打开任务。请复制下方草稿，{hint}
           </p>
@@ -461,8 +466,7 @@ export function Modals({ modal: m }: { modal: Modal }) {
           <p className="text-xs text-muted-foreground">
             可用 {/Mac/.test(navigator.platform) ? '⌘C' : 'Ctrl+C'} 复制。
           </p>
-          <div className="flex justify-end"><Button variant="solid" onClick={close}>关闭</Button></div>
-        </ActionPopover>
+        </Dialog>
       );
     }
     case 'login':

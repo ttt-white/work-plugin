@@ -23,6 +23,9 @@ export type Modal =
 export type Toast = (message: string, error?: boolean) => void;
 export interface Desk {
   state: Snapshot;
+  active: boolean;
+  canOpenPage: boolean;
+  canOpenTask: boolean;
   route: Route;
   demo: boolean;
   online: boolean;

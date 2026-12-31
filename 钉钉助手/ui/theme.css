@@ -4,18 +4,10 @@
 @source './';
 @custom-variant dark (&:is(.dark *));
 
-/* The iframe cannot load the workbench's font file. Vite embeds this subset. */
-@font-face {
-  font-family: 'Geist Variable';
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-  src: url('@fontsource-variable/geist/files/geist-latin-wght-normal.woff2') format('woff2');
-}
-
-/* Work provides these values on <html> and refreshes them on theme changes. */
-:root {
-  --radius: var(--work-radius, 0.5rem);
+/* Work provides these values on <html> or the React shadow host and refreshes them on theme changes. */
+:root,
+:host {
+  --radius: var(--work-radius, 0.75rem);
   --background: var(--work-background, Canvas);
   --foreground: var(--work-foreground, CanvasText);
   --card: var(--work-card, var(--background));
@@ -31,13 +23,16 @@
   --accent: var(--work-accent, var(--muted));
   --accent-foreground: var(--work-accent-foreground, var(--foreground));
   --destructive: var(--work-destructive, MarkText);
+  --destructive-fill: var(--work-destructive-fill, #de332a);
+  --destructive-foreground: var(--work-destructive-foreground, #ffffff);
+  --theme-accent: var(--work-theme-accent, var(--ring));
   --border: var(--work-border, color-mix(in srgb, var(--foreground) 12%, transparent));
   --input: var(--work-input, var(--border));
   --ring: var(--work-ring, var(--muted-foreground));
 }
 
 @theme inline {
-  --font-sans: 'Geist Variable', 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   --font-heading: var(--font-sans);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -69,15 +64,16 @@
   --color-chat-foreground: var(--foreground);
   --color-chat-foreground-faint: var(--muted-foreground);
   --color-chat-foreground-strong: var(--foreground);
-  --color-theme-accent: var(--primary);
+  --color-theme-accent: var(--theme-accent);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
-  body {
-    @apply bg-background text-foreground m-0 font-sans text-sm tracking-[0.01em] antialiased;
+  body,
+  [data-work-react-root] {
+    @apply bg-background text-foreground m-0 font-sans text-sm antialiased;
   }
   #root {
     @apply min-h-dvh;
@@ -87,7 +83,7 @@
     *::before,
     *::after {
       animation-duration: 0.01ms !important;
-      transition-duration: 0.01ms !important;
+      transition-duration: 0s !important;
     }
   }
 }

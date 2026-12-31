@@ -1,19 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
+import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-
-export const root = resolve(import.meta.dirname, '..');
-export const plugins = readdirSync(root, { withFileTypes: true })
-  .filter((entry) => entry.isDirectory() && existsSync(join(root, entry.name, 'src/work-plugin.json')))
-  .map((entry) => entry.name)
-  .sort();
+import { plugins, root } from './plugins.mjs';
+export { plugins, root };
 
 function inventory(dir, prefix = '', source = false) {
   const files = new Map();
   for (const name of readdirSync(join(dir, prefix))) {
-    if (name.startsWith('.') || name === 'node_modules') {
+    if ((name.startsWith('.') && prefix + name !== 'resources/ghostty/shell-integration/zsh/.zshenv') || name === 'node_modules') {
       assert.ok(source, '安装目录不应包含开发或隐藏文件 ' + prefix + name);
       continue;
     }
@@ -42,11 +38,14 @@ export function checkPackage(folder) {
   const manifest = JSON.parse(actual.get('work-plugin.json'));
   const pkg = JSON.parse(readFileSync(join(dir, 'package.json')));
   assert.equal(manifest.version, pkg.version, folder + ' 清单版本与 package.json 不一致');
-  assert.equal(manifest.manifestVersion, 2);
+  assert.equal(manifest.manifestVersion, 0);
+  assert.equal(manifest.pluginApi, 0);
+  assert.equal(manifest.engines?.work, '>=0.1.0');
   const panels = manifest.contributes?.panels ?? [];
   const entries = [
     ...panels.map((panel) => panel.entry),
     ...(manifest.contributes?.customEditors ?? []).map((editor) => editor.entry),
+    ...(manifest.contributes?.previewProviders ?? []).map((provider) => provider.entry),
     ...(manifest.leftSidebar ?? []).map((page) => page.entry ?? panels.find((panel) => panel.id === page.panel)?.entry),
     ...(manifest.main ? [manifest.main] : []),
   ];
@@ -55,9 +54,18 @@ export function checkPackage(folder) {
 }
 
 if (import.meta.main) {
+  if (process.argv[2] === '终端') {
+    if (!process.argv.includes('--check')) execFileSync(process.execPath, ['scripts/build.mjs'], { cwd: join(root, '终端'), stdio: 'inherit' });
+    else execFileSync(process.execPath, ['scripts/check.mjs'], { cwd: join(root, '终端'), stdio: 'inherit' });
+    process.exit(0);
+  }
+  const { syncPluginUI } = await import('./sync-plugin-ui.mjs');
+  syncPluginUI({ check: true });
   const { values } = parseArgs({ options: { check: { type: 'boolean' } } });
   for (const folder of plugins) {
-    if (!values.check) execFileSync('pnpm', ['build'], { cwd: join(root, folder), stdio: 'inherit' });
+    if (!values.check) execFileSync('pnpm', ['build'], {
+      cwd: join(root, folder), stdio: 'inherit', shell: process.platform === 'win32',
+    });
     const result = checkPackage(folder);
     console.log(folder + '/dist：' + result.files + ' 个文件，版本 ' + result.version);
   }

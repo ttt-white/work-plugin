@@ -1,1 +1,0 @@
-var e=`work-file-link-preferences`;function t(){try{let t=JSON.parse(window.localStorage.getItem(e)??`{}`);if(t&&typeof t==`object`){let e=t.clickBehavior;if(e===`open`||e===`none`||e===`actions`)return e}}catch{}return`actions`}function n(t){try{window.localStorage.setItem(e,JSON.stringify({clickBehavior:t}))}catch{}}export{n,t};

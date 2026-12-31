@@ -1,0 +1,15 @@
+{
+  "name": "work-terminal",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "icon": "rsvg-convert -o src/icon.png artwork/terminal.svg",
+    "build": "node scripts/build.mjs",
+    "check": "node scripts/check.mjs",
+    "prepare:core": "node scripts/prepare.mjs",
+    "test": "node scripts/build.mjs --workspace-test",
+    "build:probe": "node scripts/build.mjs --probe",
+    "test:probe": "node scripts/probe.mjs"
+  }
+}

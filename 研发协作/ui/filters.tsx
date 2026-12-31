@@ -30,7 +30,6 @@ export function Filters({
       <Button
         variant={related ? 'secondary' : 'outline'}
         size="toolbar"
-        className="h-8 pointer-fine:h-7"
         aria-pressed={related}
         title={related ? '切换到全部人员' : '切换到' + person + '相关'}
         onClick={() => setRelated(!related)}
@@ -54,13 +53,13 @@ export function Filters({
             <Button
               variant="outline"
               size="toolbar"
-              className="h-8 pointer-fine:h-7 w-full justify-start"
+              className="w-full justify-start"
               aria-label="状态筛选"
               title={selected}
             >
               <ListFilter data-icon="inline-start" className="size-3.5 text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate text-left">{selected}</span>
-              <ChevronDown data-icon="inline-start" className="size-3.5 text-muted-foreground" />
+              <ChevronDown data-icon="inline-end" className="size-3.5 text-muted-foreground" />
             </Button>
           </PopoverTrigger>
           <PopoverContent
@@ -77,12 +76,12 @@ export function Filters({
                 恢复默认
               </Button>
             </div>
-            <FieldSet className="min-h-0 gap-0 overflow-auto">
+            <FieldSet className="min-h-0 gap-0.5 overflow-auto">
               <FieldLegend className="sr-only">可选状态</FieldLegend>
               {Object.entries(map).map(([code, name]) => (
                 <FieldLabel
                   key={code}
-                  className="flex cursor-pointer items-center gap-2 rounded-md p-2 hover:bg-accent"
+                  className="flex w-full cursor-pointer items-center gap-2 rounded-md p-2 hover:bg-accent"
                 >
                   <Checkbox
                     aria-label={name}

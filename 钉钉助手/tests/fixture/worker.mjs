@@ -5,6 +5,7 @@ const handlers = new Map();
 const send = (message) => process.connected && process.send(message);
 process.once('disconnect', () => process.exit(0));
 await activate({
+  api: { protocol: 0, major: 0, minor: 1, patch: 0 },
   panels: {
     handle(name, handler) {
       handlers.set(name, handler);

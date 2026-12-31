@@ -60,18 +60,51 @@ function readSource(root) {
 function manifest(files) {
   const name = 'work-plugin.json';
   if (files.has('orca-plugin.json') || files.has('chat-plugin.json')) {
-    throw new Error('仅支持 work-plugin.json v2，请移除旧版插件清单');
+    throw new Error('仅支持 work-plugin.json v0，请移除旧版插件清单');
   }
   const data = files.get(name);
   if (!data || data.length > 512 * 1024) throw new Error(name + ' 缺失或超过 512 KiB');
   const value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data));
-  if (value?.manifestVersion !== 2) throw new Error(name + ' 需要清单版本 2');
-  if (!/^>=(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/.test(value.engines?.work)) {
-    throw new Error(name + ' 需要有效的 engines.work，例如 >=1.4.0');
+  if (value?.manifestVersion !== 0 || value.pluginApi !== 0 || value.engines?.work !== '>=0.1.0') {
+    throw new Error(name + ' 需要 manifestVersion: 0、pluginApi: 0 和 engines.work: ">=0.1.0"');
   }
+  if (value.service !== undefined) {
+    const v = value.service;
+    if (
+      !v ||
+      v.scope !== 'application' ||
+      v.protocol !== 0 ||
+      value.execution !== 'trusted-worker' ||
+      !value.main ||
+      Object.keys(v).some((k) => !['scope', 'protocol'].includes(k))
+    )
+      throw Error('应用级服务需要 trusted-worker、main 和协议 0');
+  }
+  if (
+    value.queries !== undefined &&
+    (!Array.isArray(value.queries) ||
+      value.queries.some(
+        (q) => !q || typeof q.id !== 'string' || !Array.isArray(q.methods) || q.methods.some((m) => typeof m !== 'string' || !m),
+      ))
+  )
+    throw Error('插件查询声明无效');
   const { capabilities = [] } = value;
   if (!Array.isArray(capabilities) || capabilities.some((item) => typeof item !== 'string' || !item.trim())) {
     throw new Error(name + ' 的 capabilities 必须是权限名称字符串数组');
+  }
+  const { commands, leftSidebar, automationActions, settings } = value;
+  const groups = [
+    ...Object.entries(value.contributes ?? {}),
+    ...Object.entries({ commands, leftSidebar, automationActions, settings }),
+  ];
+  for (const [kind, items] of groups) {
+    if (items === undefined) continue;
+    if (!Array.isArray(items)) throw new Error(name + ' 的 ' + kind + ' 必须是数组');
+    for (const item of items) {
+      if (item?.defaultEnabled === undefined) continue;
+      if (typeof item.defaultEnabled !== 'boolean' || kind === 'settings' || kind === 'keybindings')
+        throw new Error(name + ' 中 ' + kind + ' 的 defaultEnabled 无效，请仅在可独立开关的功能上填写 true 或 false');
+    }
   }
   return value;
 }
@@ -143,8 +176,13 @@ async function build() {
   if (typeof name !== 'string' || !name.trim() || Buffer.byteLength(name) > 1024 || /[\p{Cc}\p{Cf}]/u.test(name)) {
     throw new Error('请输入有效的插件名称');
   }
+  for (const { entry, frame = 'iframe' } of contributes?.panels ?? []) {
+    if (frame !== 'iframe' || typeof entry !== 'string' || !entry.endsWith('.html') || !files.has(entry)) {
+      throw new Error('侧栏面板入口必须是包内已有的 HTML 文件 ' + entry);
+    }
+  }
   const links = new Set();
-  for (const { panel, title, entry } of leftSidebar) {
+  for (const { panel, title, entry, frame = 'iframe' } of leftSidebar) {
     if (
       !contributes?.panels?.some((item) => item.id === panel) ||
       links.has(panel) ||
@@ -154,11 +192,14 @@ async function build() {
       throw new Error('左侧菜单需提供标题并绑定未重复使用的面板 ID');
     }
     links.add(panel);
-    if (entry !== undefined && (typeof entry !== 'string' || !entry.endsWith('.html') || !files.has(entry))) {
+    if (
+      frame !== 'iframe' ||
+      (entry !== undefined && (typeof entry !== 'string' || !entry.endsWith('.html') || !files.has(entry)))
+    ) {
       throw new Error('左侧菜单入口必须是包内已有的 HTML 文件 ' + entry);
     }
   }
-  const pages = [...(contributes?.panels ?? []), ...(contributes?.customEditors ?? [])];
+  const pages = contributes?.customEditors ?? [];
   for (const path of [...pages.map((page) => page.entry), ...(main ? [main] : [])]) {
     if (!files.has(path)) throw new Error('缺少插件入口 ' + path);
   }

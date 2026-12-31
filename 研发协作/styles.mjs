@@ -51,8 +51,12 @@ for (const name of entries) {
     );
   }
   for (const asset of output) {
-    if (asset.fileName === 'THIRD-PARTY.md') licenses.add(Buffer.from(asset.source).toString());
-    else
+    if (asset.fileName === 'THIRD-PARTY.md') {
+      for (const block of Buffer.from(asset.source)
+        .toString()
+        .split(/\n(?=## )/))
+        licenses.add(block.trim());
+    } else
       assets.set(
         'src/' + name + (asset.type === 'chunk' ? '.js' : '.css'),
         asset.type === 'chunk' ? asset.code : asset.source,
@@ -61,6 +65,8 @@ for (const name of entries) {
 }
 const manifest = JSON.parse(readFileSync(join(root, 'src/work-plugin.json'), 'utf8'));
 if (manifest.execution === 'trusted-worker') {
+  const { runtimeFiles } = await import('./worker/runtime-files.mjs');
+  runtimeFiles(manifest, JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version);
   const { bundleWorker } = await import('./worker/bundle.mjs');
   const worker = await bundleWorker(root);
   for (const [path, data] of worker.assets) assets.set('src/' + path, data);

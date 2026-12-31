@@ -10,6 +10,9 @@
 }
 
 @theme inline {
+  --color-destructive-fill: var(--destructive-fill, var(--destructive));
+  --color-destructive-hover: color-mix(in srgb, var(--destructive-fill, var(--destructive)) 90%, black);
+  --color-action-text: var(--theme-accent, var(--ring));
   --text-form: var(--form-font-size, var(--work-ui-form-font-size));
   --text-form--line-height: calc(18 / 13);
   --shadow-floating: var(--work-ui-shadow-floating);
@@ -30,6 +33,6 @@
     @apply bg-menu-separator -mx-1 my-1.5 h-px;
   }
   .work-dialog {
-    @apply border-floating-border bg-popover text-popover-foreground shadow-floating rounded-lg border;
+    @apply border-floating-border bg-popover text-popover-foreground shadow-floating rounded-xl border;
   }
 }

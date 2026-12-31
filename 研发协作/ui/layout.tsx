@@ -1,4 +1,3 @@
-import { ActionPopover } from '@/components/ui/action-popover';
 import { ChevronDown, ChevronUp, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { itemKey, type Saved } from '../shared/protocol.ts';
@@ -17,9 +16,8 @@ export function useDialogReturnFocus() {
   };
 }
 
-export function PageDialog({ title, close, children, lightweight = false }: { title: string; close: () => void; children: ReactNode; lightweight?: boolean }) {
+export function PageDialog({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const restore = useDialogReturnFocus();
-  if (lightweight) return <ActionPopover title={title} close={close} className="w-96 p-3"><div className="flex min-h-0 flex-col">{children}</div></ActionPopover>;
   return (
     <Panel
       open

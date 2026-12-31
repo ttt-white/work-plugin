@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { runtimeFiles } from '../worker/runtime-files.mjs';
+import { activate } from '../worker/index.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const read = (dir, path) => readFileSync(join(dir, path), 'utf8');
@@ -29,12 +30,13 @@ function checkRuntime(dir) {
 
 test('TAPD 的两个 SDK 入口沿用同一标识、权限与任务，清单中的图片随包提供', () => {
   assert.equal(work.publisher + '.' + work.id, 'local.tapd');
-  assert.equal(work.manifestVersion, 2);
+  assert.equal(work.manifestVersion, 0);
+  assert.equal(work.pluginApi, 0);
   assert.equal(work.version, version);
-  assert.deepEqual(work.engines, { work: '>=1.11.0' });
+  assert.deepEqual(work.engines, { work: '>=0.1.0' });
   assert.deepEqual(work.capabilities, ['storage:own', 'agent:launch', 'automation:write']);
   assert.deepEqual(work.contributes.panels, [
-    { id: 'tapd', title: 'TAPD', icon: 'tapd', entry: 'panel.html', frame: 'iframe' },
+    { id: 'tapd', title: 'TAPD', icon: 'tapd', entry: 'panel.html', frame: 'iframe', defaultEnabled: true },
   ]);
   assert.equal(work.execution, 'trusted-worker');
   assert.equal(work.main, 'worker.mjs');
@@ -43,8 +45,13 @@ test('TAPD 的两个 SDK 入口沿用同一标识、权限与任务，清单中�
     readdirSync(source).filter((name) => name.endsWith('-plugin.json')),
     ['work-plugin.json'],
   );
-  assert.deepEqual(work.commands, [{ id: 'tapd-fix', title: '一键修复', slash: 'tapd-fix', template: '{{input}}' }]);
-  assert.deepEqual(work.leftSidebar, [{ panel: 'tapd', title: 'Tapd', entry: 'page.html' }]);
+  assert.deepEqual(work.commands, [
+    { id: 'tapd-story-doc', title: '一键修复', slash: 'tapd-story-doc', template: '{{input}}', defaultEnabled: true },
+  ]);
+  assert.deepEqual(work.leftSidebar, [{ panel: 'tapd', title: 'TAPD', entry: 'page.html', defaultEnabled: true }]);
+  assert.deepEqual(work.queries, [
+    { id: 'related', title: '与我相关的工单', panel: 'tapd', methods: ['tapd.connect', 'tapd.list'] },
+  ]);
   for (const surface of ['panel', 'page']) {
     const bundle = read(source, surface + '.js');
     assert.match(bundle, /globalThis\.work\b/);
@@ -69,9 +76,20 @@ test('拒绝丢失入口、越界资源、错误版本和非预期 Worker', () =
   assert.throws(() => runtimeFiles({ ...work, main: 'other.mjs' }, version), /Worker/);
 });
 
+test('协议不匹配时 Worker 不注册 TAPD 接口', () => {
+  for (const api of [{ major: 0 }, { protocol: '0', major: 0 }, { protocol: 0, major: 1 }]) {
+    assert.throws(() => activate({ api }), /Work 插件协议 0/);
+  }
+});
+
 test('TAPD 发布检查拒绝不兼容的清单、权限和任务声明', () => {
-  for (const invalid of [{ manifestVersion: 1 }, { engines: {} }, { icon: 'assets/icon.png' }]) {
-    assert.throws(() => runtimeFiles({ ...work, ...invalid }, version), /work-plugin.json v2/);
+  for (const invalid of [
+    { manifestVersion: 2 }, { pluginApi: undefined }, { pluginApi: '0' }, { engines: {} }, { icon: 'assets/icon.png' },
+  ]) {
+    assert.throws(() => runtimeFiles({ ...work, ...invalid }, version), /work-plugin.json v0/);
+  }
+  for (const queries of [[], [{ ...work.queries[0], methods: ['tapd.connect', 'tapd.save'] }]]) {
+    assert.throws(() => runtimeFiles({ ...work, queries }, version), /只读查询/);
   }
   for (const capabilities of [
     [],
@@ -82,7 +100,7 @@ test('TAPD 发布检查拒绝不兼容的清单、权限和任务声明', () => 
     assert.throws(() => runtimeFiles({ ...work, capabilities }, version), /权限/);
   }
   for (const commands of [[], [{ ...work.commands[0], slash: 'test' }], [{ ...work.commands[0], template: 'test' }]]) {
-    assert.throws(() => runtimeFiles({ ...work, commands }, version), /tapd-fix/);
+    assert.throws(() => runtimeFiles({ ...work, commands }, version), /tapd-story-doc/);
   }
 });
 
@@ -97,6 +115,8 @@ test('导出独立开发项目可离线构建，相同内容跳过且已有修�
     '.agents/skills/work-plugin-ui/SKILL.md',
     'worker/index.ts',
     'shared/protocol.ts',
+    'src/skills/tapd-story-doc/SKILL.md',
+    'src/skills/tapd-story-doc/scripts/download-images.mjs',
     'ui/panel.tsx',
     'ui/page.tsx',
     'pnpm-lock.yaml',

@@ -191,8 +191,11 @@ test('fixed scope, translated fields, title search, detail and normal/mini proje
     (await mini.reader.detail(item, signal)).link,
     base + '/tapd_fe/t/index/' + workspace + '?workitemId=' + id,
   );
-  for (const q of [id, '#1012481', detail.link, mini.reader.link(item)])
+  const detailLink = base + '/tapd_fe/' + workspace;
+  for (const q of [id, '#1012481', detail.link, mini.reader.link(item), detailLink + '/story/detail/' + id + '?from=list'])
     assert.deepEqual(searchOptions(q, 'story'), { id });
+  assert.deepEqual(searchOptions(detailLink + '/bug/detail/' + id + '/#comment', 'bug'), { id });
+  assert.throws(() => searchOptions(detailLink + '/bug/detail/1199999999000000011', 'bug'), /仅支持/);
   for (const q of ['1199999999000000011', base + '/12345678/prong/stories/view/' + id])
     assert.throws(() => searchOptions(q, 'story'), /仅支持/);
 });

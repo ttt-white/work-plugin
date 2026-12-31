@@ -2,9 +2,13 @@ import { Maximize2 } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { getPanelAPI } from '../src/sdk.ts';
+import { project } from '../shared/protocol.ts';
 import { message } from './bridge.ts';
+import { Alert, Mark } from './controls.tsx';
+import { PanelHeading, PanelSurface, PanelToolbar } from './panel-layout';
+import { useHostMethod } from './use-data.ts';
 import type { CommentDrafts } from './comment-drafts.ts';
-import { mountTapd, Workbench } from './workbench.tsx';
+import { mountTapd, useWorkbench } from './workbench.tsx';
 import './theme.css';
 import './style.css';
 
@@ -13,7 +17,8 @@ import './style.css';
 function OpenPage({ drafts, report }: { drafts: CommentDrafts; report: (error: string) => void }) {
   const { host, surface } = getPanelAPI();
   const [opening, setOpening] = useState(false);
-  if (surface === 'page' || !host.has('work.openPage')) return null;
+  const available = useHostMethod('work.openPage');
+  if (surface === 'page' || !available) return null;
   async function open() {
     const pending = drafts.pendingIssue();
     if (pending) {
@@ -46,4 +51,35 @@ function OpenPage({ drafts, report }: { drafts: CommentDrafts; report: (error: s
   );
 }
 
-mountTapd(<Workbench surface="panel" pageAction={OpenPage} />);
+function QuickPanel() {
+  const view = useWorkbench();
+  const [pageError, report] = useState('');
+  return (
+    <PanelSurface data-surface="panel" className="relative">
+      <PanelToolbar inert={view.overlay} className="flex-nowrap">
+        <Mark />
+        <PanelHeading className="flex items-center gap-2">
+          TAPD
+          <span className="hidden truncate text-xs font-normal text-muted-foreground min-[390px]:inline" title={project.name}>
+            {project.name}
+          </span>
+        </PanelHeading>
+        {view.actions}
+        <OpenPage drafts={view.drafts} report={report} />
+      </PanelToolbar>
+      {pageError && <Alert close={() => report('')}>{pageError}</Alert>}
+      {view.messages}
+      <section inert={view.overlay} aria-label="工单浏览" className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex shrink-0 flex-col gap-3 border-b px-5 py-3">
+          <div className="flex min-w-0 items-center gap-1">{view.categories}</div>
+          <div className="@container">{view.filters}</div>
+        </div>
+        {view.results}
+      </section>
+      {view.detail}
+      {view.drawers}
+    </PanelSurface>
+  );
+}
+
+mountTapd(<QuickPanel />);

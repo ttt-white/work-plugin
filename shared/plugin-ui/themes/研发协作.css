@@ -1,0 +1,23 @@
+/* Use the host palette first. Supply distinct fallbacks for an unthemed iframe. */
+:root, :host {
+  --tapd-active: var(--color-blue-700);
+  --tapd-success: var(--color-emerald-700);
+  --tapd-warning: var(--color-amber-800);
+  --tapd-danger: var(--color-rose-700);
+}
+
+.dark {
+  --tapd-active: var(--color-blue-300);
+  --tapd-success: var(--color-emerald-300);
+  --tapd-warning: var(--color-amber-300);
+  --tapd-danger: var(--color-rose-300);
+}
+
+@theme inline {
+  --color-status-planned: var(--muted-foreground);
+  --color-status-active: var(--work-theme-accent, var(--tapd-active));
+  --color-status-testing: color-mix(in srgb, var(--foreground) 58%, var(--theme-accent));
+  --color-status-completed: var(--work-status-success, var(--tapd-success));
+  --color-status-suspended: var(--work-status-warning-text, var(--tapd-warning));
+  --color-status-ended: var(--work-destructive, var(--tapd-danger));
+}

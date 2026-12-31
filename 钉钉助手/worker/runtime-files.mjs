@@ -1,19 +1,20 @@
-// Keep portable sources while distributing only the current host's service.
+// Restrict distributed binaries only. The Go service remains portable.
 export const supportedTargets = ['darwin-amd64', 'darwin-arm64', 'linux-amd64', 'linux-arm64', 'windows-amd64', 'windows-arm64'];
-const system = process.platform === 'win32' ? 'windows' : process.platform;
-const cpu = process.arch === 'x64' ? 'amd64' : process.arch;
-const target = system + '-' + cpu;
-if (!supportedTargets.includes(target)) throw new Error('当前系统或芯片架构不受支持 ' + target);
-export const targets = [target];
+export function packageTarget(platform = process.platform, arch = process.arch) {
+  if (platform === 'darwin' && arch === 'arm64') return 'darwin-arm64';
+  if (platform === 'win32' && arch === 'x64') return 'windows-amd64';
+  throw new Error('安装包仅支持 macOS arm64 与 Windows x64，当前为 ' + platform + '-' + arch);
+}
 
 export function runtimeFiles(work, version) {
   if (
-    work.manifestVersion !== 2 ||
+    work?.manifestVersion !== 0 ||
+    work.pluginApi !== 0 ||
     work.id !== 'chat-dingtalk' ||
     work.publisher !== 'local' ||
     !/^\d+\.\d+\.\d+$/.test(version) ||
     work.version !== version ||
-    work.engines?.work !== '>=1.4.0' ||
+    work.engines?.work !== '>=0.1.0' ||
     Object.keys(work.engines).length !== 1 ||
     Object.hasOwn(work, 'icon') ||
     work.execution !== 'trusted-worker' ||
@@ -22,7 +23,8 @@ export function runtimeFiles(work, version) {
     throw new Error('请核对钉钉助手的标识、版本和 Worker 入口');
   const capabilities = ['notifications:show', 'agent:launch', 'automation:write'];
   if (
-    work.capabilities?.length !== capabilities.length ||
+    !Array.isArray(work.capabilities) ||
+    work.capabilities.length !== capabilities.length ||
     !capabilities.every((name) => work.capabilities.includes(name))
   )
     throw new Error('请核对钉钉助手的通知、任务和自动化权限');
@@ -44,6 +46,7 @@ export function runtimeFiles(work, version) {
     !panels.some((p) => p.id === 'inbox' && p.entry === 'inbox.html' && p.frame === 'iframe') ||
     work.leftSidebar?.length !== 1 ||
     page?.panel !== 'tasks' ||
+    (page.frame !== undefined && page.frame !== 'iframe') ||
     page.entry !== 'page.html'
   )
     throw new Error('钉钉助手需要待办、消息面板和待办整页入口');
@@ -65,6 +68,6 @@ export function runtimeFiles(work, version) {
     ...images,
     ...['inbox', 'page', 'panel'].flatMap((name) => ['html', 'js', 'css'].map((ext) => name + '.' + ext)),
     'bin/checksums.json',
-    ...targets.map((target) => 'bin/' + target + '.br'),
+    'bin/' + packageTarget() + '.br',
   ]);
 }

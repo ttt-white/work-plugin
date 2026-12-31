@@ -1,5 +1,6 @@
 // Generated from packages/work-ui. Edit the source, then run pnpm ui:sync.
 import { useImeTextField } from './use-ime-text-field';
+import { useFieldControlProps } from './field';
 import * as React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 
@@ -73,19 +74,22 @@ const inputVariants = cva('', {
 
 const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<'input'> & VariantProps<typeof inputVariants>>(
   ({ className, type, variant, surface, density, inset, adornment, focusFeedback, ...props }, ref) => {
+    const field = useFieldControlProps(props);
     const ime = useImeTextField<HTMLInputElement>(props);
     return (
       <input
         ref={ref}
         type={type}
         data-slot="input"
+        data-surface={surface ?? 'default'}
+        data-variant={variant ?? 'default'}
         // Lay out typed RTL text right to left; code stays LTR.
         dir={variant === 'code' ? 'ltr' : 'auto'}
         className={
           surface === 'plain'
             ? cn(inputVariants({ surface }), className)
             : cn(
-                'border-input selection:bg-primary selection:text-primary-foreground file:text-foreground placeholder:text-muted-foreground dark:bg-input/30 file:text-form md:text-form h-8 w-full min-w-0 appearance-none rounded-md border bg-transparent px-2.5 py-1 text-base shadow-xs transition-[color,box-shadow] outline-none file:inline-flex file:h-7 file:border-0 file:bg-transparent file:font-medium disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50',
+                'border-input selection:bg-primary selection:text-primary-foreground file:text-foreground placeholder:text-muted-foreground bg-background text-foreground file:text-form md:text-form h-8 w-full min-w-0 appearance-none rounded-md border px-2.5 py-1 text-base shadow-xs transition-[color,box-shadow] outline-none file:inline-flex file:h-7 file:border-0 file:bg-transparent file:font-medium disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50',
                 'aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40',
                 inputVariants({
                   variant,
@@ -100,6 +104,7 @@ const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<'input'> &
         }
         {...props}
         {...ime}
+        {...field}
       />
     );
   },

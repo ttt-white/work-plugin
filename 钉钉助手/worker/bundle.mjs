@@ -5,11 +5,12 @@ import { stripTypeScriptTypes } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { brotliCompressSync, constants } from 'node:zlib';
-import { targets } from './runtime-files.mjs';
+import { packageTarget } from './runtime-files.mjs';
 
 // Only the Work Worker and its compressed service binaries go into src/.
 // Compile the current host target before handing output to the publisher.
 export function bundleWorker(root) {
+  const target = packageTarget();
   const cwd = join(root, 'worker');
   const assets = new Map();
   const source = readFileSync(join(cwd, 'index.ts'), 'utf8');
@@ -17,28 +18,26 @@ export function bundleWorker(root) {
   const checksums = {};
   const dir = mkdtempSync(join(tmpdir(), 'work-dingtalk-'));
   try {
-    for (const target of targets) {
-      const [GOOS, GOARCH] = target.split('-');
-      const file = join(dir, target);
-      execFileSync(
-        'go',
-        ['build', '-mod=readonly', '-trimpath', '-buildvcs=false', '-ldflags=-s -w -buildid=', '-o', file, '.'],
-        {
-          cwd,
-          env: { ...process.env, GOOS, GOARCH, CGO_ENABLED: '0' },
-          stdio: 'inherit',
-        },
-      );
-      const binary = readFileSync(file);
-      if (binary.length > 16 << 20) throw new Error('服务超过 Worker 解压上限 ' + target);
-      checksums[target] = createHash('sha256').update(binary).digest('hex');
-      assets.set('bin/' + target + '.br', brotliCompressSync(binary, {
-        params: {
-          [constants.BROTLI_PARAM_QUALITY]: 11,
-          [constants.BROTLI_PARAM_SIZE_HINT]: binary.length,
-        },
-      }));
-    }
+    const [GOOS, GOARCH] = target.split('-');
+    const file = join(dir, target);
+    execFileSync(
+      'go',
+      ['build', '-mod=readonly', '-trimpath', '-buildvcs=false', '-ldflags=-s -w -buildid=', '-o', file, '.'],
+      {
+        cwd,
+        env: { ...process.env, GOOS, GOARCH, CGO_ENABLED: '0' },
+        stdio: 'inherit',
+      },
+    );
+    const binary = readFileSync(file);
+    if (binary.length > 16 << 20) throw new Error('服务超过 Worker 解压上限 ' + target);
+    checksums[target] = createHash('sha256').update(binary).digest('hex');
+    assets.set('bin/' + target + '.br', brotliCompressSync(binary, {
+      params: {
+        [constants.BROTLI_PARAM_QUALITY]: 11,
+        [constants.BROTLI_PARAM_SIZE_HINT]: binary.length,
+      },
+    }));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

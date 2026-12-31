@@ -1,7 +1,0 @@
-{
-  "name": "创建并查询订单",
-  "mode": "script",
-  "url": "http://127.0.0.1:41327/",
-  "data": "[{\"item\":\"alpha\"},{\"item\":\"beta\"}]",
-  "script": "await page.getByLabel('商品').fill(data.item)\nawait page.locator('#buy').click()\nawait expect(page.locator('output')).toHaveText('paid')"
-}

@@ -1,295 +1,78 @@
-@import './panel.css';
+@import './style.css';
 
-@media (min-width: 640px) {
-  .panel-shell {
-    --gutter: 24px;
-    grid-template: 'nav status' 52px 'content content' minmax(0, 1fr) / minmax(0, 1fr) auto;
-  }
-  .panel-nav {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 0 0 0 calc(var(--gutter) - 9px);
-  }
-  .panel-nav button {
-    height: 30px;
-    gap: 7px;
-    font-size: 13px;
-    padding-inline: 9px;
-  }
-  .panel-status {
-    border-top: none;
-    border-bottom: 1px solid var(--line);
-    gap: 8px;
-    padding: 0 var(--gutter) 0 4px;
-  }
-  .panel-status .status-link {
-    font-size: 12px;
-    max-width: clamp(95px, 16vw, 210px);
-  }
-  .panel-status .btn {
-    font-size: 12px;
-    min-height: 28px;
-    padding-inline: 10px;
-  }
-  .panel-status .btn svg {
-    width: 14px;
-    height: 14px;
-  }
-  .notice {
-    bottom: 20px;
-  }
-  .page-head {
-    min-height: 56px;
-    gap: 12px;
-    padding: 10px var(--gutter);
-  }
-  .page-head h1,
-  .page-head:has(.search) h1 {
-    @apply not-sr-only truncate text-lg font-semibold tracking-tight;
-  }
-  .page-head > div:last-child {
-    gap: 7px;
-  }
-  .page-head:has(.search) > div:last-child {
-    flex: 0 1 auto;
-  }
-  .page-head .search {
-    width: clamp(200px, 23vw, 280px);
-    height: 30px;
-    padding-inline: 9px;
-    gap: 7px;
-  }
-  .btn {
-    padding-inline: 10px;
-    min-height: 30px;
-    gap: 6px;
-    border-radius: 7px;
-  }
-  .btn.icon-button {
-    width: 28px;
-    height: 28px;
-  }
-  .tabs > button,
-  .task-filters .tabs > button {
-    padding: 5px 9px;
-    gap: 5px;
-    border-radius: 6px;
-  }
-  .task-collection,
-  .collection {
-    padding-inline: calc(var(--gutter) - 10px);
-  }
-  .task-filters,
-  .collection .tabs {
-    padding: 3px 5px 10px;
-    gap: 4px;
-  }
-  .group-label {
-    font-size: 12px;
-    padding: 16px 10px 5px;
-  }
-  .task-row,
-  .message-row,
-  .person-row {
-    padding: 12px 10px;
-    gap: 10px;
-    border-radius: 8px;
-  }
-  .task-row:after {
-    left: 35px;
-  }
-  .task-row > button:last-child .line-clamp-2,
-  .task-inline .text-sm {
-    font-size: 14px;
-    line-height: 21px;
-  }
-  .task-row > button:last-child .text-xs,
-  .task-inline .text-xs {
-    font-size: 12px;
-    column-gap: 12px;
-  }
-  .message-row .text-sm {
-    font-size: 13px;
-  }
-  .message-row .avatar,
-  .person-row .avatar {
-    width: 32px !important;
-    height: 32px !important;
-  }
-  .message-row p {
-    font-size: 13px;
-  }
-  .document,
-  .task-detail .task-paper {
-    padding: 8px var(--gutter) 28px;
-  }
-  .document h2 {
-    font-size: 17px;
-  }
-  .document .customer-data {
-    padding: 13px 15px;
-    border-radius: 10px;
-  }
-  .document .my-7 {
-    font-size: 14px;
-    margin-block: 20px;
-  }
-  .task-paper > div:first-child {
-    margin-bottom: 14px;
-  }
-  .customer-data dl {
-    font-size: 13px;
-    gap: 8px 18px;
-  }
-  .task-paper .task-check {
-    margin-top: 4px;
-  }
-  .properties {
-    font-size: 13px;
-    row-gap: 12px;
-    grid-template-columns: 88px minmax(0, 1fr);
-    margin-block: 20px;
-    padding-block: 18px;
-  }
-  .document .task-inline,
-  .original {
-    padding: 13px 14px;
-  }
-  .original p {
-    font-size: 13px;
-  }
-  .welcome-inner {
-    max-width: 390px;
-    padding-bottom: 32px;
-  }
-  .empty [data-slot='empty-title'] {
-    font-size: 16px;
-  }
-  .welcome h2 {
-    font-size: 20px;
-    letter-spacing: -0.02em;
-  }
-  .empty [data-slot='empty-description'],
-  .welcome p {
-    font-size: 13px;
-    max-width: 380px;
-  }
-  .preview-rows {
-    margin: 22px 0;
-    border-radius: 12px;
-  }
-  .preview-rows button {
-    padding: 12px 15px;
-    gap: 9px;
-    font-size: 13px;
-  }
-  .welcome .link {
-    margin-top: 16px;
-  }
-  .preferences {
-    padding: 12px var(--gutter) 50px;
-    max-width: 865px;
-    width: 100%;
-  }
-  .preferences h2 {
-    font-size: 14px;
-  }
-  .preferences > h2 {
-    margin: 24px 0 10px;
-  }
-  .pref-group {
-    border-radius: 12px;
-  }
-  .pref-row {
-    padding: 16px 18px;
-    gap: 13px;
-  }
-  .pref-row .text-xs,
-  .info-note {
-    font-size: 12px;
-  }
-  .pref-row .select {
-    max-width: 220px;
-  }
-  .square-mark {
-    width: 33px;
-    height: 33px;
-    border-radius: 8px;
-  }
-  .desk-dialog form > div:first-child {
-    padding: 18px 19px 10px;
-  }
-  .dialog-title {
-    font-size: 16px;
-  }
-  .dialog-content {
-    gap: 16px;
-    padding: 8px 20px 20px;
-  }
-  .desk-dialog footer {
-    padding: 13px 20px;
-  }
-  .field {
-    font-size: 13px;
-  }
-  .form-pair {
-    grid-template-columns: minmax(0, 1fr) 110px;
-    gap: 11px;
-  }
+/* The menu page has one application toolbar above the working area. */
+.page-shell {
+  --gutter: clamp(12px, 2.5vw, 24px);
+  @apply flex h-full min-w-0 flex-col;
 }
-@media (min-width: 640px) and (max-width: 819px) {
-  .panel-shell {
-    --gutter: 16px;
+.page-toolbar {
+  @apply flex min-h-14 shrink-0 items-center justify-between gap-3 border-b;
+  padding-inline: var(--gutter);
+}
+.page-toolbar .panel-nav {
+  @apply flex min-w-0 flex-wrap items-center gap-1;
+}
+.page-toolbar .panel-status {
+  @apply flex min-w-0 items-center justify-between gap-2 self-stretch;
+}
+.page-toolbar .status-link {
+  max-width: clamp(110px, 17vw, 220px);
+}
+.page-shell .page-head {
+  @apply min-h-14 py-3;
+}
+.page-shell .page-head h1 {
+  @apply text-lg;
+}
+.page-shell .search {
+  width: clamp(180px, 24vw, 300px);
+}
+.page-shell .task-detail {
+  width: clamp(300px, 41%, 560px);
+}
+.page-shell .collection {
+  width: clamp(270px, 36%, 475px);
+}
+.page-shell .document {
+  @apply pb-7;
+}
+.page-shell .task-row,
+.page-shell .message-row,
+.page-shell .person-row {
+  @apply gap-2.5 px-2.5 py-3;
+}
+.page-shell .preferences {
+  @apply max-w-4xl pb-12;
+}
+.page-shell .pref-row {
+  @apply gap-3 px-4 py-3.5;
+}
+@media (min-width: 640px) and (max-width: 880px) {
+  .page-toolbar .panel-nav > button {
+    @apply gap-1 px-1.5;
   }
-  .panel-nav {
-    gap: 2px;
-  }
-  .panel-nav button {
-    padding-inline: 7px;
-    font-size: 12px;
-    gap: 5px;
-  }
-  .panel-status {
-    gap: 3px;
-  }
-  .status-link .truncate {
+  .page-toolbar .status-link .truncate,
+  .page-toolbar .panel-nav .panel-count {
     display: none;
   }
-  .task-filters .tabs > button {
-    padding-inline: 6px;
+}
+@media (max-width: 639px) {
+  .page-toolbar {
+    @apply flex-col-reverse items-stretch gap-1 py-2;
   }
-  .task-filters .tabs {
-    flex-wrap: nowrap;
+  .page-toolbar .panel-nav {
+    @apply grid grid-cols-6 gap-0.5;
   }
-  .task-collection:has(+ .task-detail) .task-filters .tabs span {
-    display: none;
+  .page-toolbar .panel-status {
+    @apply flex-wrap;
   }
-  .task-collection:has(+ .task-detail) .task-filters .select {
-    width: 22px;
+  .page-shell .page-head {
+    @apply min-h-11 py-2;
   }
-  .task-collection:has(+ .task-detail) .task-filters .select [data-slot='select-trigger'] {
-    width: 22px;
-    justify-content: center;
-    gap: 0;
-    padding: 0;
-    & [data-slot='select-value'] {
-      display: none;
-    }
+  .page-shell .page-head h1 {
+    @apply text-sm;
   }
 }
-@media (min-width: 900px) {
-  .task-detail {
-    width: clamp(350px, 41%, 555px);
-  }
-  .collection {
-    width: clamp(310px, 36%, 475px);
-  }
-  .page-head {
-    min-height: 60px;
-  }
-  .page-head h1,
-  .page-head:has(.search) h1 {
-    font-size: 20px;
-  }
+@media (max-width: 320px) {
+  .page-toolbar .panel-nav { @apply grid-cols-3; }
 }

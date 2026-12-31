@@ -1,4 +1,5 @@
 import { Badge } from '@/components/ui/badge';
+import { StatusBadge } from '@/components/ui/status-badge';
 import { version } from '../src/work-plugin.json';
 import type { ReactNode } from 'react';
 import {
@@ -74,11 +75,10 @@ export function RulesView() {
         <div className="preferences">
           <div className="flex flex-wrap items-center justify-between gap-4 pointer-fine:gap-3 pb-6">
             <div>
-              <h2 className="flex items-center gap-2.5 text-lg font-semibold">
-                <span className={'dot ' + (status.ready ? 'live' : status.issue ? 'issue' : '')} />
-                {demo ? '示例模式' : status.text}
+              <h2>
+                <StatusBadge label={demo ? '示例模式' : status.text} tone={status.issue ? 'warning' : status.ready ? 'success' : 'neutral'} />
               </h2>
-              <p className="mt-1.5 text-[13px] leading-5 text-muted-foreground">
+              <p className="mt-1.5 text-form leading-5 text-muted-foreground">
                 {s.running
                   ? '关闭面板后仍会监听。更改规则前请先停止监听。'
                   : demo
@@ -113,7 +113,7 @@ export function RulesView() {
                           <p
                             key={feed.scope}
                             className={
-                              'mt-1 text-xs wrap-anywhere ' + (feed.problem ? 'text-danger' : 'text-muted-foreground')
+                              'mt-1 text-xs wrap-anywhere ' + (feed.problem ? 'text-destructive' : 'text-muted-foreground')
                             }
                           >
                             {feeds.length > 1 && feed.name + ' · '}
@@ -269,7 +269,7 @@ export function SettingsView() {
               <Row icon={Terminal} title="钉钉命令行工具" detail={s.cli || '未检测到 dws'}>
                 {s.cli ? (
                   <>
-                    <Check className="size-4 text-ok" />
+                    <Check className="size-4 text-status-success" />
                     {online && (
                       <Button
                         compact
@@ -284,7 +284,7 @@ export function SettingsView() {
                     </Button>
                   </>
                 ) : (
-                  <CircleAlert className="size-4 text-danger" />
+                  <CircleAlert className="size-4 text-destructive" />
                 )}
               </Row>
             )}

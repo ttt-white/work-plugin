@@ -2,7 +2,7 @@
   "name": "work-tapd",
   "version": "0.1.4",
   "private": true,
-  "description": "按迭代查看 CPS 需求与 Bug，编辑字段、提交评论、填写花费并查看日期工时记录，从工单或单条评论创建修复任务。",
+  "description": "按迭代查看 CPS 需求与 Bug，编辑字段、提交评论、填写花费并查看日期工时记录。一键修复先生成需求文档，确认后再编码。",
   "type": "module",
   "exports": "./src/sdk.ts",
   "files": [
@@ -23,7 +23,7 @@
     "worker"
   ],
   "scripts": {
-    "dev": "node --watch-path=./ui --watch-path=./worker --watch-path=./shared --watch-path=./src/sdk.ts --watch-path=./src/assets --watch-path=./src/work-plugin.json --watch-path=./package.json styles.mjs",
+    "dev": "node --watch-path=./ui --watch-path=./worker --watch-path=./shared --watch-path=./src/sdk.ts --watch-path=./src/assets --watch-path=./src/skills --watch-path=./src/work-plugin.json --watch-path=./package.json styles.mjs",
     "build": "node styles.mjs && node build.mjs",
     "styles": "node styles.mjs",
     "check:ui": "node check-ui.mjs",

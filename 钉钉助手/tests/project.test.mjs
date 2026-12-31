@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { brotliDecompressSync } from 'node:zlib';
-import { runtimeFiles, targets } from '../worker/runtime-files.mjs';
+import { packageTarget, runtimeFiles } from '../worker/runtime-files.mjs';
+import { activate } from '../worker/index.ts';
 
 const root = join(import.meta.dirname, '..');
 const source = join(root, 'src');
@@ -65,10 +66,31 @@ test('开发导出可离线重建，保留原生源码和测试权限，不覆�
   assert.equal(existsSync(join(target, 'dist/desk.db')), false);
 });
 
+test('只为 Apple 芯片 Mac 与 Windows x64 生成单架构安装包', () => {
+  assert.equal(packageTarget('darwin', 'arm64'), 'darwin-arm64');
+  assert.equal(packageTarget('win32', 'x64'), 'windows-amd64');
+  for (const [platform, arch] of [['darwin', 'x64'], ['win32', 'arm64'], ['linux', 'x64'], ['linux', 'arm64']]) {
+    assert.throws(() => packageTarget(platform, arch), /安装包仅支持/);
+  }
+});
+
+test('协议不匹配时 Worker 在启动本机服务前退出', async () => {
+  for (const api of [{ major: 0 }, { protocol: '0', major: 0 }, { protocol: 0, major: 1 }]) {
+    await assert.rejects(activate({ api }), /Work 插件协议 0/);
+  }
+});
+
 test('Work 插件入口、命令、权限与本机单架构服务一致', () => {
-  assert.deepEqual(work.engines, { work: '>=1.4.0' });
-  assert.equal(work.manifestVersion, 2);
+  assert.deepEqual(work.engines, { work: '>=0.1.0' });
+  assert.equal(work.manifestVersion, 0);
+  assert.equal(work.pluginApi, 0);
   assert.equal(work.version, version);
+  for (const feature of [...work.contributes.panels, ...work.leftSidebar, ...work.commands]) {
+    assert.equal(feature.defaultEnabled, true);
+  }
+  for (const invalid of [{ manifestVersion: 2 }, { pluginApi: undefined }, { pluginApi: '0' }, { engines: {} }]) {
+    assert.throws(() => runtimeFiles({ ...work, ...invalid }, version), /标识/);
+  }
   assert.throws(() => runtimeFiles({ ...work, capabilities: [] }, version), /权限/);
   assert.throws(() => runtimeFiles({ ...work, leftSidebar: [] }, version), /入口/);
   assert.throws(() => runtimeFiles({ ...work, commands: [] }, version), /命令/);
@@ -79,15 +101,11 @@ test('Work 插件入口、命令、权限与本机单架构服务一致', () => 
   assert.throws(() => runtimeFiles({ ...work, engines: { ...work.engines, chat: '>=1.0.0' } }, version), /标识/);
   const digest = (data) => createHash('sha256').update(data).digest('hex');
   const checksums = JSON.parse(readFileSync(join(source, 'bin/checksums.json')));
-  const platform = process.platform === 'win32' ? 'windows' : process.platform;
-  const arch = process.arch === 'x64' ? 'amd64' : process.arch;
-  assert.deepEqual(targets, [platform + '-' + arch]);
-  assert.deepEqual(Object.keys(checksums), targets);
-  assert.deepEqual(readdirSync(join(source, 'bin')).sort(), ['checksums.json', ...targets.map((t) => t + '.br')].sort());
-  for (const target of targets) {
-    const bin = readFileSync(join(source, 'bin', target + '.br'));
-    assert.equal(digest(brotliDecompressSync(bin, { maxOutputLength: 16 << 20 })), checksums[target]);
-  }
+  const target = packageTarget();
+  assert.deepEqual(Object.keys(checksums), [target]);
+  assert.deepEqual(readdirSync(join(source, 'bin')).sort(), ['checksums.json', target + '.br'].sort());
+  const bin = readFileSync(join(source, 'bin', target + '.br'));
+  assert.equal(digest(brotliDecompressSync(bin, { maxOutputLength: 16 << 20 })), checksums[target]);
   for (const image of [work.cover, ...work.screenshots]) {
     assert.equal(digest(readFileSync(join(source, image.path))), image.sha256);
   }

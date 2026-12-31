@@ -1,0 +1,7 @@
+{
+  "protocolVersion": 0,
+  "platform": "darwin",
+  "arch": "arm64",
+  "executable": "runtime/darwin-arm64/WorkTerminal",
+  "resources": "resources"
+}

@@ -10,7 +10,10 @@ const pkg = resolve(process.env.TAPD_TEST_PACKAGE || 'dist');
 const { activate } = await import(pathToFileURL(join(pkg, 'worker.mjs')));
 const temp = await mkdtemp(join(tmpdir(), 'tapd-offline-'));
 const methods = new Map();
-const stop = activate({ panels: { handle: (name, fn) => methods.set(name, fn) } });
+const stop = activate({
+  api: { protocol: 0, major: 0, minor: 1, patch: 0 },
+  panels: { handle: (name, fn) => methods.set(name, fn) },
+});
 const call = (key, args) => methods.get('tapd.' + key)(args, { signal: AbortSignal.timeout(15000) });
 const home = process.env.CODEX_HOME;
 const log = () => readFile(join(temp, 'offline.log'), 'utf8');

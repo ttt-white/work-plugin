@@ -177,7 +177,7 @@ export function TargetPicker({
                         aria-setsize={filtered.length}
                         aria-posinset={position + 1}
                         onSelect={() => toggle(t)}
-                        className="min-w-0 cursor-pointer gap-2 py-1.5 text-[12.5px]"
+                        className="min-w-0 cursor-pointer gap-2 py-1.5 text-form"
                       >
                         <span
                           aria-hidden
@@ -190,7 +190,7 @@ export function TargetPicker({
                           {checked && <Check className="size-3" strokeWidth={2.5} />}
                         </span>
                         <span className="min-w-0 flex-1 truncate">{t.name}</span>
-                        <span className="max-w-[44%] truncate text-[11px] text-muted-foreground">
+                        <span className="max-w-[44%] truncate text-xs text-muted-foreground">
                           {[t.detail, t.name === t.id ? '' : shortId(t.id)].filter(Boolean).join(' · ')}
                         </span>
                       </CommandItem>
@@ -236,7 +236,7 @@ export function TargetPicker({
         </div>
       )}
       {error && (
-        <div role="alert" className="flex items-center gap-2 text-xs font-normal text-danger">
+        <div role="alert" className="flex items-center gap-2 text-xs font-normal text-destructive">
           <span className="min-w-0 flex-1 wrap-anywhere">{error}</span>
           <Control
             type="button"

@@ -1,4 +1,3 @@
-// Shared shadcn/ui components from Work (Orca, MIT). Bundled locally for the plugin iframe.
 import * as React from 'react';
 import { Command as CommandPrimitive } from 'cmdk';
 import { SearchIcon } from 'lucide-react';
@@ -9,7 +8,7 @@ import { cn } from '@/lib/class-names';
 const COMMAND_ITEM_BASE_CLASS =
   'relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*="size-"])]:size-4';
 
-type CommandDensity = 'default' | 'menu' | 'model' | 'switcher' | 'card';
+type CommandDensity = 'default' | 'menu' | 'model' | 'switcher' | 'card' | 'workspace';
 type CommandSurface = 'default' | 'inline' | 'menu';
 
 function commandClassName(surface: CommandSurface = 'default', density: CommandDensity = 'default'): string {
@@ -19,6 +18,8 @@ function commandClassName(surface: CommandSurface = 'default', density: CommandD
     surface === 'inline' && 'bg-transparent text-foreground',
     surface === 'menu' && 'rounded-none bg-transparent text-foreground',
     density === 'menu' && '[&_[cmdk-item]]:py-[4px] [&_[cmdk-item]]:text-[12px]',
+    density === 'workspace' &&
+      'h-auto max-h-(--radix-popover-content-available-height) [&_[cmdk-group-heading]]:flex [&_[cmdk-group-heading]]:h-8 [&_[cmdk-group-heading]]:snap-start [&_[cmdk-group-heading]]:items-center [&_[cmdk-group-heading]]:text-2xs [&_[cmdk-item]]:min-h-8 [&_[cmdk-item]]:snap-start [&_[cmdk-item]]:cursor-pointer [&_[cmdk-item]]:rounded-md [&_[cmdk-item]]:text-[13px]',
     density === 'model' &&
       '[&_[cmdk-group]]:p-1 [&_[cmdk-item]]:h-8 [&_[cmdk-item]]:rounded-md [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-0 [&_[cmdk-item]]:text-[13px]',
     density === 'switcher' &&
@@ -38,7 +39,11 @@ export function Command({
   density?: CommandDensity | undefined;
 }) {
   return (
-    <CommandPrimitive data-slot="command" className={cn(commandClassName(surface, density), className)} {...props} />
+    <CommandPrimitive
+      data-slot="command"
+      className={cn(commandClassName(surface, density), className)}
+      {...props}
+    />
   );
 }
 
@@ -65,12 +70,12 @@ export function CommandInput({
         variant === 'switcher'
           ? 'flex h-[38px] shrink-0 items-center gap-2 border-b border-border bg-transparent px-[11px] py-0'
           : cn(
-              'flex items-center bg-muted/30 px-3 py-1',
-              variant === 'default' && 'border-b border-border',
+              'flex items-center bg-muted/30 px-2.5 py-0',
+              variant === 'default' && 'h-8 border-b border-border',
               variant === 'menu' && 'h-8 border-b border-menu-separator bg-transparent px-2.5 py-0',
               variant === 'pill' &&
-                'h-9 rounded-md border border-transparent bg-muted/70 px-2.5 py-0 transition-[background-color,border-color] focus-within:border-border focus-within:bg-background',
-              variant === 'picker' && 'h-9 border-b border-border bg-transparent px-2.5 py-0',
+                'h-8 rounded-md border border-transparent bg-muted/70 px-2.5 py-0 transition-[background-color,border-color] focus-within:border-border focus-within:bg-background',
+              variant === 'picker' && 'h-8 border-b border-border px-2.5 py-0',
             ),
         wrapperClassName,
       )}
@@ -89,7 +94,7 @@ export function CommandInput({
       <CommandPrimitive.Input
         data-slot="command-input"
         className={cn(
-          'flex h-10 w-full min-w-0 rounded-md bg-transparent py-3 text-sm text-ellipsis outline-none placeholder:text-muted-foreground placeholder:text-ellipsis disabled:cursor-not-allowed disabled:opacity-50',
+          'flex h-full w-full min-w-0 rounded-md bg-transparent py-1 text-form text-ellipsis outline-none placeholder:text-muted-foreground placeholder:text-ellipsis disabled:cursor-not-allowed disabled:opacity-50',
           variant === 'menu' && 'h-8 py-0 text-[13px]',
           (variant === 'pill' || variant === 'picker') && 'h-full py-0 text-[13px]',
           variant === 'switcher' && 'h-9 flex-1 rounded-none py-0 text-[13px] leading-[18.57px]',
@@ -124,7 +129,10 @@ export function CommandList({
   );
 }
 
-export function CommandEmpty({ className, ...props }: React.ComponentProps<typeof CommandPrimitive.Empty>) {
+export function CommandEmpty({
+  className,
+  ...props
+}: React.ComponentProps<typeof CommandPrimitive.Empty>) {
   return (
     <CommandPrimitive.Empty
       data-slot="command-empty"

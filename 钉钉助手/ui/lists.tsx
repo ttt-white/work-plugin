@@ -1,3 +1,6 @@
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Card } from '@/components/ui/card';
+import { StatusBadge } from '@/components/ui/status-badge';
 import { Badge } from '@/components/ui/badge';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Button as Control } from '@/components/ui/button';
@@ -92,33 +95,33 @@ function Welcome({ tasks = false }: { tasks?: boolean }) {
   return (
     <div className="welcome">
       <div className="welcome-inner">
-        <img src={mark} alt="" className="mx-auto mb-3 size-14" />
-        <h2>{tasks ? '从钉钉消息生成待办' : '把钉钉消息整理成待办'}</h2>
-        <p>
+        <img src={mark} alt="" className="size-10" />
+        <h2 className="text-base font-semibold">{tasks ? '从钉钉消息生成待办' : '把钉钉消息整理成待办'}</h2>
+        <p className="text-form leading-relaxed text-muted-foreground">
           {tasks
             ? '识别用户资料、需求和截止时间，默认仅保存在本机。'
             : '自动识别请求、截止时间和优先级，保留原消息方便回看。'}
         </p>
-        <div className="preview-rows">
-          <Control type="button" variant="plain" onClick={() => open('settings')}>
-            <UsersRound />
+        <Card size="sm" className="preview-rows w-full gap-0 divide-y py-0">
+          <Control type="button" variant="ghost" size="toolbar" onClick={() => open('settings')}>
+            <UsersRound data-icon="inline-start" aria-hidden />
             钉钉账号<span>{online ? accountLabel(s) : '选择账号'}</span>
-            <ChevronRight />
+            <ChevronRight data-icon="inline-end" aria-hidden />
           </Control>
-          <Control type="button" variant="plain" onClick={() => open('rules')}>
-            <AtSign />
+          <Control type="button" variant="ghost" size="toolbar" onClick={() => open('rules')}>
+            <AtSign data-icon="inline-start" aria-hidden />
             监听范围
             <span>
               {rules.length === 1 ? scopeName(rules[0]!) : rules.length ? rules.length + ' 条规则' : '添加规则'}
             </span>
-            <ChevronRight />
+            <ChevronRight data-icon="inline-end" aria-hidden />
           </Control>
-          <Control type="button" variant="plain" onClick={() => open('settings')}>
-            <ListChecks />
+          <Control type="button" variant="ghost" size="toolbar" onClick={() => open('settings')}>
+            <ListChecks data-icon="inline-start" aria-hidden />
             新待办<span>{s.prefs.autoSync ? '自动同步到钉钉' : '仅保存在本机'}</span>
-            <ChevronRight />
+            <ChevronRight data-icon="inline-end" aria-hidden />
           </Control>
-        </div>
+        </Card>
         <div className="flex flex-wrap justify-center gap-2">
           <Button variant="solid" onClick={listen} icon={Play}>
             {online ? (rules.length ? '启动监听' : '配置监听规则') : '连接钉钉账号'}
@@ -127,8 +130,8 @@ function Welcome({ tasks = false }: { tasks?: boolean }) {
             粘贴消息
           </Button>
         </div>
-        <Control type="button" variant="plain" className="link mt-5" onClick={d.demoMode}>
-          先看看示例 <ArrowRight />
+        <Control type="button" variant="ghost-muted" size="toolbar" onClick={d.demoMode}>
+          先看看示例 <ArrowRight data-icon="inline-end" aria-hidden />
         </Control>
       </div>
     </div>
@@ -179,7 +182,7 @@ function CustomerDetails({ m, full = false }: { m: Message; full?: boolean }) {
   return (
     <section className="customer-data">
       <h3 className="section-label mb-3">消息中的用户信息</h3>
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 pointer-fine:gap-x-3 gap-y-1.5 text-[13px] leading-5">
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 pointer-fine:gap-x-3 gap-y-1.5 text-form leading-5">
         {details.map((item, index) => (
           <div className="contents" key={index}>
             <dt className="text-muted-foreground">{item.label}</dt>
@@ -246,7 +249,7 @@ function Article({ m, tasks }: { m: Message; tasks: Task[] }) {
           </Collapsible>
         </>
       ) : (
-        <p className="selectable my-7 text-[15px] leading-7">{m.body}</p>
+        <p className="selectable my-7 text-sm leading-6">{m.body}</p>
       )}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
         {m.rule && (
@@ -261,7 +264,7 @@ function Article({ m, tasks }: { m: Message; tasks: Task[] }) {
         </span>
       </div>
       <WorkActions message={m} />
-      <div className="my-5 border-t border-line" />
+      <div className="my-5 border-t border-border" />
       <div className="mb-3 flex items-center justify-between">
         <h3 className="section-label">关联待办 {tasks.length || ''}</h3>
         <Button compact variant="plain" icon={Plus} onClick={() => show({ kind: 'task', message: m })}>
@@ -271,7 +274,7 @@ function Article({ m, tasks }: { m: Message; tasks: Task[] }) {
       {tasks.length ? (
         tasks.map((t) => <TaskRow key={t.id} t={t} />)
       ) : (
-        <div className="rounded-xl border border-dashed border-line px-4 py-6 text-center text-[13px] text-muted-foreground">
+        <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-form text-muted-foreground">
           这条消息暂时没有关联待办。
         </div>
       )}
@@ -281,7 +284,7 @@ function Article({ m, tasks }: { m: Message; tasks: Task[] }) {
 // The initial snapshot includes recent messages and all task sources. Search
 // older records on demand without pulling the entire inbox into the panel.
 function useHistory(q: string, focus?: string, person?: string) {
-  const { state: s, loadMore, toast } = useDesk();
+  const { state: s, active, loadMore, toast } = useDesk();
   const term = q.trim();
   const [limit, setLimit] = useState(350);
   const [extra, setExtra] = useState<{ key: string; data: Matches }>();
@@ -289,7 +292,7 @@ function useHistory(q: string, focus?: string, person?: string) {
   const lookup = s.more && (!!term || !!person || (!!focus && !s.messages.some((m) => m.id === focus)));
   const newest = s.messages[0]?.id;
   useEffect(() => {
-    if (!lookup) return;
+    if (!active || !lookup) return;
     const controller = new AbortController();
     const timer = setTimeout(
       () => {
@@ -309,7 +312,7 @@ function useHistory(q: string, focus?: string, person?: string) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [lookup, s.profile, term, focus, person, key, limit, s.total, s.unread, newest, toast]);
+  }, [active, lookup, s.profile, term, focus, person, key, limit, s.total, s.unread, newest, toast]);
   const fetched = lookup && extra?.key === key ? extra.data : undefined;
   const messages = useMemo(() => {
     if (!fetched) return s.messages;
@@ -371,7 +374,7 @@ export function InboxView() {
             variant="solid"
             onClick={() => show({ kind: 'collect' })}
           >
-            收集消息
+            <span className="action-caption">收集消息</span>
           </Button>
         ) : (
           <Button variant="plain" icon={FilePenLine} onClick={() => show({ kind: 'collect', trial: true })}>
@@ -418,12 +421,12 @@ export function InboxView() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
                         <strong className="truncate text-sm font-semibold">{m.sender}</strong>
-                        <span className="truncate text-[11px] text-muted-foreground">{m.origin}</span>
-                        <time className="ml-auto shrink-0 text-[11px] text-muted-foreground tabular-nums">
+                        <span className="truncate text-xs text-muted-foreground">{m.origin}</span>
+                        <time className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
                           {shortTime(m.time)}
                         </time>
                       </div>
-                      <p className="mt-1 line-clamp-2 wrap-anywhere text-[13px] leading-[1.55] text-secondary-foreground">
+                      <p className="mt-1 line-clamp-2 wrap-anywhere text-form leading-[1.55] text-secondary-foreground">
                         {customer(m) ? [customer(m), detailValue(m, '事项') || '用户资料'].join(' · ') : m.body}
                       </p>
                       {bySource.has(m.id) && (
@@ -698,7 +701,7 @@ function TaskDetails({ t, m, close }: { t: Task; m?: Message; close: () => void 
         <CheckCircle task={t} action={() => toggleTask(d, t)} />
         <h2
           className={
-            'selectable text-[19px] leading-[1.5] font-semibold ' + (t.done ? 'text-muted-foreground line-through' : '')
+            'selectable leading-snug font-semibold ' + (t.done ? 'text-muted-foreground line-through' : '')
           }
         >
           {t.draft.title}
@@ -706,7 +709,7 @@ function TaskDetails({ t, m, close }: { t: Task; m?: Message; close: () => void 
       </div>
       <dl className="properties">
         <dt>截止时间</dt>
-        <dd className={!t.done && !!t.draft.due && t.draft.due < d.now ? 'text-danger' : ''}>{dueText(t.draft.due)}</dd>
+        <dd className={!t.done && !!t.draft.due && t.draft.due < d.now ? 'text-destructive' : ''}>{dueText(t.draft.due)}</dd>
         <dt>优先级</dt>
         <dd>
           <Priority rank={t.draft.priority} />
@@ -716,16 +719,21 @@ function TaskDetails({ t, m, close }: { t: Task; m?: Message; close: () => void 
           {dateLabel(t.created, false)} {clock(t.created)}
         </dd>
         <dt>同步状态</dt>
-        <dd>{syncLabel(t)}</dd>
+        <dd>
+          <StatusBadge
+            label={syncLabel(t)}
+            tone={t.sync === 'synced' ? 'success' : t.sync === 'failed' ? 'danger' : t.sync === 'uncertain' ? 'warning' : 'neutral'}
+          />
+        </dd>
       </dl>
       <WorkActions task={t} />
       {t.spreadsheet && (
-        <div className="mb-5 min-w-0 rounded-lg border border-line p-3">
+        <div className="mb-5 min-w-0 rounded-lg border border-border p-3">
           <div className="mb-2 flex items-center gap-1.5 text-xs font-medium">
             <FileSpreadsheet className="size-3.5" />
             来源表格
           </div>
-          <p className="selectable text-[13px] leading-5 wrap-anywhere">{t.spreadsheet.file}</p>
+          <p className="selectable text-form leading-5 wrap-anywhere">{t.spreadsheet.file}</p>
           <p className="selectable mt-1 text-xs leading-5 wrap-anywhere text-muted-foreground">
             {t.spreadsheet.sheet} · 第 {t.spreadsheet.row} 行
             {t.spreadsheet.reference ? ' · ' + t.spreadsheet.reference : ''}
@@ -738,7 +746,11 @@ function TaskDetails({ t, m, close }: { t: Task; m?: Message; close: () => void 
       )}
       {m && <CustomerDetails m={m} />}
       {t.draft.note && <p className="selectable mb-5 text-sm leading-6 text-secondary-foreground">{t.draft.note}</p>}
-      {t.problem && <p className="error mb-3">{t.problem}</p>}
+      {t.problem && (
+        <Alert variant="destructive" className="mb-3">
+          <AlertDescription>{t.problem}</AlertDescription>
+        </Alert>
+      )}
       <div className="flex flex-wrap gap-2">
         {local && !t.test && !t.done && (
           <Button disabled={d.busy} icon={CloudUpload} onClick={online ? publish : () => open('settings')}>
@@ -765,7 +777,7 @@ function TaskDetails({ t, m, close }: { t: Task; m?: Message; close: () => void 
               <span className="truncate text-xs text-muted-foreground">{m.origin}</span>
               <ArrowUpRight className="ml-auto size-4 text-muted-foreground" />
             </div>
-            <p className="mt-3 line-clamp-6 text-[13px] leading-6 wrap-anywhere text-secondary-foreground">{m.body}</p>
+            <p className="mt-3 line-clamp-6 text-form leading-6 wrap-anywhere text-secondary-foreground">{m.body}</p>
           </Control>
         </>
       )}
@@ -887,7 +899,7 @@ export function TasksView() {
         {(!!s.tasks.length || q) && <SearchBox value={q} onChange={(value) => { search(value); setSelected(new Set()); }} hint="搜索待办或联系人" />}
         {online && <IconButton label="拉取我的未完成钉钉待办" icon={CloudDownload} disabled={d.busy} onClick={pull} />}
         <Button variant="solid" icon={Plus} aria-label="新建待办" title="新建待办" onClick={add}>
-          新建待办
+          <span className="action-caption">新建待办</span>
         </Button>
       </PageHeader>
       <div className="tasks-page">
@@ -986,7 +998,7 @@ export function TasksView() {
                 return (
                   <div key={t.id}>
                     {group && (!i || label(rows[i - 1]!) !== group) && (
-                      <h3 className={'group-label ' + (group === '已逾期' ? 'text-danger' : '')}>{group}</h3>
+                      <h3 className={'group-label ' + (group === '已逾期' ? 'text-destructive' : '')}>{group}</h3>
                     )}
                     <div className="task-row" data-active={selecting ? eligible(t) && selected.has(t.id) : sel?.id === t.id}>
                       {selecting ? (
@@ -1033,7 +1045,7 @@ export function TasksView() {
                             )}
                             <Due task={t} />
                             {(t.problem || t.remote || t.sync === 'pending') && (
-                              <span className={'flex items-center gap-1 ' + (t.problem ? 'text-danger' : '')}>
+                              <span className={'flex items-center gap-1 ' + (t.problem ? 'text-destructive' : '')}>
                                 <Cloud className="size-3.5" />
                                 {syncLabel(t)}
                               </span>

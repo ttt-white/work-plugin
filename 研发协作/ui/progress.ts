@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { project, type Counts } from '../shared/protocol.ts';
 import { message, request } from './bridge.ts';
+import { usePanelVisible } from './use-data.ts';
 
 // One batch at a time. Scrolling past a card before the debounce expires
 // should not start an expensive scan for it. The Worker owns the daily totals.
 export function useProgress(session: string, revision: string) {
+  const active = usePanelVisible();
+  const seen = useMemo(() => new Set<string>(), [session, revision]);
   const list = useRef<HTMLDivElement>(null);
   const [counts, setCounts] = useState<Counts>({});
   const [loading, setLoading] = useState<string[]>([]);
@@ -12,14 +15,13 @@ export function useProgress(session: string, revision: string) {
   const reload = useRef<(id: string) => void>(() => {});
   useEffect(() => {
     const root = list.current;
-    if (!root || !session) return;
+    if (!root || !session || !active) return;
     const controller = new AbortController();
     const { signal } = controller;
     let timer: number | undefined,
       running = false,
       stopped = false;
     const visible = new Set<string>(),
-      seen = new Set<string>(),
       manual = new Set<string>();
     function schedule() {
       clearTimeout(timer);
@@ -76,6 +78,6 @@ export function useProgress(session: string, revision: string) {
       controller.abort();
       observer.disconnect();
     };
-  }, [session, revision]);
+  }, [session, seen, active]);
   return { list, counts, loading, error, refresh: (id: string) => reload.current(id) };
 }

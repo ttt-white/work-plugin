@@ -1,12 +1,13 @@
 {
-  "manifestVersion": 2,
+  "manifestVersion": 0,
+  "pluginApi": 0,
   "publisher": "local",
   "id": "tapd",
   "name": "TAPD",
   "version": "0.1.4",
-  "description": "按迭代查看 CPS 需求与 Bug，编辑字段、提交评论、填写花费并查看日期工时记录，从工单或单条评论创建修复任务。",
+  "description": "按迭代查看 CPS 需求与 Bug，编辑字段、提交评论、填写花费并查看日期工时记录。一键修复先生成需求文档，确认后再编码。",
   "engines": {
-    "work": ">=1.11.0"
+    "work": ">=0.1.0"
   },
   "execution": "trusted-worker",
   "cover": {
@@ -16,39 +17,39 @@
   "screenshots": [
     {
       "path": "assets/list.webp",
-      "alt": "左侧 Tapd 菜单和工单列表",
-      "caption": "示例数据 · 独立整页查看需求和 Bug",
-      "sha256": "219b2d726229050cd400b6af3db83f62b21998e7612baa0cab8a5fbdc80ba809"
+      "alt": "关闭详情后，工单列表占满迭代栏右侧的空间",
+      "caption": "示例数据 · 展开工单列表",
+      "sha256": "9008789d5f2aa94a2f74d5eff042cb6322696ab6f29a0af253591f9e8fb24bd3"
     },
     {
       "path": "assets/menu.webp",
-      "alt": "Tapd 整页并排显示迭代、工单列表和详情",
-      "caption": "示例数据 · 按迭代查看工单和图片",
-      "sha256": "4bc709c077cbd11d1ab26df589161bf0be208886238b5cdb630fb63f895e2237"
+      "alt": "TAPD 整页并排显示迭代、工单列表和需求详情",
+      "caption": "示例数据 · 按迭代查看需求、Bug 和评论",
+      "sha256": "376dcd47aced3c20d8fde14cfe836508c8aced5acbfbde8ea049fc0e5c294f92"
     },
     {
       "path": "assets/edit.webp",
-      "alt": "编辑需求标题、处理人等字段",
-      "caption": "示例数据 · 编辑需求字段并预览修改",
-      "sha256": "ccd1d5e5fd9e6981036c0a8b7591203249c2e23c3736647e75d38a697fe4cb94"
+      "alt": "在右侧编辑需求标题、处理人等字段",
+      "caption": "示例数据 · 编辑工单并预览修改",
+      "sha256": "97a43502dcc993b980b3764dcda3a86b4497bfffeedf20b229184bdd625efd7c"
     },
     {
       "path": "assets/comments.webp",
-      "alt": "评论输入框、提交按钮、评论列表和单条评论的一键修复入口",
-      "caption": "示例数据 · 提交评论并从评论创建修复任务",
-      "sha256": "9f0774f55ae79208e2c4638faee23baab86e8c99e518346ec46c9e0bbaf92091"
+      "alt": "工单评论和一键修复入口",
+      "caption": "示例数据 · 提交评论或发起一键修复",
+      "sha256": "b7f8f8dba53841040d44e7c5cd8eb290ad92480c9062bbac3af6c5699a3f1f80"
     },
     {
       "path": "assets/task.webp",
-      "alt": "审阅修复草稿并选择工作区和智能体",
-      "caption": "示例数据 · 一键修复与另存为自动化",
-      "sha256": "67554d65754ce6d12a323746dc27d55a321c1b830c3484370173a46ec987848f"
+      "alt": "在右侧查看并复制一键修复的三行提示词",
+      "caption": "示例数据 · 技能命令、工单标题和链接",
+      "sha256": "e1c13725e6508d573bb581d2443e66bc16584528c34155d7a9324753f54a38da"
     },
     {
       "path": "assets/screens.webp",
-      "alt": "窄窗口工单列表与详情",
-      "caption": "示例数据 · 窄窗口与工单详情",
-      "sha256": "fb8f2c9739abbb1ddb721bed264adc4325da49faa47fb2355d701b07d147c180"
+      "alt": "浅色侧栏、深色窄窗口列表和工单详情",
+      "caption": "示例数据 · 在窄窗口浏览工单",
+      "sha256": "4eb13ae77205f3780a4172a6bb73760182f16ba43e782dc9dea7cf04a29ab34e"
     }
   ],
   "main": "worker.mjs",
@@ -64,22 +65,25 @@
         "title": "TAPD",
         "icon": "tapd",
         "entry": "panel.html",
-        "frame": "iframe"
+        "frame": "iframe",
+        "defaultEnabled": true
       }
     ]
   },
   "leftSidebar": [
     {
       "panel": "tapd",
-      "title": "Tapd",
-      "entry": "page.html"
+      "title": "TAPD",
+      "entry": "page.html",
+      "defaultEnabled": true
     }
   ],
   "commands": [
     {
-      "id": "tapd-fix",
+      "id": "tapd-story-doc",
       "title": "一键修复",
-      "slash": "tapd-fix",
+      "slash": "tapd-story-doc",
+      "defaultEnabled": true,
       "template": "{{input}}"
     }
   ],

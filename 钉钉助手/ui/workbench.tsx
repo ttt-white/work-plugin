@@ -1,34 +1,34 @@
-import { PanelSurface } from './panel-layout';
+import { getPanelAPI, whilePanelVisible } from '../src/sdk.ts';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Spinner } from '@/components/ui/spinner';
+import { PageState } from '@/components/ui/page-state';
 import { Button as Control } from '@/components/ui/button';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
+import { useCallback, useEffect, useRef, useState, type ComponentType, type PropsWithChildren } from 'react';
 import { CheckCircle2, CircleAlert, RefreshCw, X } from 'lucide-react';
-import { Service, isAvailable, onDeskChanged, type Snapshot } from '@/service';
-import { Navigation } from './navigation';
+import { Service, onDeskChanged, type Snapshot } from '@/service';
 import { connection, DeskContext, errorText, type Desk, type Page, type Route, type Modal } from './desk';
-import { Button, Empty, IconButton } from './controls';
+import { Button, IconButton } from './controls';
 import { InboxView, PeopleView, TasksView } from './lists';
 import { RulesView, SettingsView } from './settings';
 import { Modals } from './modals';
 import { SheetsView } from './sheets';
 
-type Entry = 'page' | 'panel' | 'inbox';
 const shortcuts: readonly Page[] = ['tasks', 'messages', 'people', 'rules', 'sheets'];
 
-export function mountDingTalk(entry: Entry) {
-  createRoot(document.getElementById('root')!).render(<Workbench entry={entry} />);
-}
-
-function Workbench({ entry }: { entry: Entry }) {
+export function Workbench({ Layout, initialPage = 'tasks' }: {
+  Layout: ComponentType<PropsWithChildren>;
+  initialPage?: Page;
+}) {
+  const [methods, setMethods] = useState({ service: false, canOpenPage: false, canOpenTask: false });
+  const [visible, setVisible] = useState(false);
+  const active = visible && methods.service;
+  const connected = useRef(false);
   const [s, setData] = useState<Snapshot>();
   const [failure, fail] = useState('');
   const [working, work] = useState(0);
   const [pendingTasks, setPendingTasks] = useState<ReadonlySet<string>>(() => new Set());
   const taskRequests = useRef(new Set<string>());
   const listening = useRef(false);
-  const [route, navigate] = useState<Route>({ page: entry === 'inbox' ? 'messages' : 'tasks', serial: 0 });
+  const [route, navigate] = useState<Route>({ page: initialPage, serial: 0 });
   const [modal, show] = useState<Modal | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean }>();
   const [now, setNow] = useState(Date.now);
@@ -41,6 +41,7 @@ function Workbench({ entry }: { entry: Entry }) {
     show(null);
   }, []);
   const refresh = useCallback(async () => {
+    if (!connected.current) return;
     const v = ++version.current;
     try {
       const data = await Service.snapshot(limit.current);
@@ -88,11 +89,43 @@ function Workbench({ entry }: { entry: Entry }) {
     },
     [run],
   );
+  // A cached page keeps its editors mounted while background reads are suspended.
   useEffect(() => {
-    if (!isAvailable()) {
-      fail('请在 Work 中打开钉钉助手并启动插件服务。');
+    let api;
+    try {
+      api = getPanelAPI();
+    } catch (error) {
+      fail(errorText(error));
       return;
     }
+    const update = () => {
+      const service = api.host.has('plugin.request');
+      setMethods({
+        service,
+        canOpenPage: api.host.has('work.openPage'),
+        canOpenTask: api.host.has('work.openTask'),
+      });
+      if (!service) fail('请在 Work 中开启钉钉助手并启动插件服务。');
+    };
+    update();
+    const methodsChanged = api.on('host.methodsChanged', update);
+    const visibility = whilePanelVisible(api, () => {
+      const sync = () => setVisible(!document.hidden);
+      sync();
+      document.addEventListener('visibilitychange', sync);
+      return () => {
+        document.removeEventListener('visibilitychange', sync);
+        setVisible(false);
+      };
+    });
+    return () => {
+      methodsChanged.dispose();
+      visibility.dispose();
+    };
+  }, []);
+  useEffect(() => {
+    if (!active) return;
+    connected.current = true;
     let scheduled: number | undefined;
     const off = onDeskChanged(() => {
       if (scheduled === undefined)
@@ -101,14 +134,18 @@ function Workbench({ entry }: { entry: Entry }) {
           void refresh();
         }, 100);
     });
+    setNow(Date.now());
     const ticker = window.setInterval(() => setNow(Date.now()), 15000);
-    void run(() => Service.refreshAccounts());
+    if (profile.current) void refresh();
+    else void run(() => Service.refreshAccounts());
     return () => {
+      connected.current = false;
+      version.current++;
       off();
       clearTimeout(scheduled);
       clearInterval(ticker);
     };
-  }, [run, refresh]);
+  }, [active, run, refresh]);
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => setNotice(undefined), notice.error ? 6500 : 2800);
@@ -116,7 +153,7 @@ function Workbench({ entry }: { entry: Entry }) {
   }, [notice]);
   useEffect(() => {
     function keys(e: KeyboardEvent) {
-      if (modal || e.isComposing || e.keyCode === 229 || e.key === 'Process' || !(e.ctrlKey || e.metaKey)) return;
+      if (!active || modal || e.isComposing || e.keyCode === 229 || e.key === 'Process' || !(e.ctrlKey || e.metaKey)) return;
       const key = e.key.toLowerCase();
       if (key === 'k') {
         e.preventDefault();
@@ -138,22 +175,20 @@ function Workbench({ entry }: { entry: Entry }) {
     }
     window.addEventListener('keydown', keys);
     return () => window.removeEventListener('keydown', keys);
-  }, [open, modal]);
+  }, [active, open, modal]);
   if (!s)
     return (
-      <section className="h-full">
+      <section className="mx-auto flex h-full max-w-lg flex-col justify-center-safe overflow-auto p-5">
         {failure ? (
-          <Empty icon={CircleAlert} title="未连接钉钉服务" detail={failure}>
-            {isAvailable() && (
-              <Button icon={RefreshCw} onClick={() => void run(() => Service.refreshAccounts())}>
+          <PageState state="error" title="未连接钉钉服务" description={failure}>
+            {methods.service && (
+              <Button icon={RefreshCw} loading={working > 0} onClick={() => void run(() => Service.refreshAccounts())}>
                 重试
               </Button>
             )}
-          </Empty>
+          </PageState>
         ) : (
-          <div className="grid h-[80%] place-content-center">
-            <Spinner className="size-6 text-muted-foreground" aria-label="正在打开钉钉助手" />
-          </div>
+          <PageState state="loading" title="正在打开钉钉助手" />
         )}
       </section>
     );
@@ -193,10 +228,13 @@ function Workbench({ entry }: { entry: Entry }) {
   };
   const value: Desk = {
     state: s,
+    active,
+    canOpenPage: methods.canOpenPage,
+    canOpenTask: methods.canOpenTask,
     route,
     demo,
     online,
-    busy: working > 0,
+    busy: !active || working > 0,
     pendingTasks,
     now,
     open,
@@ -213,20 +251,19 @@ function Workbench({ entry }: { entry: Entry }) {
   };
   return (
     <DeskContext value={value}>
-      <PanelSurface as="div" data-panel-surface={entry === 'page' ? undefined : 'sidebar'} className={entry === 'page' ? 'panel-shell h-full' : 'panel-shell'}>
-        <Navigation entry={entry} />
-        <main key={s.profile}>
+      <Layout>
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" key={s.profile}>
           {failure && (
             <Alert variant="destructive" className="flex items-center justify-between gap-2">
               <AlertDescription className="wrap-anywhere">{failure}</AlertDescription>
-              <Button onClick={() => void refresh()}>重试</Button>
+              {active && <Button onClick={() => void refresh()}>重试</Button>}
             </Alert>
           )}
           {status.issue && !demo && route.page !== 'rules' && (
-            <Control type="button" variant="plain" className="banner" onClick={() => open('rules')}>
-              <CircleAlert />
-              {status.issue.problem} 查看监听规则
-            </Control>
+            <Alert className="flex flex-wrap items-center justify-between gap-2">
+              <AlertDescription className="text-status-warning-text">{status.issue.problem}</AlertDescription>
+              <Control type="button" size="toolbar" variant="outline" onClick={() => open('rules')}>查看监听规则</Control>
+            </Alert>
           )}
           <section className="page" key={route.serial}>
             {route.page === 'messages' ? (
@@ -247,12 +284,12 @@ function Workbench({ entry }: { entry: Entry }) {
         {modal && <Modals key={modal.kind + s.profile} modal={modal} />}
         {notice && (
           <div className="notice" role={notice.error ? 'alert' : 'status'}>
-            {notice.error ? <CircleAlert className="text-danger" /> : <CheckCircle2 className="text-ok" />}
+            {notice.error ? <CircleAlert className="text-destructive" /> : <CheckCircle2 className="text-status-success" />}
             {notice.text}
             <IconButton label="关闭提示" icon={X} onClick={() => setNotice(undefined)} />
           </div>
         )}
-      </PanelSurface>
+      </Layout>
     </DeskContext>
   );
 }

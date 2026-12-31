@@ -6,15 +6,19 @@ import { getPanelAPI } from '../src/sdk.ts';
 import { CalendarDays, Check, Inbox, Layers3, PanelLeftClose, Star } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useProgress } from './progress.ts';
+import { usePanelVisible } from './use-data.ts';
 import type { WindowInfo } from '../shared/protocol.ts';
+import { PanelBody, PanelHeading, PanelToolbar } from './panel-layout';
 import { Busy, RefreshButton } from './controls.tsx';
 
 export function usePins() {
+  const visible = usePanelVisible();
   const [pinned, setPinned] = useState<string[]>([]);
   const [ready, setReady] = useState(false);
   const [pending, block] = useState(false);
   const [error, fail] = useState('');
   useEffect(() => {
+    if (!visible) return;
     const { storage } = getPanelAPI();
     let latest = 0;
     function reload() {
@@ -41,7 +45,7 @@ export function usePins() {
       latest++;
       subscription.dispose();
     };
-  }, []);
+  }, [visible]);
   async function pin(id: string) {
     if (!ready || pending) return;
     const next = pinned.includes(id) ? pinned.filter((x) => x !== id) : [id, ...pinned];
@@ -59,6 +63,7 @@ export function usePins() {
   return { pinned, pin, error, pending: pending || !ready };
 }
 export function Iterations({
+  drawer,
   info,
   session,
   revision,
@@ -70,6 +75,7 @@ export function Iterations({
   close,
   refreshError,
 }: {
+  drawer: boolean;
   info?: WindowInfo;
   session: string;
   revision: string;
@@ -82,14 +88,15 @@ export function Iterations({
   refreshError?: string;
 }) {
   const progress = useProgress(session, revision);
+  const Body = drawer ? PanelBody : 'div';
   const ordered = [...(info?.iterations ?? [])].sort(
     (a, b) => Number(pins.pinned.includes(b.id)) - Number(pins.pinned.includes(a.id)),
   );
   return (
-    <nav className="iteration-nav flex h-full min-h-0 flex-col" aria-label="迭代导航">
-      <header className="column-header pr-2 pl-4">
-        <CalendarDays className="mr-1 text-muted-foreground" />
-        <h2 className="flex-1 font-medium">迭代</h2>
+    <nav className={cn('flex h-full min-h-0 flex-col', !drawer && 'iteration-nav')} aria-label="迭代导航">
+      <PanelToolbar className="flex-nowrap border-border bg-transparent">
+        <CalendarDays aria-hidden className="size-4 text-muted-foreground" />
+        <PanelHeading as="h2">迭代</PanelHeading>
         <RefreshButton
           label="刷新迭代和状态"
           stamp={info?.updatedAt}
@@ -100,8 +107,8 @@ export function Iterations({
         <Button variant="ghost-muted" size="icon-toolbar" aria-label="收起迭代" title="收起迭代" onClick={close}>
           <PanelLeftClose data-icon="inline-start" />
         </Button>
-      </header>
-      <div className="flex flex-col gap-0.5 px-2 py-2">
+      </PanelToolbar>
+      <div className={cn('flex flex-col gap-0.5 py-2', drawer ? 'px-5' : 'px-2.5')}>
         {['all', '0'].map((id) => (
           <Button
             key={id}
@@ -110,12 +117,12 @@ export function Iterations({
             aria-pressed={selected === id}
             onClick={() => select(id)}
           >
-            {id === 'all' ? <Layers3 data-icon="inline-start" /> : <Inbox data-icon="inline-start" />}
+            {id === 'all' ? <Layers3 data-icon="inline-start" className="size-4" /> : <Inbox data-icon="inline-start" className="size-4" />}
             <span className="flex-1">{id === 'all' ? '全部迭代' : '待规划'}</span>
             {id === 'all' && (
               <span className="text-xs text-muted-foreground tabular-nums">{info?.iterations.length ?? '—'}</span>
             )}
-            {selected === id && <Check data-icon="inline-end" aria-hidden="true" />}
+            {selected === id && <Check data-icon="inline-end" aria-hidden="true" className="size-4" />}
           </Button>
         ))}
       </div>
@@ -135,7 +142,7 @@ export function Iterations({
           进度更新暂停。{progress.error}
         </p>
       )}
-      <div ref={progress.list} className="scroll flex flex-col gap-0.5 px-2 pb-2">
+      <Body ref={progress.list} className={cn('scroll flex flex-col gap-0.5 pt-0 pb-2 pointer-fine:gap-0.5', !drawer && 'px-2.5')}>
         {info && (
           <div className="px-2.5 pt-3 pb-1 text-[11px] text-muted-foreground tabular-nums">
             {info.start} 至 {info.end}
@@ -164,7 +171,7 @@ export function Iterations({
                     <span className="line-clamp-2 min-w-0 wrap-anywhere" title={i.name}>
                       {i.name}
                     </span>
-                    {active && <Check data-icon="inline-end" aria-hidden="true" />}
+                    {active && <Check data-icon="inline-end" aria-hidden="true" className="size-4" />}
                   </span>
                   <span className="flex w-full flex-wrap items-center gap-x-2 text-[11px] leading-4 text-muted-foreground tabular-nums">
                     <span>
@@ -214,7 +221,7 @@ export function Iterations({
             );
           })
         )}
-      </div>
+      </Body>
     </nav>
   );
 }

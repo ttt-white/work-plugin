@@ -27,10 +27,28 @@ export async function testDocument(surface: Surface) {
     String.raw`
       const changed = new Set();
       window.notifyStorage = key => { for (const callback of changed) callback({key}); };
+      const events = new Map();
+      const methods = new Set(['plugin.request', 'storage.keys', 'storage.get', 'storage.set', 'task.openDraft']);
+      if (surface === 'panel') methods.add('work.openPage');
+      window.postToPanel = ({ event, payload }) => {
+        if (event === 'visibility.changed') window.work.visible = payload.visible;
+        for (const listener of events.get(event) ?? []) listener(payload);
+      };
+      window.setWorkMethod = (method, enabled) => {
+        if (enabled) methods.add(method);
+        else methods.delete(method);
+        window.postToPanel({ event: 'host.methodsChanged' });
+      };
       window.work = {
-        api: { major: 1, minor: 0 }, surface,
+        api: { protocol: 0, major: 0, minor: 1 }, surface, visible: true,
+        on(event, callback) {
+          if (!events.has(event)) events.set(event, new Set());
+          const listeners = events.get(event);
+          listeners.add(callback);
+          return { dispose: () => listeners.delete(callback) };
+        },
         host: {
-          has: m => m === 'task.openDraft' || (surface === 'panel' && m === 'work.openPage'),
+          has: m => methods.has(m),
           call: (method, params) => host(method, params ?? {}),
         },
         plugin: { request: (name, input) => host(name, input) },

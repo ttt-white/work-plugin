@@ -15,16 +15,11 @@ export type * from './models';
 
 type Packet<T> = { value: T } | { part: string; more: string };
 
-export function isAvailable() {
-  try {
-    return getPanelAPI().host.has('plugin.request');
-  } catch {
-    return false;
-  }
-}
 async function request<T = void>(method: string, args: JSONValue[], options: RequestOptions = {}): Promise<T> {
   options.signal?.throwIfAborted();
-  const api = getPanelAPI().plugin;
+  const work = getPanelAPI();
+  if (!work.host.has('plugin.request') || work.visible === false) throw Error('请在钉钉助手中启动插件服务后重试。');
+  const api = work.plugin;
   const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
   const abort = () => {
     void api.request('desk.cancel', token).catch(() => {});
@@ -119,17 +114,11 @@ export function onDeskChanged(listener: () => void) {
       if (!disposed && !hasPush && !document.hidden) timer = window.setTimeout(check, 1500);
     }
   };
-  const visible = () => {
-    window.clearTimeout(timer);
-    if (!document.hidden) void check();
-  };
-  document.addEventListener('visibilitychange', visible);
   timer = window.setTimeout(check, 1500);
   return () => {
     disposed = true;
     sub.dispose();
     window.clearTimeout(timer);
-    document.removeEventListener('visibilitychange', visible);
   };
 }
 

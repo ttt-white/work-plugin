@@ -1,5 +1,5 @@
-import { getPanelAPI } from '../src/sdk.ts';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { getPanelAPI, whilePanelVisible } from '../src/sdk.ts';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   itemKey,
   project,
@@ -13,7 +13,26 @@ import {
 } from '../shared/protocol.ts';
 import { favoritesKey, loadLibrary, message, refreshSaved, request, toggleSaved, type Preferences } from './bridge.ts';
 
+function subscribeMethods(update: () => void) {
+  const subscription = getPanelAPI().on('host.methodsChanged', update);
+  return () => subscription.dispose();
+}
+
+export function useHostMethod(name: string) {
+  return useSyncExternalStore(subscribeMethods, () => getPanelAPI().host.has(name));
+}
+
+function subscribeVisibility(update: () => void) {
+  const subscription = getPanelAPI().on('visibility.changed', update);
+  return () => subscription.dispose();
+}
+
+export function usePanelVisible() {
+  return useSyncExternalStore(subscribeVisibility, () => getPanelAPI().visible ?? true);
+}
+
 export function useLibrary() {
+  const visible = usePanelVisible();
   const [preferences, setPreferences] = useState<Preferences>();
   const [saved, setSaved] = useState(new Map<string, Saved>());
   const [error, setError] = useState('');
@@ -24,6 +43,7 @@ export function useLibrary() {
   const [ready, setReady] = useState(false);
   const pending = useRef(false);
   useEffect(() => {
+    if (!visible) return;
     const { storage } = getPanelAPI();
     let revision = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -58,7 +78,7 @@ export function useLibrary() {
       subscription.dispose();
       refreshingRef.current?.abort();
     };
-  }, []);
+  }, [visible]);
 
   function remember(next: Preferences) {
     if (preferences?.source !== next.source) refreshingRef.current?.abort();
@@ -156,12 +176,16 @@ export function useIterations(session: string) {
   const pending = useRef<AbortController | undefined>(undefined);
   useEffect(() => {
     const refresh = () => setDay(new Date().toDateString());
-    const timer = setInterval(refresh, 60000);
-    document.addEventListener('visibilitychange', refresh);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', refresh);
-    };
+    const listener = whilePanelVisible(getPanelAPI(), () => {
+      refresh();
+      const timer = setInterval(refresh, 60000);
+      document.addEventListener('visibilitychange', refresh);
+      return () => {
+        clearInterval(timer);
+        document.removeEventListener('visibilitychange', refresh);
+      };
+    });
+    return () => listener.dispose();
   }, []);
   const load = useCallback(
     (refresh = false) => {
