@@ -209,11 +209,11 @@
       "releases": [
         {
           "name": "预览扩展",
-          "version": "0.1.0",
-          "commit": "8e6e2acb944f7360b4163bf132adba4cc8da4986",
-          "contentHash": "2f689366ea2f2e06431b300cdfc001bec63beef6cc4848890eaa3e83860bd2f3",
-          "updatedAt": "2026-12-31T15:10:35+08:00",
-          "changelog": "新增 Office、Photoshop、图片和音视频的离线预览，可在工作区及插件内使用。",
+          "version": "0.1.1",
+          "commit": "6563adb82e18c76cf5a66d1d0dafcecf41c47514",
+          "contentHash": "7c820130743ac4feb1560ddde167a02b51b3f4bc9d038c3f137c000c9e99bcea",
+          "updatedAt": "2026-12-31T17:04:38+08:00",
+          "changelog": "新增预览扩展 SVG 与 512 × 512 透明 PNG 图标资源。当前宿主暂不展示纯预览插件的自定义图标。",
           "minimumWork": "0.1.0",
           "pluginApi": 0,
           "fileTypes": [

@@ -14,6 +14,7 @@ const notes = {
   'chat-dingtalk@0.1.4': '适配 Work 插件协议 0，支持从待办整页和消息面板处理钉钉任务。本次市场安装包包含 macOS arm64 原生服务，仅适用于 Apple 芯片 Mac。',
   'tapd@0.1.5': '适配 Work 插件协议 0，支持在整页和侧栏浏览迭代、筛选工单、处理评论和编辑字段。',
   'preview-extension@0.1.0': '新增 Office、Photoshop、图片和音视频的离线预览，可在工作区及插件内使用。',
+  'preview-extension@0.1.1': '新增预览扩展 SVG 与 512 × 512 透明 PNG 图标资源。当前宿主暂不展示纯预览插件的自定义图标。',
   'test-trial@0.2.0': '支持选择 Work 模型和推理强度，在插件内连续录屏、整页放大截图和复跑脚本。试跑前请信任本机 Worker 并在运行环境中准备 Chromium。',
   'test-web@0.2.0': '适配 Work 插件协议 0，整页管理用例、录制、回放和按行复测，侧栏查看批次与停止运行。执行需要 Work 网页测试服务。',
   'terminal@0.1.0': '首次发布原生终端，支持多标签、分屏、搜索和 Shell 集成。包含 macOS arm64 程序、Ghostty 资源与许可证，需要支持原生页面的 Work。',
