@@ -13,6 +13,7 @@ const url = 'https://github.com/' + owner + '/work-plugin.git';
 const notes = {
   'chat-dingtalk@0.1.4': '适配 Work 插件协议 0，支持从待办整页和消息面板处理钉钉任务。本次市场安装包包含 macOS arm64 原生服务，仅适用于 Apple 芯片 Mac。',
   'tapd@0.1.5': '适配 Work 插件协议 0，支持在整页和侧栏浏览迭代、筛选工单、处理评论和编辑字段。',
+  'tapd@0.1.6': '富文本解析改用 parse5 与 parse5-sax-parser，移除 htmlparser2 和 domutils 依赖链。补充原文位置、隐藏内容及深层、宽文档回归测试，保留描述编辑、Markdown 转换和预览能力。',
   'preview-extension@0.1.0': '新增 Office、Photoshop、图片和音视频的离线预览，可在工作区及插件内使用。',
   'preview-extension@0.1.1': '新增预览扩展 SVG 与 512 × 512 透明 PNG 图标资源。当前宿主暂不展示纯预览插件的自定义图标。',
   'test-trial@0.2.1': '合并网页快速试跑、用例管理与回归测试，共用步骤、截图和视频回放。Playwright 与 Midscene 使用外部组件，支持仅错误节点截图，与录屏开关独立。使用现有可信 Worker，无需宿主补丁。',

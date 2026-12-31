@@ -9,7 +9,7 @@
 | 插件 | 版本 | 市场标识 | 入口与功能 |
 | --- | --- | --- | --- |
 | [钉钉助手](钉钉助手/README.md) | 0.1.4 | `ttt-white.chat-dingtalk` | 整理待办、消息、资料和表格，支持 `/ding-task` |
-| [TAPD](研发协作/README.md) | 0.1.5 | `ttt-white.tapd` | 浏览迭代、筛选和处理工单，支持 `/tapd-story-doc` |
+| [TAPD](研发协作/README.md) | 0.1.6 | `ttt-white.tapd` | 浏览迭代、筛选和处理工单，支持 `/tapd-story-doc` |
 | [预览扩展](预览扩展/README.md) | 0.1.1 | `ttt-white.preview-extension` | 从文件预览入口离线查看 Office、PSD、图片及音视频 |
 | [AI 测试助手](智能测试助手/README.md) | 0.2.1 | `ttt-white.test-trial` | 网页试跑、用例与回归、统一录屏回放，支持三个聊天任务入口 |
 | [终端](终端/README.md) | 0.1.0 | `ttt-white.terminal` | 原生终端，支持多标签、分屏和搜索，适用于 Apple 芯片 Mac |
