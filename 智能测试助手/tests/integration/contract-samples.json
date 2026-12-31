@@ -1,0 +1,333 @@
+{
+  "runContract": "work.testing/runs/1",
+  "assetContract": "work.testing/assets/1",
+  "hostContract": "work.testing/host/1",
+  "runSamples": {
+    "denied": {
+      "error": "当前项目未授权网页测试"
+    },
+    "cancelled": {
+      "error": "用户已取消"
+    },
+    "timeout": {
+      "error": "Host timed out",
+      "lookup": {
+        "requestId": "sample-request-1"
+      }
+    },
+    "runtime": {
+      "tools": true,
+      "node": 24,
+      "playwright": "1.66.1",
+      "midscene": "1.21.2",
+      "ego": false,
+      "browsers": {
+        "chromium": true,
+        "firefox": false,
+        "webkit": false
+      },
+      "limit": 2
+    },
+    "detail": {
+      "runId": "sample-batch-web-1",
+      "rows": [
+        {
+          "rowId": "sample-order~data2@phone-dark"
+        }
+      ]
+    },
+    "missingEvidence": {
+      "items": [],
+      "total": 0,
+      "screenshot": false,
+      "error": "未保存截图"
+    }
+  },
+  "assetSamples": {
+    "denied": {
+      "error": "当前项目未授权接口测试"
+    },
+    "cancelled": {
+      "error": "用户已取消"
+    },
+    "events": {
+      "passed": {
+        "total": 2,
+        "items": [
+          {
+            "seq": 1,
+            "title": "GET /orders/{id}",
+            "source": "http",
+            "duration": 48,
+            "status": "passed"
+          },
+          {
+            "seq": 2,
+            "title": "字段存在 · data.state",
+            "status": "passed",
+            "source": "http"
+          }
+        ]
+      },
+      "timeout": {
+        "total": 1,
+        "items": [
+          {
+            "seq": 1,
+            "title": "GET /orders/{id}",
+            "source": "http",
+            "status": "failed",
+            "detail": "请求超时",
+            "duration": 30000
+          }
+        ]
+      },
+      "extractFailed": {
+        "total": 2,
+        "items": [
+          {
+            "seq": 1,
+            "title": "POST /orders",
+            "source": "http",
+            "duration": 70,
+            "status": "passed"
+          },
+          {
+            "seq": 2,
+            "title": "变量提取 · data.id",
+            "source": "http",
+            "detail": "未找到字段",
+            "status": "failed"
+          }
+        ]
+      },
+      "skipped": {
+        "total": 1,
+        "items": [
+          {
+            "seq": 1,
+            "title": "前序调用未通过，已跳过",
+            "source": "http",
+            "status": "skipped"
+          }
+        ]
+      },
+      "missing": {
+        "total": 0,
+        "items": []
+      }
+    },
+    "read": {
+      "runId": "sample-http-run",
+      "rowId": "sample-http-row"
+    }
+  },
+  "hostSamples": {
+    "denied": {
+      "error": "本机测试未授权，请检查项目权限和辅助功能"
+    },
+    "cancelled": {
+      "error": "已取消执行"
+    },
+    "timeout": {
+      "error": "Host timed out",
+      "lookup": {
+        "requestId": "sample-request-001"
+      }
+    }
+  },
+  "desktopSamples": {
+    "passed": {
+      "runId": "sample-run-001",
+      "rowId": "sample-run-001",
+      "hasVideo": false,
+      "total": 5,
+      "items": [
+        {
+          "seq": 1,
+          "source": "desktop",
+          "title": "填写",
+          "duration": 204,
+          "status": "passed",
+          "category": ""
+        },
+        {
+          "seq": 2,
+          "source": "desktop",
+          "title": "向下滚动",
+          "duration": 204,
+          "status": "passed",
+          "category": ""
+        },
+        {
+          "seq": 3,
+          "source": "desktop",
+          "title": "向右滚动",
+          "duration": 204,
+          "status": "passed",
+          "category": ""
+        },
+        {
+          "seq": 4,
+          "source": "desktop",
+          "title": "点击",
+          "duration": 204,
+          "status": "passed",
+          "category": ""
+        },
+        {
+          "seq": 5,
+          "source": "desktop",
+          "title": "检查",
+          "duration": 204,
+          "status": "passed",
+          "category": ""
+        }
+      ]
+    },
+    "failed": {
+      "runId": "sample-run-001",
+      "rowId": "sample-run-001",
+      "hasVideo": false,
+      "total": 5,
+      "items": [
+        {
+          "seq": 1,
+          "source": "desktop",
+          "title": "填写",
+          "duration": 204,
+          "status": "passed",
+          "category": ""
+        },
+        {
+          "seq": 2,
+          "source": "desktop",
+          "title": "向下滚动",
+          "duration": 204,
+          "status": "passed",
+          "category": ""
+        },
+        {
+          "seq": 3,
+          "source": "desktop",
+          "title": "向右滚动",
+          "duration": 0,
+          "status": "failed",
+          "category": "changed"
+        },
+        {
+          "seq": 4,
+          "source": "desktop",
+          "title": "点击",
+          "duration": 0,
+          "status": "skipped",
+          "category": "previous"
+        },
+        {
+          "seq": 5,
+          "source": "desktop",
+          "title": "检查",
+          "duration": 0,
+          "status": "skipped",
+          "category": "previous"
+        }
+      ]
+    },
+    "stopped": {
+      "runId": "sample-run-001",
+      "rowId": "sample-run-001",
+      "hasVideo": false,
+      "total": 5,
+      "items": [
+        {
+          "seq": 1,
+          "source": "desktop",
+          "title": "填写",
+          "duration": 204,
+          "status": "passed",
+          "category": ""
+        },
+        {
+          "seq": 2,
+          "source": "desktop",
+          "title": "向下滚动",
+          "duration": 0,
+          "status": "stopped",
+          "category": "stopped"
+        },
+        {
+          "seq": 3,
+          "source": "desktop",
+          "title": "向右滚动",
+          "duration": 0,
+          "status": "skipped",
+          "category": "previous"
+        },
+        {
+          "seq": 4,
+          "source": "desktop",
+          "title": "点击",
+          "duration": 0,
+          "status": "skipped",
+          "category": "previous"
+        },
+        {
+          "seq": 5,
+          "source": "desktop",
+          "title": "检查",
+          "duration": 0,
+          "status": "skipped",
+          "category": "previous"
+        }
+      ]
+    },
+    "unconfirmed": {
+      "runId": "sample-run-001",
+      "rowId": "sample-run-001",
+      "hasVideo": false,
+      "total": 5,
+      "items": [
+        {
+          "seq": 1,
+          "source": "desktop",
+          "title": "填写",
+          "duration": 204,
+          "status": "passed",
+          "category": ""
+        },
+        {
+          "seq": 2,
+          "source": "desktop",
+          "title": "向下滚动",
+          "duration": 204,
+          "status": "passed",
+          "category": ""
+        },
+        {
+          "seq": 3,
+          "source": "desktop",
+          "title": "向右滚动",
+          "duration": 204,
+          "status": "passed",
+          "category": ""
+        },
+        {
+          "seq": 4,
+          "source": "desktop",
+          "title": "点击",
+          "duration": 0,
+          "status": "unknown",
+          "category": "unconfirmed"
+        },
+        {
+          "seq": 5,
+          "source": "desktop",
+          "title": "检查",
+          "duration": 0,
+          "status": "skipped",
+          "category": "previous"
+        }
+      ]
+    }
+  }
+}

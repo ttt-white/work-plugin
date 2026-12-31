@@ -1,6 +1,6 @@
 {
   "name": "work-tapd",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "description": "按迭代查看 CPS 需求与 Bug，编辑字段、提交评论、填写花费并查看日期工时记录。一键修复先生成需求文档，确认后再编码。",
   "type": "module",

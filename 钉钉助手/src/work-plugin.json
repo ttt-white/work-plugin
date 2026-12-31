@@ -4,7 +4,7 @@
   "id": "chat-dingtalk",
   "publisher": "local",
   "name": "钉钉助手",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "按群聊和联系人监听钉钉消息，在本机整理待办和用户资料。从近一个月访问过的 XLSX 中收集问题，核对后可在 Work 中继续处理。",
   "engines": {
     "work": ">=0.1.0"

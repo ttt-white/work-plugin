@@ -1,0 +1,135 @@
+@reference './theme.css';
+@layer base {
+  :where(button, [data-slot='tabs-trigger']) {
+    -webkit-tap-highlight-color: transparent;
+  }
+  [data-slot='tabs-trigger']:focus-visible {
+    @apply ring-ring/60 ring-2;
+  }
+}
+@layer components {
+  .trial-help {
+    @apply text-xs leading-5 text-muted-foreground;
+  }
+  .trial-pane {
+    @apply scrollbar-sleek min-h-0 min-w-0 overflow-y-auto;
+  }
+}
+
+/* Reserve the navigation column only when both the task and the player still fit. */
+@media (width >= 1100px) {
+  .trial-layout[data-collapsed='false'] {
+    .trial-brand, .trial-rail {
+      @apply w-52 xl:w-56 2xl:w-60;
+    }
+    .trial-brand {
+      @apply border-r border-b-0 bg-muted/35;
+    }
+    .trial-rail {
+      display: flex;
+    }
+    .trial-shortcuts {
+      display: none;
+    }
+  }
+}
+.trial-nav-item {
+  @apply w-full justify-start gap-2.5 text-[13px] font-normal;
+}
+.trial-nav-item[aria-current='page'] {
+  @apply bg-accent text-accent-foreground font-medium;
+}
+.trial-tabs [data-slot='tabs-trigger'] {
+  @apply -mb-px h-9 rounded-none border-b-2 border-transparent px-2 text-[13px] focus-visible:ring-inset sm:px-3;
+}
+.trial-tabs [data-slot='tabs-trigger'][data-state='active'] {
+  @apply border-foreground bg-transparent text-foreground shadow-none;
+}
+
+/* Only the main replay has a bounded height. Comparison players size to their dialog. */
+.trial-replay {
+  padding-bottom: 1rem;
+  > div {
+    height: 100%;
+  }
+  :is(.trial-results, .trial-record, .replay-player) {
+    flex: 1;
+    min-height: 0;
+  }
+  .replay-media {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    flex: 3;
+    min-height: 7rem;
+    max-height: calc(min(42dvh, 56.25cqw) + 2.375rem);
+  }
+  .replay-picture {
+    container-type: size;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    min-height: 0;
+    img {
+      max-height: 100cqh;
+    }
+    [data-slot='empty'] {
+      min-height: 0;
+      padding-block: 0;
+    }
+  }
+  .replay-steps {
+    flex: 2;
+    min-height: 6rem;
+    max-height: none;
+    overscroll-behavior-y: contain;
+    scrollbar-gutter: stable;
+  }
+}
+@media (height < 730px) {
+  .trial-replay {
+    padding-block: 0.5rem;
+    > div, .trial-results, .trial-record, .replay-player {
+      gap: 0.5rem;
+    }
+  }
+}
+.trial-field {
+  @apply min-w-0 gap-1.5;
+}
+.trial-field [data-slot='field-label'] {
+  @apply text-xs font-medium;
+}
+.trial-field :is([data-slot='textarea'], [data-slot='input'], [data-slot='select-trigger']) {
+  @apply text-[13px] leading-5 shadow-none;
+}
+.trial-field [data-slot='textarea'] {
+  @apply resize-y;
+}
+@media (height < 730px), (width < 820px) {
+  .task-form, .task-fields {
+    gap: 0.75rem;
+  }
+  .task-form #prompt {
+    height: 5.25rem;
+  }
+  .task-form #outcome {
+    height: 3.75rem;
+  }
+}
+@media (height < 620px) {
+  .task-form, .task-fields {
+    gap: 0.625rem;
+  }
+  .task-form {
+    padding-block: 0.625rem;
+  }
+  .task-form #prompt {
+    height: 5rem;
+  }
+}
+@media (height < 400px) {
+  .task-pane:not(.hidden) {
+    display: block;
+  }
+  .task-form {
+    overflow: visible;
+  }
+}

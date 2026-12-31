@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>今日待办</title>
+<style>
+* {box-sizing:border-box}
+body{margin:0;font:18px -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;color:#243146;background:#eff4fb;min-height:100vh;display:grid;place-items:center}
+main{width:min(100%,1080px);padding:0 6%;display:grid;grid-template-columns:40% minmax(0,1fr);align-items:center;gap:6%}
+.art{width:100%;max-width:355px;justify-self:center}
+article{width:100%;max-width:485px;align-self:center;justify-self:center}
+header{display:flex;align-items:center;gap:11px;margin:0 0 20px}
+h1{font-size:30px;line-height:1.25;letter-spacing:.035em;margin:0;font-weight:640}
+header span{background:#dce7f7;border-radius:20px;color:#49617e;padding:2px 12px;font-size:16px;line-height:1.6;font-weight:500}
+form{position:relative}
+input{background:#fff;color:#253548;padding:0 51px 0 18px;border:1px solid #d1ddeb;box-shadow:0 3px 5px #25354805;font:inherit;border-radius:10px;line-height:54px;height:56px;width:100%;outline:none}
+input:focus{border-color:#799dec;box-shadow:0 0 0 3px #6993ed22}
+input::placeholder{color:#7c8da6}
+button{position:absolute;right:10px;top:10px;color:#536984;display:grid;place-content:center;width:36px;height:36px;cursor:pointer;border:0;border-radius:8px;background:#eef3fb}
+button:hover,button:focus-visible{background:#deebfb}
+ul{margin:14px 0 0;padding:0;min-height:153px}
+li{display:flex;align-items:center;gap:13px;line-height:50px;border-bottom:1px solid #d6e1ee;list-style:none;overflow-wrap:anywhere}
+li:last-child{border:0}
+li::before{content:'';width:17px;height:17px;border:1.7px solid #94aace;border-radius:6px;margin-left:4px;background:#f9fbff}
+.done{text-decoration:line-through;color:#8293a9}
+.done::before{content:'✓';background:#7796ca;color:white;line-height:17px;font-size:16px;text-align:center;border-color:#7796ca}
+.new{color:#245abc;font-weight:520}
+@media (max-width:590px){main{display:block;padding:36px 8%}.art{display:none}}
+</style></head><body>
+<main>
+<svg class="art" viewBox="0 0 340 324" fill="none" aria-hidden="true">
+  <defs>
+    <linearGradient id="cover" x1="64" y1="41" x2="257" y2="279" gradientUnits="userSpaceOnUse"><stop stop-color="#789fee"/><stop offset="1" stop-color="#3968c2"/></linearGradient>
+    <linearGradient id="paper" x1="95" y1="60" x2="213" y2="245" gradientUnits="userSpaceOnUse"><stop stop-color="#fff"/><stop offset="1" stop-color="#f5f8fe"/></linearGradient>
+    <pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.4" fill="#aec4e7"/></pattern>
+  </defs>
+  <circle cx="162" cy="168" r="145" fill="#e2ebf9"/>
+  <path fill="url(#dots)" d="M0 82h140v104H0zM191 219h114v77H191z"/>
+  <g transform="rotate(-12 157 166)">
+    <rect x="75" y="49" rx="18" width="183" height="238" fill="#a7bfe6" opacity=".42"/>
+    <rect x="68" y="38" rx="18" width="183" height="238" fill="#345bae"/>
+    <rect x="68" y="34" rx="18" width="183" height="238" fill="url(#cover)"/>
+    <rect x="80" y="56" rx="10" width="158" height="205" fill="#cdddf5"/>
+    <path d="M90 50h138q10 0 10 10v165l-29 29H90q-10 0-10-10V60q0-10 10-10" fill="url(#paper)"/>
+    <path d="M209 254v-20q0-9 9-9h20" fill="#d4e1f7"/>
+    <rect x="118" y="28" width="82" height="37" rx="10" fill="#3e5e97"/>
+    <path d="M148 23a11 11 0 0 1 22 0h19q11 0 11 10v17q0 10-11 10h-60q-11 0-11-10V33q0-10 11-10" fill="#5174ab"/>
+    <circle cx="159" cy="24" r="4" fill="#f0f6ff"/><path d="M134 46h50" stroke="#a9c4ee" stroke-width="5" stroke-linecap="round"/>
+    <path d="M105 90h78" stroke="#6984b4" stroke-width="9" stroke-linecap="round"/>
+    <path d="M140 126h69M140 165h55M140 204h64" stroke="#c7d7ee" stroke-width="8" stroke-linecap="round"/>
+    <g stroke-width="3"><rect x="102" y="115" width="21" height="21" rx="6" fill="#638fe0" stroke="#638fe0"/><rect x="102" y="154" width="21" height="21" rx="6" stroke="#abc1e6"/><rect x="102" y="193" width="21" height="21" rx="6" stroke="#abc1e6"/>
+      <path d="m107 126 4 4 8-9" stroke="white" stroke-linecap="round" stroke-linejoin="round"/></g>
+  </g>
+  <g transform="translate(282,75) rotate(32)">
+    <path fill="#bd8145" d="M4 161h25l-10 34q-2 4-5 0Z"/><rect x="2" y="1" width="28" height="166" rx="4" fill="#ebac52"/><path d="M2 22V9Q2 0 11 0h10q9 0 9 9v13" fill="#f38d79"/><path d="M2 22h28v15H2" fill="#556e95"/><path d="M3 37h16v130H3" fill="#ffce74"/>
+    <path d="m2 167 12 28q2 4 4 0l12-28" fill="#f4d5ad"/><path d="m11 188 3 7q2 4 4 0l3-7" fill="#4a6287"/>
+  </g>
+  <g stroke="#8aa9d9" stroke-width="4" stroke-linecap="round"><path d="M44 51V35m-8 8h16M293 246v14m-7-7h14M270 41v15m-7-7.5h14"/></g>
+  <circle cx="77" cy="232" r="42" fill="#bdcfe6" opacity=".45"/><circle cx="74" cy="226" r="38" fill="#fff"/><circle cx="74" cy="226" r="32" fill="#47ae91"/><path d="m59 226 10 10 20-22" stroke="white" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+<article>
+  <header><h1>今日待办</h1><span id="count">2</span></header>
+  <form><input id="task" autocomplete="off" aria-label="新增待办" placeholder="添加一条待办…"><button aria-label="添加"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M3 10h14M10 3v14" stroke="currentColor" stroke-linecap="round" stroke-width="2"/></svg></button></form>
+  <ul><li>核对本周进度</li><li class="done">整理会议纪要</li></ul>
+</article></main>
+<script>
+const list=document.querySelector('ul'),entry=document.querySelector('input');
+document.querySelector('form').addEventListener('submit',e=>{
+  e.preventDefault();const title=entry.value.trim();if(!title)return;
+  const task=document.createElement('li');task.textContent=title;task.className='new';list.prepend(task);entry.value='';entry.blur();
+  document.getElementById('count').textContent=list.childElementCount;
+});
+</script></body></html>

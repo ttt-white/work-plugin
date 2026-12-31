@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" fill="none">
+  <defs>
+    <linearGradient id="liquid" x1="6" y1="14" x2="23" y2="30" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#468DFF"/>
+      <stop offset="1" stop-color="#394BDD"/>
+    </linearGradient>
+    <linearGradient id="spark" x1="23" y1="3" x2="29" y2="13" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1DCDAF"/>
+      <stop offset="1" stop-color="#008CAE"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="14.5" y1="5.5" x2="14.5" y2="17" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5196FF"/>
+      <stop offset="1" stop-color="#89D5FF"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#glass)" d="M10 4h9v5.9a5 5 0 0 0 .78 2.69l1.4 2.2L19 18h-9l-2.52-2.68 1.74-2.73A5 5 0 0 0 10 9.9Z"/>
+  <rect x="8" y="2" width="13" height="4" rx="2" fill="#467BF3"/>
+  <path fill="url(#liquid)" d="M7.48 15.32c5 2.24 8.5-3.12 13.7-.53L27 23.91c1.68 2.64-.22 6.09-3.35 6.09H5.35C2.22 30 .32 26.55 2 23.91Z"/>
+  <path d="m9.3 21.35 3.55 3.55 6.85-6.85" stroke="#FFF" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path fill="url(#spark)" d="M25.66 3.35a.72.72 0 0 1 1.38 0c.83 3.05 1.28 3.54 3.79 4.29a.74.74 0 0 1 0 1.42c-2.51.75-2.96 1.24-3.79 4.29a.72.72 0 0 1-1.38 0c-.83-3.05-1.28-3.54-3.79-4.29a.74.74 0 0 1 0-1.42c2.51-.75 2.96-1.24 3.79-4.29Z"/>
+</svg>

@@ -1,0 +1,684 @@
+diff --git a/internal/backend/plugin_trial_models.go b/internal/backend/plugin_trial_models.go
+new file mode 100644
+--- /dev/null
++++ b/internal/backend/plugin_trial_models.go
+@@ -0,0 +1,432 @@
++// Compiled into Work only. The service lock protects the relay and its run leases.
++package backend
++
++import (
++	"context"
++	"crypto/rand"
++	"encoding/base64"
++	"encoding/json"
++	"errors"
++	"net"
++	"net/http"
++	"regexp"
++	"slices"
++	"strings"
++	"time"
++)
++
++const trialPath = "/work-trial/v1"
++
++var errTrialModel = errors.New("Work 模型不可用，请在运行环境重新选择模型，或自行配置")
++
++type trialChoice struct {
++	ID             string   `json:"id"`
++	Label          string   `json:"label"`
++	Agent          string   `json:"agent"`
++	Model          string   `json:"model"`
++	Default        bool     `json:"default"`
++	Efforts        []string `json:"efforts"`
++	family, effort string
++}
++
++// Known Midscene families with image input, routed only through isolated transports.
++var trialFamilies = []struct {
++	family  string
++	pattern *regexp.Regexp
++}{
++	{"deepseek", regexp.MustCompile("deepseek")},
++	// Midscene 1.21.2 has no MiniMax family. Use its normalized xyxy (0–1000)
++	// bbox_2d prompt and parser. Pi still receives the exact MiniMax model ID.
++	{"qwen3-vl", regexp.MustCompile(`^minimax[-_.]?m[34]([-._]|$)`)},
++	{"gpt-5", regexp.MustCompile("gpt[-_.]?5")},
++	{"gpt-6", regexp.MustCompile("gpt[-_.]?6")},
++	{"qwen2.5-vl", regexp.MustCompile("qwen[-_]?2[._]5[-_]?vl")},
++	{"qwen3-vl", regexp.MustCompile("qwen[-_]?3[-_]?vl")},
++	{"qwen3.5", regexp.MustCompile("qwen[-_]?3[._]5")},
++	{"qwen3.6", regexp.MustCompile("qwen[-_]?3[._]6")},
++	{"qwen4", regexp.MustCompile("qwen[-_]?4")},
++	{"vlm-ui-tars-doubao-1.5", regexp.MustCompile("(doubao.*ui-tars|ui-tars.*doubao).*1[._]5")},
++	{"vlm-ui-tars-doubao", regexp.MustCompile("doubao.*ui-tars|ui-tars.*doubao")},
++	{"vlm-ui-tars", regexp.MustCompile("ui-tars")},
++	{"doubao-vision", regexp.MustCompile("doubao.*vision")},
++	{"doubao-seed", regexp.MustCompile("doubao|seed-")},
++	{"gemini", regexp.MustCompile("gemini")},
++	{"kimi3", regexp.MustCompile("kimi[-_]?k?3")},
++	{"kimi", regexp.MustCompile("kimi")},
++	{"auto-glm-multilingual", regexp.MustCompile("auto-?glm.*multilingual")},
++	{"auto-glm", regexp.MustCompile("auto-?glm")},
++	{"glm-v", regexp.MustCompile("glm.*v")},
++	{"step", regexp.MustCompile("step")},
++	{"xiaomi-mimo", regexp.MustCompile("mimo")},
++	{"ant-ling", regexp.MustCompile("ling-")},
++	{"tencent-hy", regexp.MustCompile("hunyuan|tencent-hy")},
++	{"muse-ember", regexp.MustCompile("muse-ember")},
++}
++
++func (s *PluginService) trialChoicesLocked(o webOwner) []trialChoice {
++	rows := []trialChoice{}
++	if o.kind != "trial" || o.area != "leftSidebar" || !s.webValidLocked(o) || !s.db.Installed[o.key].has("agent:launch") || s.app.Models == nil {
++		return rows
++	}
++	c := s.app.Models
++	c.mu.RLock()
++	defer c.mu.RUnlock()
++	for _, m := range c.Models {
++		if m.TextOnly || (m.Agent != "pi" && m.Agent != "codex") || !pluginModelSupported(m.Agent, m.Value) {
++			continue
++		}
++		name := strings.ToLower(m.Value[strings.LastIndex(m.Value, "/")+1:])
++		for _, rule := range trialFamilies {
++			if rule.pattern.MatchString(name) {
++				label := m.Label
++				if m.Agent == "pi" {
++					provider, name, _ := strings.Cut(m.Value, "/")
++					if label == "" {
++						label = name
++					}
++					if !strings.Contains(label, " · ") {
++						label += " · " + provider
++					}
++					label = "Pi · " + label
++				} else {
++					if label == "" {
++						label = m.Value
++					}
++					label = "Codex · " + label
++				}
++				// Keep the provider model opaque even if its name contains an effort suffix.
++				id := "work/" + m.Agent + "/" + strings.ReplaceAll(strings.ReplaceAll(m.Value, "%", "%25"), "#", "%23")
++				rows = append(rows, trialChoice{ID: id, Label: label, Agent: m.Agent, Model: m.Value, Default: m.Default, Efforts: slices.Clone(m.Efforts), family: rule.family})
++				break
++			}
++		}
++	}
++	return rows
++}
++func (s *PluginService) trialChoiceLocked(o webOwner, id string) (trialChoice, error) {
++	base, effort, explicit := strings.Cut(id, "#effort=")
++	for _, v := range s.trialChoicesLocked(o) {
++		if v.ID != base {
++			continue
++		}
++		if explicit {
++			if effort == "" || effort == "default" || !slices.Contains(v.Efforts, effort) {
++				return trialChoice{}, errTrialModel
++			}
++			v.ID, v.effort = id, effort
++		}
++		return v, nil
++	}
++	return trialChoice{}, errTrialModel
++}
++
++type trialBinding struct{ scope, id string }
++type trialPreview struct {
++	owner          webOwner
++	id, key, model string
++}
++type trialLease struct {
++	owner  webOwner
++	run    string
++	ctx    context.Context
++	cancel context.CancelFunc
++}
++type trialRelay struct {
++	url    string
++	keys   map[trialBinding]string
++	plans  map[string]trialPreview
++	active map[string]*trialLease
++}
++
++// The runner receives a process-local capability, never the agent credentials.
++func (s *PluginService) trialConfigLocked(o webOwner, id string) (string, error) {
++	v, err := s.trialChoiceLocked(o, id)
++	if err != nil {
++		return "", err
++	}
++	r := &s.trialRelay
++	if r.url == "" {
++		l, err := net.Listen("tcp4", "127.0.0.1:0")
++		if err != nil {
++			return "", errors.New("无法启动 Work 本机测试模型服务")
++		}
++		server := &http.Server{Handler: http.HandlerFunc(s.trialCompletion), ReadTimeout: 15 * time.Second, WriteTimeout: 120 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8192}
++		r.url = "http://" + l.Addr().String() + trialPath
++		r.keys = make(map[trialBinding]string)
++
++		r.active = make(map[string]*trialLease)
++		context.AfterFunc(s.ctx, func() { server.Close() })
++		s.wg.Go(func() { _ = server.Serve(l) })
++	}
++	k := trialBinding{o.scope, id}
++	if r.keys[k] == "" {
++		r.keys[k] = rand.Text()
++	}
++	data, err := json.Marshal(Frame{"baseURL": r.url, "name": id, "protocol": "openai-chat", "family": v.family, "key": r.keys[k]})
++	return string(data), err
++}
++
++type trialProvider struct {
++	ID     string `json:"id"`
++	Work   string `json:"work,omitempty"`
++	Models []struct {
++		ID string `json:"id"`
++	} `json:"models"`
++}
++type trialLibrary struct {
++	Revision  string          `json:"revision"`
++	Selected  string          `json:"selected"`
++	Cases     json.RawMessage `json:"cases"`
++	Providers []trialProvider `json:"providers"`
++}
++
++// Never expose an endpoint or reuse an expired local route.
++func (s *PluginService) trialLibraryLocked(o webOwner, raw json.RawMessage) (trialLibrary, error) {
++	var data struct {
++		Revision, Selected string
++		Cases              json.RawMessage
++		Providers          []struct {
++			trialProvider
++			BaseURL string
++		}
++	}
++	if json.Unmarshal(raw, &data) != nil || data.Revision == "" {
++		return trialLibrary{}, errPluginChanged
++	}
++	lib := trialLibrary{data.Revision, data.Selected, data.Cases, []trialProvider{}}
++	for _, p := range data.Providers {
++		p.Work = ""
++		if strings.HasPrefix(p.BaseURL, "http://127.0.0.1:") && strings.HasSuffix(p.BaseURL, trialPath) && len(p.Models) == 1 && strings.HasPrefix(p.Models[0].ID, "work/") {
++			if p.BaseURL != s.trialRelay.url || s.trialRelay.keys[trialBinding{o.scope, p.Models[0].ID}] == "" {
++				if strings.HasPrefix(data.Selected, p.ID+":") {
++					lib.Selected = ""
++				}
++				continue
++			}
++			p.Work = p.Models[0].ID
++		}
++		lib.Providers = append(lib.Providers, p.trialProvider)
++	}
++	return lib, nil
++}
++func (s *PluginService) trialRememberLocked(o webOwner, raw, inventory json.RawMessage) error {
++	delete(s.trialRelay.plans, o.frame)
++	var p struct {
++		PreviewID string
++		Script    bool
++		Plan      struct{ Model string }
++	}
++	if json.Unmarshal(raw, &p) != nil || p.PreviewID == "" {
++		return errPluginChanged
++	}
++	if s.trialRelay.plans == nil {
++		s.trialRelay.plans = make(map[string]trialPreview)
++	}
++	plan := trialPreview{owner: o, id: p.PreviewID}
++	id := p.Plan.Model
++	if p.Script || !strings.HasPrefix(id, "work/") {
++		s.trialRelay.plans[o.frame] = plan
++		return nil
++	}
++	lib, err := s.trialLibraryLocked(o, inventory)
++	if err != nil || lib.Selected == "" {
++		return errTrialModel
++	}
++	matched := false
++	for _, provider := range lib.Providers {
++		if lib.Selected == provider.ID+":"+id {
++			// Manually entered model names may also start with work/.
++			if provider.Work == "" {
++				s.trialRelay.plans[o.frame] = plan
++				return nil
++			}
++			matched = provider.Work == id
++			break
++		}
++	}
++	if !matched {
++		return errTrialModel
++	}
++	key := s.trialRelay.keys[trialBinding{o.scope, id}]
++	if _, err := s.trialChoiceLocked(o, id); err != nil || key == "" {
++		return errTrialModel
++	}
++	plan.key, plan.model = key, id
++	s.trialRelay.plans[o.frame] = plan
++	return nil
++}
++func (s *PluginService) trialStartLocked(o webOwner, p webEnvelope) (*trialLease, error) {
++	plan, ok := s.trialRelay.plans[o.frame]
++	if !ok {
++		return nil, errPluginChanged
++	}
++	var req struct{ PreviewID string }
++	if json.Unmarshal(p.Params, &req) != nil || plan.id != req.PreviewID || plan.owner != o {
++		return nil, errPluginChanged
++	}
++	delete(s.trialRelay.plans, o.frame)
++	if plan.key == "" {
++		return nil, nil
++	}
++	if _, err := s.trialChoiceLocked(o, plan.model); err != nil || s.trialRelay.keys[trialBinding{o.scope, plan.model}] != plan.key {
++		return nil, errTrialModel
++	}
++	if prev := s.trialRelay.active[plan.key]; prev != nil && prev.ctx.Err() == nil {
++		return nil, errors.New("请先停止正在使用此 Work 模型的试跑")
++	}
++	ctx, cancel := context.WithTimeout(s.ctx, 180*time.Second)
++	lease := &trialLease{owner: o, ctx: ctx, cancel: cancel}
++	s.trialRelay.active[plan.key] = lease
++	context.AfterFunc(ctx, func() {
++		s.mu.Lock()
++		defer s.mu.Unlock()
++		if s.trialRelay.active[plan.key] == lease {
++			delete(s.trialRelay.active, plan.key)
++		}
++	})
++	return lease, nil
++}
++func (s *PluginService) trialFinishLocked(o webOwner, p webEnvelope, raw json.RawMessage) {
++	var info struct{ RunID, Status string }
++	switch p.Method {
++	case "testing.runs.stop":
++		_ = json.Unmarshal(p.Params, &info)
++	case "testing.runs.get":
++		if json.Unmarshal(raw, &info) != nil {
++			return
++		}
++		switch info.Status {
++		case "passed", "failed", "stopped", "cancelled", "canceled", "error":
++		default:
++			return
++		}
++	default:
++		return
++	}
++	for _, l := range s.trialRelay.active {
++		if info.RunID != "" && l.run == info.RunID && l.owner.scope == o.scope {
++			l.cancel()
++		}
++	}
++}
++func (s *PluginService) trialCancelInvalidLocked() {
++	for _, l := range s.trialRelay.active {
++		if !s.webValidLocked(l.owner) {
++			l.cancel()
++		}
++	}
++}
++
++// Decode only inline screenshots. No URLs, local paths, or tools are accepted.
++type trialChat struct {
++	Model    string
++	Stream   bool
++	Messages []struct {
++		Role    string
++		Content json.RawMessage
++	}
++}
++
++func (q trialChat) turn(choice trialChoice) (TurnRequest, error) {
++	req := TurnRequest{Agent: choice.Agent, Model: choice.Model, Effort: choice.effort}
++	var text strings.Builder
++	if q.Stream || q.Model != choice.ID || len(q.Messages) == 0 || len(q.Messages) > 128 {
++		return req, errTrialModel
++	}
++	for _, m := range q.Messages {
++		switch m.Role {
++		case "system", "user", "assistant", "developer":
++		default:
++			return req, errTrialModel
++		}
++		text.WriteString("\n" + m.Role + ":\n")
++		var plain string
++		if json.Unmarshal(m.Content, &plain) == nil {
++			text.WriteString(plain)
++			continue
++		}
++		var parts []struct {
++			Type, Text string
++			Image      struct{ URL string } `json:"image_url"`
++		}
++		if json.Unmarshal(m.Content, &parts) != nil {
++			return req, errTrialModel
++		}
++		for _, part := range parts {
++			switch part.Type {
++			case "text":
++				text.WriteString(part.Text + "\n")
++			case "image_url":
++				kind, b64, ok := strings.Cut(part.Image.URL, ";base64,")
++				if !ok || (kind != "data:image/png" && kind != "data:image/jpeg" && kind != "data:image/webp") || len(req.Images) >= 6 || len(b64) > 8<<20 || b64 == "" {
++					return req, errTrialModel
++				}
++				if _, err := base64.StdEncoding.DecodeString(b64); err != nil {
++					return req, errTrialModel
++				}
++				req.Images = append(req.Images, TurnImage{Mime: kind[5:], Data: b64})
++				text.WriteString("[截图]\n")
++			default:
++				return req, errTrialModel
++			}
++		}
++	}
++	if text.Len() > 2<<20 {
++		return req, errTrialModel
++	}
++	req.Prompt = text.String()
++	return req, nil
++}
++func (s *PluginService) trialCompletion(w http.ResponseWriter, r *http.Request) {
++	if r.Method != "POST" || r.URL.Path != trialPath+"/chat/completions" || r.Header.Get("Origin") != "" {
++		w.WriteHeader(404)
++		return
++	}
++	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
++	s.mu.Lock()
++	lease := s.trialRelay.active[token]
++	s.mu.Unlock()
++	if !ok || lease == nil || lease.ctx.Err() != nil {
++		w.WriteHeader(403)
++		return
++	}
++	var q trialChat
++	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 24<<20)).Decode(&q) != nil {
++		w.WriteHeader(400)
++		return
++	}
++	s.mu.Lock()
++	choice, err := s.trialChoiceLocked(lease.owner, q.Model)
++	allowed := err == nil && lease.ctx.Err() == nil && lease == s.trialRelay.active[token] && token == s.trialRelay.keys[trialBinding{lease.owner.scope, q.Model}]
++	s.mu.Unlock()
++	if !allowed {
++		w.WriteHeader(403)
++		return
++	}
++	req, err := q.turn(choice)
++	if err != nil {
++		w.WriteHeader(400)
++		return
++	}
++	ctx, cancel := context.WithTimeout(lease.ctx, 110*time.Second)
++	defer cancel()
++	stop := context.AfterFunc(r.Context(), cancel)
++	defer stop()
++	var out strings.Builder
++	err = s.app.pluginModelTurn(ctx, req, func(delta string) error {
++		if strings.HasPrefix(delta, ReasoningChunkPrefix) || strings.HasPrefix(delta, CodexWarningPrefix) {
++			return nil
++		}
++		if strings.HasPrefix(delta, ToolChunkPrefix) || out.Len()+len(delta) > 128<<10 {
++			return errTrialModel
++		}
++		out.WriteString(delta)
++		return ctx.Err()
++	})
++	if err != nil || ctx.Err() != nil || out.Len() == 0 {
++		http.Error(w, "Work 模型未返回结果，请检查登录状态及图片输入能力", 502)
++		return
++	}
++	w.Header().Set("Content-Type", "application/json")
++	_ = json.NewEncoder(w).Encode(Frame{"id": rand.Text(), "object": "chat.completion", "model": q.Model, "choices": []Frame{{"index": 0, "finish_reason": "stop", "message": Frame{"role": "assistant", "content": out.String()}}}})
++}
+diff --git a/internal/backend/plugin_service.go b/internal/backend/plugin_service.go
+--- a/internal/backend/plugin_service.go
++++ b/internal/backend/plugin_service.go
+@@ -127,6 +127,7 @@
+ 	webTimed                 map[string]webOwner
+ 	webClockDone             chan struct{}
+ 	webTests                 *webRuntime
++	trialRelay               trialRelay
+ 	webReviews               map[string]webTicket
+ 	webProjects              map[string]webOwner
+ 	webOwners                map[string]webOwner
+diff --git a/internal/backend/plugin_web_bridge.go b/internal/backend/plugin_web_bridge.go
+--- a/internal/backend/plugin_web_bridge.go
++++ b/internal/backend/plugin_web_bridge.go
+@@ -32,10 +32,15 @@
+ 	if surface != "leftSidebar" {
+ 		return nil
+ 	}
++	methods := slices.Clone(trialMethods)
+ 	if !i.has("chat:read") {
+-		return slices.DeleteFunc(slices.Clone(trialMethods), func(m string) bool { return m == "testing.drafts.importSelection" })
+-	}
+-	return slices.Clone(trialMethods)
++		methods = slices.DeleteFunc(methods, func(m string) bool { return m == "testing.drafts.importSelection" })
++	}
++	// Enable the native picker with a trial-only catalog. Generation stays private.
++	if i.has("agent:launch") {
++		methods = append(methods, pluginModelList)
++	}
++	return methods
+ }
+ 
+ func webCapability(i PluginInstall) string {
+@@ -119,8 +124,77 @@
+ 
+ func (s *PluginService) webDispatch(ctx context.Context, o webOwner, p webEnvelope) (any, error) {
+ 	p.Kind = o.kind
++	var lease *trialLease
++	var workID string
++	if o.kind == "trial" {
++		switch p.Method {
++		case pluginModelList:
++			s.mu.Lock()
++			defer s.mu.Unlock()
++			if !s.webValidLocked(o) {
++				return nil, errPluginChanged
++			}
++			return s.trialChoicesLocked(o), nil
++		case "testing.models.select":
++			var selection struct{ ID, Revision string }
++			if json.Unmarshal(p.Params, &selection) != nil {
++				return nil, errPluginChanged
++			}
++			if strings.HasPrefix(selection.ID, "work/") {
++				workID = selection.ID
++				// The original id stays bound to the one-use review ticket. Only the
++				// approved request gets private provider data, constructed here by Work.
++				if p.Approved {
++					s.mu.Lock()
++					data, err := s.trialConfigLocked(o, workID)
++					s.mu.Unlock()
++					if err != nil {
++						return nil, err
++					}
++					p.Private = data
++				}
++			}
++		case "testing.runs.start":
++			if p.Approved {
++				var err error
++				s.mu.Lock()
++				lease, err = s.trialStartLocked(o, p)
++				s.mu.Unlock()
++				if err != nil {
++					return nil, err
++				}
++			}
++		}
++	}
++
+ 	valid := func() bool { s.mu.Lock(); defer s.mu.Unlock(); return ctx.Err() == nil && s.webValidLocked(o) }
+-	raw, err := s.webTests.request(ctx, p, valid)
++	request := p
++	if workID != "" {
++		var selection struct{ Revision string }
++		_ = json.Unmarshal(p.Params, &selection)
++		request.Params, _ = json.Marshal(Frame{"revision": selection.Revision, "id": ""})
++	}
++	raw, err := s.webTests.request(ctx, request, valid)
++	var inventory json.RawMessage
++	if err == nil && o.kind == "trial" && p.Method == "testing.runs.preview" {
++		var preview struct {
++			Script bool
++			Plan   struct{ Model string }
++		}
++		if json.Unmarshal(raw, &preview) == nil && !preview.Script && strings.HasPrefix(preview.Plan.Model, "work/") {
++			inventory, err = s.webTests.request(ctx, webEnvelope{Kind: o.kind, Scope: o.scope, Frame: o.frame, Method: "testing.assets.list", Params: json.RawMessage("{}")}, valid)
++		}
++	}
++	if lease != nil {
++		var result struct{ RunID string }
++		if err != nil || json.Unmarshal(raw, &result) != nil || result.RunID == "" {
++			lease.cancel()
++		} else {
++			s.mu.Lock()
++			lease.run = result.RunID
++			s.mu.Unlock()
++		}
++	}
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -144,6 +218,13 @@
+ 			}
+ 		}
+ 		id := rand.Text()
++		if workID != "" {
++			choice, err := s.trialChoiceLocked(o, workID)
++			if err != nil {
++				return nil, err
++			}
++			value.Approval = &webReview{Title: "使用 Work 模型", Detail: choice.Label + " · " + workID}
++		}
+ 		form := value.Approval.Form
+ 		if form == "offline" || form == "download" {
+ 			if p.Method != "testing.runtime.ensure" {
+@@ -169,24 +250,14 @@
+ 		return map[string]any{"webMedia": link, "offsetMs": min(max(options.OffsetMS, 0), int64(24*time.Hour/time.Millisecond))}, nil
+ 	}
+ 	if o.kind == "trial" {
++		s.trialFinishLocked(o, p, raw)
++		if p.Method == "testing.runs.preview" {
++			if err := s.trialRememberLocked(o, raw, inventory); err != nil {
++				return nil, err
++			}
++		}
+ 		if p.Method == "testing.assets.list" {
+-			// Return only the fields consumed by the test assistant. Secrets, endpoint
+-			// addresses and all unrelated project settings stay in the Work service.
+-			var library struct {
+-				Revision  string          `json:"revision"`
+-				Selected  string          `json:"selected"`
+-				Cases     json.RawMessage `json:"cases"`
+-				Providers []struct {
+-					ID     string `json:"id"`
+-					Models []struct {
+-						ID string `json:"id"`
+-					} `json:"models"`
+-				} `json:"providers"`
+-			}
+-			if json.Unmarshal(raw, &library) != nil || library.Revision == "" {
+-				return nil, errPluginChanged
+-			}
+-			return library, nil
++			return s.trialLibraryLocked(o, raw)
+ 		}
+ 		if p.Method == "testing.models.select" {
+ 			return true, nil
+@@ -291,6 +362,12 @@
+ 	return s.webDispatch(ctx, v.owner, p)
+ }
+ func (s *PluginService) webDetachLocked(id string) {
++	delete(s.trialRelay.plans, id)
++	for _, l := range s.trialRelay.active {
++		if l.owner.frame == id {
++			l.cancel()
++		}
++	}
+ 	if s.webTests == nil || s.closed {
+ 		return
+ 	}
+@@ -307,6 +384,7 @@
+ 	}
+ }
+ func (s *PluginService) webRevokeLocked(key string) {
++	s.trialCancelInvalidLocked()
+ 	if s.webTests == nil || s.closed {
+ 		return
+ 	}
+diff --git a/internal/backend/plugin_model_providers.go b/internal/backend/plugin_model_providers.go
+--- a/internal/backend/plugin_model_providers.go
++++ b/internal/backend/plugin_model_providers.go
+@@ -38,7 +38,15 @@
+ 			}
+ 			if !submitted && (e.Command == "set_model" || e.Command == "set_thinking_level") {
+ 				submitted = true
+-				return false, enc.Encode(Frame{"type": "prompt", "message": req.Prompt})
++				prompt := Frame{"type": "prompt", "message": req.Prompt}
++				if len(req.Images) > 0 {
++					images := []Frame{}
++					for _, img := range req.Images {
++						images = append(images, Frame{"type": "image", "mimeType": img.Mime, "data": img.Data})
++					}
++					prompt["images"] = images
++				}
++				return false, enc.Encode(prompt)
+ 			}
+ 		}
+ 		if !submitted {
+@@ -132,7 +140,11 @@
+ 					return false, errPermissionUnavailable
+ 				}
+ 				thread, waiting = t.ID, "3"
+-				params := Frame{"threadId": thread, "model": req.Model, "input": []Frame{{"type": "text", "text": req.Prompt}}}
++				input := []Frame{{"type": "text", "text": req.Prompt}}
++				for _, img := range req.Images {
++					input = append(input, Frame{"type": "image", "url": "data:" + img.Mime + ";base64," + img.Data})
++				}
++				params := Frame{"threadId": thread, "model": req.Model, "input": input}
+ 				if req.Effort != "" && req.Effort != "default" {
+ 					params["effort"] = req.Effort
+ 				}
+diff --git a/internal/backend/plugin_model.go b/internal/backend/plugin_model.go
+--- a/internal/backend/plugin_model.go
++++ b/internal/backend/plugin_model.go
+@@ -278,7 +278,10 @@
+ 	defer os.RemoveAll(dir)
+ 	a.agentRunning(1)
+ 	defer a.agentRunning(-1)
+-	const instruction = "仅处理以下文本并返回正文。不要读取文件、执行操作、联网或调用工具。"
++	instruction := "仅处理以下文本并返回正文。不要读取文件、执行操作、联网或调用工具。"
++	if len(req.Images) > 0 {
++		instruction = "仅分析提供的截图与任务，严格按要求返回正文，不要读取本机文件、执行操作、联网或调用工具。"
++	}
+ 	// An app-server can resolve the /var alias on macOS before reporting cwd.
+ 	req.Path, err = filepath.EvalSymlinks(dir)
+ 	if err != nil {
+diff --git a/internal/backend/catalog.go b/internal/backend/catalog.go
+--- a/internal/backend/catalog.go
++++ b/internal/backend/catalog.go
+@@ -415,6 +415,7 @@
+ 				ThinkingLevel string
+ 				Models        []struct {
+ 					Provider, ID, Name string
++					Input              []string
+ 					Reasoning          bool
+ 					ThinkingLevelMap   map[string]*string
+ 					ContextWindow      int
+@@ -441,7 +442,7 @@
+ 				if raw.Provider == "" || raw.ID == "" || strings.Contains(raw.Provider, "/") {
+ 					continue
+ 				}
+-				m := Model{Agent: "pi", Value: raw.Provider + "/" + raw.ID, Label: raw.Name, ContextWindow: raw.ContextWindow}
++				m := Model{Agent: "pi", Value: raw.Provider + "/" + raw.ID, Label: raw.Name, ContextWindow: raw.ContextWindow, TextOnly: len(raw.Input) > 0 && !slices.Contains(raw.Input, "image")}
+ 				if raw.Reasoning {
+ 					for _, v := range []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"} {
+ 						val, ok := raw.ThinkingLevelMap[v]
