@@ -1,5 +1,2 @@
 .cache/
 .build/
-src/runtime/
-src/resources/
-src/licenses/

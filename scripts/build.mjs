@@ -3,8 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { plugins, root } from './plugins.mjs';
-export { plugins, root };
+import { allPlugins, plugins, root } from './plugins.mjs';
+export { allPlugins, plugins, root };
 
 function inventory(dir, prefix = '', source = false) {
   const files = new Map();
@@ -62,12 +62,12 @@ if (import.meta.main) {
   const { syncPluginUI } = await import('./sync-plugin-ui.mjs');
   syncPluginUI({ check: true });
   const { values } = parseArgs({ options: { check: { type: 'boolean' } } });
-  for (const folder of plugins) {
+  for (const folder of allPlugins) {
     if (!values.check) execFileSync('pnpm', ['build'], {
       cwd: join(root, folder), stdio: 'inherit', shell: process.platform === 'win32',
     });
     const result = checkPackage(folder);
     console.log(folder + '/dist：' + result.files + ' 个文件，版本 ' + result.version);
   }
-  console.log('全部 ' + plugins.length + ' 个插件使用独立、完整的 dist 安装目录');
+  console.log('全部 ' + allPlugins.length + ' 个插件使用独立、完整的 dist 安装目录');
 }

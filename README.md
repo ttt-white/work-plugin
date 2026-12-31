@@ -2,7 +2,7 @@
 
 ## 插件市场
 
-[市场目录](work-catalog.json)提供以下五个插件，要求 Work 支持插件协议 `0` 和接口 `>=0.1.0`。接口版本与桌面应用版本独立。仅支持旧目录协议的 Work 无法加载此目录。
+[市场目录](work-catalog.json)提供以下六个插件，要求 Work 支持插件协议 `0` 和接口 `>=0.1.0`。接口版本与桌面应用版本独立。仅支持旧目录协议的 Work 无法加载此目录。
 
 在 Work 的「插件市场」选择插件，核对版本、来源和权限后安装。也可以[在本地构建](#本地安装与开发)，在「添加插件 → 从文件夹」中选择[对应插件的安装目录](docs/packaging.md#安装位置)。
 
@@ -13,7 +13,9 @@
 | [预览扩展](预览扩展/README.md) | 0.1.0 | `ttt-white.preview-extension` | 从文件预览入口离线查看 Office、PSD、图片及音视频 |
 | [AI 测试助手](智能测试助手/README.md) | 0.2.0 | `ttt-white.test-trial` | 网页试跑、录屏、回放和脚本复跑，支持 `/test-trial`、`/test-trial-review` |
 | [网页自动化测试](网页自动化测试/README.md) | 0.2.0 | `ttt-white.test-web` | 管理用例、数据集和回归套件，录制操作、按行复测，支持 `/test-web` |
+| [终端](终端/README.md) | 0.1.0 | `ttt-white.terminal` | 原生终端，支持多标签、分屏和搜索，适用于 Apple 芯片 Mac |
 
+- 终端当前提供 macOS arm64 原生运行程序，需要支持原生页面的 Work。Windows 和 Linux 暂无终端运行程序。
 - 钉钉助手和 TAPD 需要 Node.js 24 或更高版本。钉钉助手的市场包只包含 macOS arm64 原生服务，适用于 Apple 芯片 Mac。Windows x64 需在对应平台构建后从文件夹安装。
 - AI 测试助手通过本机 Worker 运行内置的 Playwright 和 Midscene。启用前请核对 Worker 信任。在「运行环境」中选择 Work 模型或自定义模型，按需准备 Chromium 和开启连续录屏。
 - 网页自动化测试通过 Work 的网页测试服务录制和执行。在整页「测试设置 → 检查运行组件」中按需准备。两个测试插件都可从侧栏查看进度和停止运行。
@@ -33,9 +35,9 @@ https://github.com/ttt-white/work-plugin.git
 
 ## 本地安装与开发
 
-[开发目标](scripts/plugins.mjs)包括「钉钉助手」「研发协作」「预览扩展」「智能测试助手」和「网页自动化测试」。宿主 SDK、组件快照和基础主题来自 `work-plugin/`。共用搜索、状态、空态和面板组合由 [shared/plugin-ui](shared/plugin-ui/README.md) 维护。界面规范见[桌面界面说明](docs/desktop-plugin-ui.md)和[界面设计记录](docs/plugin-design-system.md)。
+[开发目标](scripts/plugins.mjs)包括「钉钉助手」「研发协作」「预览扩展」「智能测试助手」「网页自动化测试」和「终端」。宿主 SDK、组件快照和基础主题来自 `work-plugin/`。共用搜索、状态、空态和面板组合由 [shared/plugin-ui](shared/plugin-ui/README.md) 维护。界面规范见[桌面界面说明](docs/desktop-plugin-ui.md)和[界面设计记录](docs/plugin-design-system.md)。
 
-在仓库根目录执行以下命令，同步公共源码后构建并核对全部插件。
+在仓库根目录执行以下命令，同步公共源码后构建并核对插件。终端的原生编译需要 Apple 芯片 Mac 和 Xcode。
 
 ```sh
 node scripts/sync-plugin-ui.mjs
@@ -48,7 +50,14 @@ node scripts/panel-layout.browser.mjs
 
 [打包约定](docs/packaging.md)规定每个插件只交付一份 `dist/`，清单、入口和资源直接放在其中。开发监听时加载 `src/`。文件夹来源使用 `local.` 标识，市场来源使用 `ttt-white.` 标识。两者的授权、私有存储和日志相互独立，切换来源前请备份数据。
 
-未修改源码时，在对应插件目录运行 `node build.mjs` 可离线导出 `dist/`。修改源码后，在该目录执行以下命令，提交 `src/` 内的构建产物和 `ui-build.json`。不要提交本机连接配置。
+终端使用独立的原生构建流程。在仓库根目录运行以下命令，构建后直接加载 `终端/dist/`。完整验证步骤见[终端说明](终端/README.md#构建与验证)。
+
+```sh
+node scripts/build.mjs 终端
+node scripts/build.mjs 终端 --check
+```
+
+带网页界面的插件在资源与源码一致时，可于对应目录运行 `node build.mjs` 离线导出 `dist/`。修改源码后，在该目录执行以下命令，提交 `src/` 内的构建产物和 `ui-build.json`。不要提交本机连接配置。
 
 ```sh
 pnpm install --frozen-lockfile
@@ -77,3 +86,5 @@ pnpm test
    ```
 
 4. 将 `work-catalog.json` 和更新说明另行提交，再把两次提交一起推送到 `main`。生成器按插件读取最后修改 `src/` 的 Git 提交和原始文件，计算包与预览图的 SHA-256。只改了说明的提交不会改变插件版本。
+
+终端发布时一并提交 `src/runtime/`、`src/resources/` 和 `src/licenses/`，包含 Shell 集成所需的 `.zshenv`。市场从固定提交的 `终端/src/` 安装，并校验完整目录的内容哈希。GitHub Releases 使用 `terminal-v0.1.0` 标签，安装包为 `terminal-0.1.0-darwin-arm64.zip`，ZIP 根目录直接放置 `dist/` 内的清单、入口和资源。

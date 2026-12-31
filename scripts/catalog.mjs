@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { root, plugins as packages } from './plugins.mjs';
+import { root, allPlugins as packages } from './plugins.mjs';
 const catalog = 'work-catalog.json';
 const owner = 'ttt-white';
 const url = 'https://github.com/' + owner + '/work-plugin.git';
@@ -16,6 +16,7 @@ const notes = {
   'preview-extension@0.1.0': '新增 Office、Photoshop、图片和音视频的离线预览，可在工作区及插件内使用。',
   'test-trial@0.2.0': '支持选择 Work 模型和推理强度，在插件内连续录屏、整页放大截图和复跑脚本。试跑前请信任本机 Worker 并在运行环境中准备 Chromium。',
   'test-web@0.2.0': '适配 Work 插件协议 0，整页管理用例、录制、回放和按行复测，侧栏查看批次与停止运行。执行需要 Work 网页测试服务。',
+  'terminal@0.1.0': '首次发布原生终端，支持多标签、分屏、搜索和 Shell 集成。包含 macOS arm64 程序、Ghostty 资源与许可证，需要支持原生页面的 Work。',
 };
 
 function git(...args) {
@@ -43,7 +44,7 @@ function readPackage(rev) {
     const header = row.slice(0, separator);
     const name = row.slice(separator + 1);
     const [mode, type, oid, length] = header.split(/\s+/);
-    if (!name || /[\x00-\x1f\\<>:"|?*]/.test(name) || name.split('/').some((part) => part.startsWith('.'))) {
+    if (!name || /[\x00-\x1f\\<>:"|?*]/.test(name) || name.split('/').some((part) => part.toLowerCase() === '.git')) {
       throw new Error('不支持的插件文件名 ' + row);
     }
     if (type === 'tree') continue;
@@ -51,6 +52,38 @@ function readPackage(rev) {
     size += Number(length);
     if (size > 50 * 1024 * 1024) throw new Error('插件超过 50 MiB ' + rev);
     files.set(name, git('cat-file', 'blob', oid));
+  }
+  const manifest = JSON.parse(files.get('work-plugin.json'));
+  for (const name of files.keys()) {
+    if (name.split('/').some((part) => part.startsWith('.')) &&
+      !(manifest.execution === 'trusted-native' && name === 'resources/ghostty/shell-integration/zsh/.zshenv')) {
+      throw new Error('不支持的插件文件名 ' + name);
+    }
+  }
+  const entries = [
+    ...(manifest.contributes?.panels ?? []).map((panel) => panel.entry),
+    ...(manifest.contributes?.previewProviders ?? []).map((provider) => provider.entry),
+    ...(manifest.main ? [manifest.main] : []),
+  ];
+  for (const entry of entries) if (!files.has(entry)) throw new Error('缺少插件入口 ' + entry);
+  if (manifest.execution === 'trusted-native') {
+    const native = JSON.parse(files.get('native.json') ?? '{}');
+    const executable = native.executable;
+    const binary = files.get(executable);
+    if (native.protocolVersion !== 0 || native.platform !== 'darwin' || native.arch !== 'arm64' ||
+      native.resources !== 'resources' || !/^runtime\/darwin-arm64\/[^/]+$/.test(executable ?? '') ||
+      !binary || binary.length < 32 || binary.readUInt32LE(0) !== 0xfeedfacf ||
+      binary.readUInt32LE(4) !== 0x0100000c || binary.readUInt32LE(12) !== 2) {
+      throw new Error('原生插件缺少有效的 macOS arm64 可执行程序 ' + rev);
+    }
+    if ([...files.keys()].some((name) => name.startsWith('runtime/') && name !== executable) ||
+      !listing.some((row) => row.startsWith('100755 blob ') && row.endsWith('\t' + executable))) {
+      throw new Error('原生插件须包含单个带执行权限的程序 ' + rev);
+    }
+    if (!files.has('resources/ghostty/shell-integration/zsh/.zshenv') ||
+      !files.has('licenses/Ghostty.txt') || !files.has('licenses/ThirdParty.txt')) {
+      throw new Error('原生插件缺少 Shell 集成资源或许可证 ' + rev);
+    }
   }
   const hash = createHash('sha256').update('work-plugin-tree-v1\0');
   const length = Buffer.alloc(8);
@@ -148,12 +181,20 @@ function listing(folder, previous) {
   };
 }
 
-const { values } = parseArgs({ options: { check: { type: 'boolean' } } });
+const { values } = parseArgs({ options: { check: { type: 'boolean' }, plugin: { type: 'string', multiple: true } } });
 const previous = git('ls-tree', 'HEAD', '--', catalog).length
   ? JSON.parse(git('show', 'HEAD:' + catalog)).plugins
   : [];
 // The previous catalog is only used to enforce version bumps for changed packages.
-const plugins = packages.map((folder) => listing(folder, previous));
+const selected = values.plugin ?? packages;
+for (const folder of selected) if (!packages.includes(folder)) throw new Error('未登记的插件 ' + folder);
+const generated = selected.map((folder) => listing(folder, previous));
+// A targeted release keeps every other published package pinned to its reviewed commit.
+const replacements = new Map(generated.map((plugin) => [plugin.id, plugin]));
+const plugins = values.plugin ? [
+  ...previous.map((plugin) => replacements.get(plugin.id) ?? plugin),
+  ...generated.filter((plugin) => !previous.some((old) => old.id === plugin.id)),
+] : generated;
 if (new Set(plugins.map((plugin) => plugin.id)).size !== plugins.length) throw new Error('目录中有重复插件 ID');
 const contents = JSON.stringify({ catalogVersion: 0, name: 'Work 插件', plugins }, null, 2) + '\n';
 const file = resolve(root, catalog);

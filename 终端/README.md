@@ -2,7 +2,13 @@
 
 ![终端](src/icon.png)
 
-在 Work 左侧菜单中打开「终端」。每个分屏都有自己的 Shell、PTY 和回滚记录，可以同时运行本地命令、SSH、tmux、Vim 和 Neovim。支持 Apple 芯片 Mac，运行时随插件交付。
+在 Work 左侧菜单中打开「终端」。每个分屏都有自己的 Shell、PTY 和回滚记录，可以同时运行本地命令、SSH、tmux、Vim 和 Neovim。当前提供 Apple 芯片 Mac（macOS arm64）版本，运行时随插件交付。需要支持原生页面的 Work，Windows 和 Linux 暂无终端运行程序。
+
+## 市场安装与下载
+
+在 Work 的「插件市场」中刷新 `ttt-white/work-plugin` 来源，选择「终端」0.1.0，核对市场标识 `ttt-white.terminal` 和权限后安装。运行前需信任原生程序。
+
+也可从 GitHub Releases 的 `terminal-v0.1.0` 下载 `terminal-0.1.0-darwin-arm64.zip`。解压后，直接选择包含 `work-plugin.json` 的目录作为本地插件安装。安装包根目录包含完整的程序、资源和许可证。
 
 ## 本地安装
 
@@ -34,7 +40,7 @@ Work 只承载通用原生页面。插件在独立的 `WorkTerminal` 进程中�
 
 ## 构建与验证
 
-在 Apple 芯片 Mac 上使用 Xcode 和支持 `import.meta.dirname`、`fs.globSync` 的 Node.js。保留相邻的 [原生 SDK](../work-plugin/native/)。从本目录运行：
+在 Apple 芯片 Mac 上使用 Xcode 和支持 `import.meta.dirname`、`fs.globSync` 的 Node.js。保留相邻的 [原生 SDK](../work-plugin/native/)。从本目录运行以下命令。
 
 ~~~sh
 node scripts/prepare.mjs
@@ -48,3 +54,5 @@ node scripts/probe.mjs
 准备脚本核验固定源码和 Zig 0.17.0，应用补丁并编译静态库。默认使用本机临时签名，可用 `WORK_TERMINAL_SIGN_IDENTITY` 指定签名身份。只安装 `dist/`；测试程序、开发工具和编译缓存位于 `.cache/`。图标源为 [terminal.svg](artwork/terminal.svg)，使用 `npm run icon` 重新导出 256×256 PNG（需 rsvg-convert）。
 
 工作区测试使用临时配置和真实 PTY，覆盖 Metal 纹理、键鼠、分屏、标签、搜索、剪贴板、配置重载、图形协议、后台暂停和回收。输出完整性测试使用 300 MB 回滚上限，分别核对单路和四路各 10 MiB。设置 `WORK_TERMINAL_TOOLS=1` 并在 PATH 中提供 tmux、Neovim 时还会测试交互工具和本机 SSH。真实输入法候选窗、多显示器和 VoiceOver 体验仍需分别验收。
+
+发布时一并提交 `src/runtime/`、`src/resources/` 与 `src/licenses/`，保留 `resources/ghostty/shell-integration/zsh/.zshenv`。市场安装固定到 `终端/src/` 的 Git 提交并校验完整目录哈希。GitHub 安装包直接压缩同次构建的 `dist/` 内容。
