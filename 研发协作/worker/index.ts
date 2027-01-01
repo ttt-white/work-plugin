@@ -103,11 +103,16 @@ export function activate(work: WorkerAPI) {
       activeSignal.throwIfAborted();
       const writes = { story: server.has('update_story_or_task'), bug: server.has('update_bug') };
       const cache = work.storage && server.cacheScope ? new SnapshotStore(work.storage, server.cacheScope) : undefined;
-      const reader = new TapdReader(server.call, server.web, cache);
+      const reader = new TapdReader(server.call, server.web, cache, server.currentUser);
       await reader.restore();
       activeSignal.throwIfAborted();
       const comments = new CommentWriter(reader, server.call, server.has('create_comments'), server.commentAuthor);
       const connection = {
+        relatedDisabledReason: server.currentUser
+          ? ''
+          : '未能识别当前用户，暂时显示全部人员。' + (server.transport === 'Streamable HTTP'
+            ? '当前 HTTP MCP 未提供用户身份，可使用个人 token 的本地 MCP 启用「与我相关」。'
+            : '请检查个人 token 或公司账号的 CURRENT_USER_NICK 配置并重新连接。'),
         commentDisabledReason: comments.disabledReason,
         timesheets: server.has('get_timesheets'),
         projects: [project],

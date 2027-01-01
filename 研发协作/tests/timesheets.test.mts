@@ -10,10 +10,10 @@ import { row } from './fixture.mts';
 
 const signal = new AbortController().signal;
 const item = row('story', 0);
-const record = (extra: Raw = {}): Raw => ({ id: '1168905005001045546', workspace_id: project.id, entity_type: 'story', entity_id: item.id, owner: '涂江林', spentdate: '2026-12-18', timespent: '1', memo: '实现筛选', modified: '2026-12-18 10:00:00', ...extra });
+const record = (extra: Raw = {}): Raw => ({ id: '1168905005001045546', workspace_id: project.id, entity_type: 'story', entity_id: item.id, owner: '示例用户', spentdate: '2026-12-18', timespent: '1', memo: '实现筛选', modified: '2026-12-18 10:00:00', ...extra });
 let sequence = 0;
-const submission = (extra: Partial<TimesheetSubmission> = {}): TimesheetSubmission => ({ ...item, session: crypto.randomUUID(), owner: '涂江林', date: '2026-12-18', duration: '1.5', memo: '排查并修复\n补充测试', confirm: true, submissionId: (++sequence).toString(16).padStart(32, '0'), ...extra });
-function service(initial: Raw[] = []) {
+const submission = (extra: Partial<TimesheetSubmission> = {}): TimesheetSubmission => ({ ...item, session: crypto.randomUUID(), owner: '示例用户', date: '2026-12-18', duration: '1.5', memo: '排查并修复\n补充测试', confirm: true, submissionId: (++sequence).toString(16).padStart(32, '0'), ...extra });
+function service(initial: Raw[] = [], user = '示例用户') {
   const records = [...initial];
   const calls: { name: Method; args: Record<string, unknown> }[] = [];
   const unavailable = new Set<Method>();
@@ -24,7 +24,7 @@ function service(initial: Raw[] = []) {
     assert.equal(args.workspace_id, 68905005);
     const opts = args.options as Raw;
     if (name === 'get_stories_or_tasks' || name === 'get_bug') return { data: options.missingIssue ? [] : [{ id: item.id, workspace_id: project.id }] };
-    if (name === 'get_workspace_users') return { data: options.invalidMembers ? [] : [{ WorkspaceUser: { user: '涂江林' } }, { WorkspaceUser: { user: '陈晓' } }] };
+    if (name === 'get_workspace_users') return { data: options.invalidMembers ? [] : [{ WorkspaceUser: { user: '示例用户' } }, { WorkspaceUser: { user: '陈晓' } }] };
     if (name === 'get_timesheets') {
       if (options.readFailure || (wrote && options.afterWriteReadFailure)) throw Error('403 secret');
       return { data: records.filter((r) => (!opts.owner || r.owner === opts.owner) && (!opts.spentdate || r.spentdate === opts.spentdate)).map((r) => ({ Timesheet: r })) };
@@ -42,7 +42,7 @@ function service(initial: Raw[] = []) {
     }
     throw Error('unexpected ' + name);
   };
-  const reader = new TapdReader(call, 'https://www.tapd.cn');
+  const reader = new TapdReader(call, 'https://www.tapd.cn', undefined, user);
   return { sheets: new Timesheets(reader, call, (name) => !unavailable.has(name)), records, calls, options, unavailable, writes: () => calls.filter((c) => c.name === 'add_timesheets' || c.name === 'update_timesheets') };
 }
 
@@ -53,15 +53,21 @@ test('日期按本地生成，严格校验真实日期和正数时长', () => {
   for (const duration of ['1', '0.25', '1.50']) assert.ok(validTimeSpent(duration));
   for (const duration of ['0', '-1', 'NaN', 'Infinity', '1e2', '1,5', '']) assert.ok(!validTimeSpent(duration), duration);
 });
+test('花费登记人使用当前用户，不在成员中或未知身份时保留空选择', async () => {
+  for (const user of ['示例用户', '陈晓', '不在项目中', '']) {
+    const form = await service([], user).sheets.form(item, signal);
+    assert.equal(form.defaultOwner, ['示例用户', '陈晓'].includes(user) ? user : '');
+  }
+});
 
 test('花费只查询当前工单和所选日期，完整保留小数、备注和修改时间，拒绝越界记录', async () => {
   const s = service([record({ timespent: 1.5, memo: null })]);
   const page = await s.sheets.list({ ...submission(), page: 1 }, signal);
-  assert.deepEqual(page.records[0], { id: '1168905005001045546', owner: '涂江林', date: '2026-12-18', duration: '1.5', memo: '', modified: '2026-12-18 10:00:00' });
+  assert.deepEqual(page.records[0], { id: '1168905005001045546', owner: '示例用户', date: '2026-12-18', duration: '1.5', memo: '', modified: '2026-12-18 10:00:00' });
   const opts = s.calls[0]!.args.options as Raw;
   assert.equal(opts.entity_type, 'story'); assert.equal(opts.entity_id, item.id);
   assert.equal(opts.include_parent_story_timesheet, 0); assert.equal(opts.is_delete, 0);
-  assert.equal(opts.spentdate, '2026-12-18'); assert.equal(opts.owner, '涂江林');
+  assert.equal(opts.spentdate, '2026-12-18'); assert.equal(opts.owner, '示例用户');
   for (const invalid of [{ workspace_id: '12345678' }, { entity_id: row('story', 1).id }, { entity_type: 'bug' }, { id: '123' }, { spentdate: '2026-02-30' }]) {
     const bad = service([record(invalid)]);
     await assert.rejects(bad.sheets.list({ ...item, session: '', page: 1 }, signal), /项目|工单|数据/);
@@ -74,7 +80,7 @@ test('新增花费先核对工单、成员和当天记录，只提交日期、�
     const input = submission({ kind });
     const result = await s.sheets.submit(input, signal);
     assert.equal(result.status, 'saved');
-    assert.deepEqual(s.writes(), [{ name: 'add_timesheets', args: { workspace_id: 68905005, options: { entity_type: kind, entity_id: item.id, owner: '涂江林', spentdate: input.date, timespent: '1.5', memo: input.memo } } }]);
+    assert.deepEqual(s.writes(), [{ name: 'add_timesheets', args: { workspace_id: 68905005, options: { entity_type: kind, entity_id: item.id, owner: '示例用户', spentdate: input.date, timespent: '1.5', memo: input.memo } } }]);
     assert.equal(s.calls.filter((c) => c.name === 'get_timesheets').length, 2);
     await assert.rejects(s.sheets.submit(input, signal), /已处理/);
     assert.equal(s.writes().length, 1);

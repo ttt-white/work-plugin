@@ -60,8 +60,9 @@ export function useWorkbench({ wide = false, split = false } = {}) {
   const active = info?.iterations.find((i) => i.id === selection);
   const iteration = selection === '0' ? '0' : (active?.id ?? 'all');
   const [tab, setTab] = useState<Tab>('story');
-  const [related, relate] = useState(true),
+  const [onlyRelated, relate] = useState(true),
     [statuses, setStatuses] = useState(defaults);
+  const related = onlyRelated && !!connection && !connection.relatedDisabledReason;
   const [search, type] = useState(''),
     [query, find] = useState(''),
     [local, filterSaved] = useState('');
@@ -336,6 +337,7 @@ export function useWorkbench({ wide = false, split = false } = {}) {
               map={info?.statuses[tab] ?? fallbackStatus[tab]}
               chosen={statuses[tab]}
               related={related}
+              disabledReason={connection?.relatedDisabledReason ?? ''}
               change={(next) => {
                 select(undefined);
                 setStatuses((prev) => ({ ...prev, [tab]: next }));
@@ -353,6 +355,9 @@ export function useWorkbench({ wide = false, split = false } = {}) {
             }}
           />
         </div>
+        {!browsing && connection?.relatedDisabledReason && (
+          <p role="status" className="text-xs text-muted-foreground">{connection.relatedDisabledReason}</p>
+        )}
       </>
     ),
     results: (
@@ -398,7 +403,7 @@ export function useWorkbench({ wide = false, split = false } = {}) {
                   title={browsing && !local
                     ? '还没有收藏'
                     : !browsing && related
-                      ? '暂无涂江林相关的' + labels[tab]
+                      ? '暂无与我相关的' + labels[tab]
                       : '没有匹配的工单'}
                   description={browsing && !local
                     ? '点击工单右侧的星标即可收藏。'

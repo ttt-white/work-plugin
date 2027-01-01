@@ -1,4 +1,4 @@
-import { project, type Kind, person } from '../shared/protocol.ts';
+import { project, type Kind } from '../shared/protocol.ts';
 import { TapdError, requestError } from './errors.ts';
 export type Raw = Record<string, unknown>;
 export const record = (v: unknown): Raw => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Raw) : {});
@@ -40,8 +40,8 @@ export const roles = {
   story: ['owner', 'developer', 'creator', 'cc', 'participator'],
   bug: ['current_owner', 'de', 'reporter', 'cc', 'participator'],
 };
-export function related(raw: Raw, kind: Kind) {
-  return roles[kind].some((k) => people(raw[k]).includes(person));
+export function related(raw: Raw, kind: Kind, currentUser: string) {
+  return !!currentUser && roles[kind].some((k) => people(raw[k]).includes(currentUser));
 }
 export const priorities: Record<string, string> = {
   urgent: '紧急',

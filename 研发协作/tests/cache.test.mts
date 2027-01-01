@@ -1,13 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import { defaults, fallbackStatus, project, person, type Kind, type ListQuery } from '../shared/protocol.ts';
+import { defaults, fallbackStatus, project, type Kind, type ListQuery } from '../shared/protocol.ts';
 import { SnapshotStore, type Storage } from '../worker/cache.ts';
 import { calendar, type Raw } from '../worker/data.ts';
 import { TapdReader } from '../worker/tapd.ts';
 import { limitCalls } from '../worker/limits.ts';
 import { decode } from '../worker/mcp.ts';
 import { requestError } from '../worker/errors.ts';
+const person = '示例用户';
+
 const signal = new AbortController().signal;
 const workspace = project.id;
 const id = (n: number) => '11' + workspace + String(n).padStart(9, '0');
@@ -90,6 +92,7 @@ function connect(storage: Storage, scope = 'one') {
     },
     'https://www.tapd.cn',
     new SnapshotStore(storage, scope),
+    person,
   );
   return { reader, flags, calls };
 }

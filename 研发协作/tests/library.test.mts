@@ -8,6 +8,7 @@ const connection: Connection = {
   session: 'session',
   writes: { story: true, bug: true },
   commentDisabledReason: '',
+  relatedDisabledReason: '',
   timesheets: true,
   source: 'codex',
   transport: 'stdio',

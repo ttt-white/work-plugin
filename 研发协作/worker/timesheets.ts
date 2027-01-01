@@ -1,4 +1,4 @@
-import { itemKey, person, type Identity, type Requests, type Timesheet, type TimesheetForm, type TimesheetResult, type TimesheetSubmission } from '../shared/protocol.ts';
+import { itemKey, type Identity, type Requests, type Timesheet, type TimesheetForm, type TimesheetResult, type TimesheetSubmission } from '../shared/protocol.ts';
 import { timeSpentKey, timesheetMemoLimit, timesheetPageSize, validSpentDate, validTimeSpent } from '../shared/timesheets.ts';
 import { rows, trimCache, validId, value, workspace_id, type Raw } from './data.ts';
 import { requestError, TapdError } from './errors.ts';
@@ -57,7 +57,7 @@ export class Timesheets {
     const create = this.has('add_timesheets') && !!members.length;
     const update = this.has('update_timesheets');
     if (!this.has('add_timesheets') && !update) disabledReason = '当前 MCP 未提供花费工时填写工具，可以查看已有记录。';
-    return { members, defaultOwner: members.includes(person) ? person : members.length === 1 ? members[0]! : '', create, update, disabledReason };
+    return { members, defaultOwner: members.includes(this.reader.currentUser) ? this.reader.currentUser : '', create, update, disabledReason };
   }
 
   async submit(input: TimesheetSubmission, signal: AbortSignal): Promise<TimesheetResult> {

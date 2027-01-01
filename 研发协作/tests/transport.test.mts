@@ -156,6 +156,7 @@ for (const [runtime, activate] of [['source', sourceActivate], ['packaged', pack
     assert.deepEqual(connected.projects, [{ id: '68905005', name: 'CPS项目汇总' }]);
     assert.deepEqual(connected.writes, { story: false, bug: false });
     assert.equal(connected.timesheets, false);
+    assert.match(connected.relatedDisabledReason, /未能识别当前用户/);
     const moved = await run('tapd.connect', { source: 'codex', reuse: true });
     assert.equal(moved.session, connected.session);
     assert.deepEqual(calls, ['get_workspace_info']);

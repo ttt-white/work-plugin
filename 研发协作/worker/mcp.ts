@@ -6,6 +6,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Source } from '../shared/protocol.ts';
 import { loadConfig } from './config.ts';
+import { currentUser } from './current-user.ts';
 import { TapdError, requestError } from './errors.ts';
 
 const required = ['get_workspace_info', 'get_iterations', 'get_stories_or_tasks', 'get_bug'] as const;
@@ -94,14 +95,17 @@ export async function connect(source: Source, signal: AbortSignal) {
       return decode(reply);
     };
     const has = (name: Method) => names.has(name);
+    const user = await currentUser(config, signal);
+    signal.throwIfAborted();
     return {
+      currentUser: user,
       call: limitCalls(call),
       // Scope is internal to the Worker. Never persist a token, URL or nickname.
       cacheScope:
         config.transport === 'Streamable HTTP' && !config.headers.Authorization
           ? undefined
           : createHash('sha256')
-              .update(JSON.stringify(['tapd-cps-cache-1', config]))
+              .update(JSON.stringify(['tapd-cps-cache-2', config, user]))
               .digest('hex'),
       close,
       connected: () => !!client.transport,

@@ -62,7 +62,7 @@ export function row(kind: Kind, index: number, workspace: string = project.id): 
         : names[index % names.length]! + (index >= 10 ? ' · ' + (index + 1) : ''),
     status: kind === 'bug' ? '接受/处理' : ['开发', '需求', '测试', '完成'][index % 4]!,
     priority: ['高', '中', '低', '紧急'][index % 4]!,
-    owner: ['涂江林', '陈晓', '周宁', '李明'][index % 4]!,
+    owner: ['示例用户', '示例成员甲', '示例成员乙', '示例成员丙'][index % 4]!,
     modified: '2026-12-' + String(26 - (index % 24)).padStart(2, '0') + ' 11:32:08',
     iterationId: iteration.id,
     iterationName: iteration.name,
@@ -76,6 +76,7 @@ export function fixture() {
     failConnect: false,
     denyPage: false,
     commentDisabledReason: '',
+    relatedDisabledReason: '',
     timesheetAvailable: true,
     timesheetReadOnly: false,
     failTimesheets: false,
@@ -136,6 +137,7 @@ export function fixture() {
         projects: [project],
         writes: { story: true, bug: true },
         commentDisabledReason: switches.commentDisabledReason,
+        relatedDisabledReason: switches.relatedDisabledReason,
         timesheets: switches.timesheetAvailable,
         session: 'local-session',
         source: 'codex',
@@ -189,12 +191,12 @@ export function fixture() {
       return {
         ...item,
         ...(switches.detailUpdated ? { status: '已上线', owner: '新处理人' } : {}),
-        creator: '方晴',
+        creator: '示例成员丁',
         created: '2026-12-20 07:25:00',
         due: '2026-12-30',
         severity: kind === 'story' ? '' : '一般',
-        developer: '涂江林',
-        cc: '陈晓',
+        developer: '示例用户',
+        cc: '示例成员甲',
         description: text + '\n' + acceptance,
         blocks: [
           { type: 'text', value: text },
@@ -215,13 +217,13 @@ export function fixture() {
       const key = itemKey(item);
       if (!timeRecords.has(key)) timeRecords.set(key, item.kind === 'story' && item.id === row('story', 0).id
         ? Array.from({ length: switches.manyTimesheets ? 25 : 2 }, (_, i) => ({
-          id: '116890500500105' + String(i).padStart(4, '0'), owner: i % 2 ? '陈晓' : '涂江林',
+          id: '116890500500105' + String(i).padStart(4, '0'), owner: i % 2 ? '示例成员甲' : '示例用户',
           date: '2026-12-' + String(20 - i % 18).padStart(2, '0'), duration: i % 2 ? '0.5' : '1.5',
           memo: '历史花费记录 ' + (i + 1), modified: '2026-12-20 11:00:00',
         })) : []);
       return timeRecords.get(key)!;
     }
-    if (name === 'tapd.timesheetForm') return { members: ['涂江林', '陈晓'], defaultOwner: '涂江林',
+    if (name === 'tapd.timesheetForm') return { members: ['示例用户', '示例成员甲'], defaultOwner: '示例用户',
       create: !switches.timesheetReadOnly, update: !switches.timesheetReadOnly,
       disabledReason: switches.timesheetReadOnly ? '当前 MCP 未提供花费工时填写工具，可以查看已有记录。' : '',
     };
@@ -273,7 +275,7 @@ export function fixture() {
           ? [
               {
                 id: '1168905005000040002',
-                author: '陈晓',
+                author: '示例成员甲',
                 created: '2026-12-26 14:26:00',
                 remark: kind === 'bug',
                 truncated: false,
@@ -290,7 +292,7 @@ export function fixture() {
               },
               {
                 id: '1168905005000040001',
-                author: '方晴',
+                author: '示例成员丁',
                 created: '2026-12-25 10:16:00',
                 remark: false,
                 truncated: false,
@@ -321,7 +323,7 @@ export function fixture() {
     if (name === 'tapd.form')
       return {
         token: 'form',
-        members: ['陈晓', '涂江林'],
+        members: ['示例成员甲', '示例用户'],
         fields: [
           { key: 'name', label: '标题', value: item.title, type: 'text', group: 'main', required: true },
           { key: 'owner', label: '处理人', value: item.owner, type: 'people', group: 'main' },
@@ -354,7 +356,7 @@ export function fixture() {
             reason: kind === 'story' ? '需求描述仅供预览' : switches.readOnlyDescription ? '描述为只读字段' : undefined,
           },
           { key: 'id', label: '工单编号', value: item.id, type: 'text', group: 'system', reason: '系统字段，只读' },
-          { key: 'cc', label: '抄送人', value: '陈晓', type: 'people', group: 'main', reason: '项目配置为只读' },
+          { key: 'cc', label: '抄送人', value: '示例成员甲', type: 'people', group: 'main', reason: '项目配置为只读' },
           { key: 'version', label: '版本', value: 'v1', type: 'text', group: 'more', reason: '当前账号无权编辑' },
           { key: 'custom_field_locked', label: '冻结字段', value: '只读值', type: 'text', group: 'custom', reason: '项目配置为冻结' },
           { key: 'custom_field_note', label: '补充说明', value: '', type: 'text', group: 'custom' },

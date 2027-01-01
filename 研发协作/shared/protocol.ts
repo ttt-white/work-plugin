@@ -11,7 +11,6 @@ export const storyDocId = 'tapd-story-doc';
 export type Kind = keyof typeof kinds;
 export type Tab = Kind | 'saved';
 export const project = { id: '68905005', name: 'CPS项目汇总' } as const;
-export const person = '涂江林';
 export const pageSize = 20;
 export const defaults: Record<Kind, string[]> = {
   story: ['new', 'in_progress'],
@@ -37,6 +36,7 @@ export const fallbackStatus: Record<Kind, Record<string, string>> = {
   },
 };
 export type Connection = {
+  relatedDisabledReason: string;
   projects: { id: string; name: string }[];
   source: Exclude<Source, 'auto'>;
   transport: 'stdio' | 'Streamable HTTP';

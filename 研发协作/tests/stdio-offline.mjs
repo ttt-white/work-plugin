@@ -17,7 +17,15 @@ const stop = activate({
 const call = (key, args) => methods.get('tapd.' + key)(args, { signal: AbortSignal.timeout(15000) });
 const home = process.env.CODEX_HOME;
 const log = () => readFile(join(temp, 'offline.log'), 'utf8');
+const originalFetch = globalThis.fetch;
+let identityRequests = 0;
 try {
+  globalThis.fetch = async (url, init) => {
+    assert.equal(url, 'http://127.0.0.1:1/users/info');
+    assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer placeholder-only');
+    identityRequests++;
+    return Response.json({ status: 1, data: { nick: '模拟用户' } });
+  };
   process.env.CODEX_HOME = temp;
   const command = join(temp, 'mcp-server-tapd');
   await writeFile(command, await readFile(new URL('mock_tapd_stdio.py', import.meta.url)), { mode: 0o700 });
@@ -32,10 +40,12 @@ try {
       'TAPD_BASE_URL="http://127.0.0.1:1"',
     ].join('\n'),
   );
-  const { session, source, transport, commentDisabledReason } = await call('connect', { source: 'codex' });
+  const { session, source, transport, commentDisabledReason, relatedDisabledReason } = await call('connect', { source: 'codex' });
   assert.equal(source, 'codex');
   assert.equal(transport, 'stdio');
   assert.equal(commentDisabledReason, '');
+  assert.equal(relatedDisabledReason, '');
+  assert.equal(identityRequests, 1);
   assert.match(await log(), /GET \/users\/info\nGET \/workspaces\/get_workspace_info/);
   for (const kind of ['story', 'bug']) {
     const target = { id: '1168905005000000123', session, workspace: '68905005', kind };
@@ -62,6 +72,7 @@ try {
   assert.equal(history.filter((m) => m === 'POST /comments').length, 2);
   assert.equal(history.filter((m) => m === 'GET /comments').length, 4);
 } finally {
+  globalThis.fetch = originalFetch;
   await stop();
   if (home === undefined) delete process.env.CODEX_HOME;
   else process.env.CODEX_HOME = home;

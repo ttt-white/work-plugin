@@ -4,13 +4,14 @@ import { useState } from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Checkbox } from '@/components/ui/checkbox';
 import { FieldSet, FieldLegend, FieldLabel } from '@/components/ui/field';
-import { defaults, person, type Kind } from '../shared/protocol.ts';
+import { defaults, type Kind } from '../shared/protocol.ts';
 import { Status } from './status.tsx';
 export function Filters({
   kind,
   map,
   chosen,
   related,
+  disabledReason,
   change,
   setRelated,
 }: {
@@ -18,6 +19,7 @@ export function Filters({
   map: Record<string, string>;
   chosen: string[];
   related: boolean;
+  disabledReason: string;
   change: (v: string[]) => void;
   setRelated: (v: boolean) => void;
 }) {
@@ -31,7 +33,8 @@ export function Filters({
         variant={related ? 'secondary' : 'outline'}
         size="toolbar"
         aria-pressed={related}
-        title={related ? '切换到全部人员' : '切换到' + person + '相关'}
+        disabled={!!disabledReason}
+        title={disabledReason || (related ? '切换到全部人员' : '切换到与我相关的工单')}
         onClick={() => setRelated(!related)}
       >
         {related ? (
@@ -39,7 +42,7 @@ export function Filters({
         ) : (
           <Users data-icon="inline-start" className="size-3.5" />
         )}
-        {related ? person + '相关' : '全部人员'}
+        {related ? '与我相关' : '全部人员'}
       </Button>
       <div className="min-w-0 flex-1">
         <Popover

@@ -6,7 +6,7 @@ import { sources, type Source } from '../shared/protocol.ts';
 import { TapdError } from './errors.ts';
 
 type FileSource = Exclude<Source, 'auto' | 'environment'>;
-type Config = { source: Exclude<Source, 'auto'>; web: string } & (
+export type Config = { source: Exclude<Source, 'auto'>; web: string } & (
   | { transport: 'stdio'; command: string; args: string[]; env: Record<string, string> }
   | { transport: 'Streamable HTTP'; url: URL; headers: Record<string, string> }
 );

@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { decode, type ReadTool } from '../worker/mcp.ts';
 import { TapdReader } from '../worker/tapd.ts';
 import { calendar, related, searchOptions, type Raw } from '../worker/data.ts';
-import { project, defaults, person, fallbackStatus, itemKey, type ListQuery } from '../shared/protocol.ts';
+import { project, defaults, fallbackStatus, itemKey, type ListQuery } from '../shared/protocol.ts';
+
+const person = '示例用户';
 
 const workspace = project.id,
   base = 'https://www.tapd.cn',
@@ -48,10 +50,10 @@ const bug = {
   priority_label: 'urgent',
   severity: 'serious',
   reporter: '创建人',
-  participator: '陈晓；涂江林',
+  participator: '陈晓；示例用户',
   deadline: '2026-12-20',
 };
-function mock(override?: (name: string, options: Raw) => unknown) {
+function mock(override?: (name: string, options: Raw) => unknown, user = person) {
   const calls: { name: string; options: Raw }[] = [];
   const call: ReadTool = async (name, args) => {
     assert.equal(args.workspace_id, Number(workspace));
@@ -76,7 +78,7 @@ function mock(override?: (name: string, options: Raw) => unknown) {
     if (name === 'get_entity_attachments') return { data: [] };
     throw Error(name);
   };
-  return { calls, reader: new TapdReader(call, base) };
+  return { calls, reader: new TapdReader(call, base, undefined, user) };
 }
 test('FastMCP and legacy JSON envelopes preserve 19-digit IDs', () => {
   const raw = '{"status":1,"data":[{"id":' + id + '}]}';
@@ -155,9 +157,22 @@ test('all relationship roles match the complete person name only', () => {
     for (const k of kind === 'story'
       ? ['owner', 'developer', 'creator', 'cc', 'participator']
       : ['current_owner', 'de', 'reporter', 'cc', 'participator']) {
-      assert.equal(related({ [k]: '乙；甲、 涂江林 ,丙;' }, kind), true);
-      assert.equal(related({ [k]: '涂江林甲;乙涂江林' }, kind), false);
+      assert.equal(related({ [k]: '乙；甲、 示例用户 ,丙;' }, kind, person), true);
+      assert.equal(related({ [k]: '示例用户甲;乙示例用户' }, kind, person), false);
+      assert.equal(related({ [k]: '乙；甲、 示例用户 ,丙;' }, kind, '其他用户'), false);
+      assert.equal(related({ [k]: '' }, kind, ''), false);
     }
+  }
+});
+test('工单默认关联随当前用户变化，未知身份只能查询全部人员', async () => {
+  for (const kind of ['story', 'bug'] as const) {
+    const mine = mock(undefined, person).reader;
+    const other = mock(undefined, '其他用户').reader;
+    assert.equal((await mine.list({ ...input, kind }, signal)).total, 1);
+    assert.equal((await other.list({ ...input, kind }, signal)).total, 0);
+    const unknown = mock(undefined, '').reader;
+    await assert.rejects(unknown.list({ ...input, kind }, signal), /未能识别当前用户/);
+    assert.equal((await unknown.list({ ...input, kind, related: false }, signal)).total, 1);
   }
 });
 test('fixed scope, translated fields, title search, detail and normal/mini project links', async () => {

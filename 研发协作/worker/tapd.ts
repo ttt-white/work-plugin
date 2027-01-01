@@ -86,7 +86,9 @@ export class TapdReader {
   private readonly details = new Map<string, Detail>();
   private readonly threads = new Map<string, CommentPage>();
   private readonly commentEpochs = new Map<string, number>();
-  constructor(call: ReadTool, web: string, cache?: SnapshotStore) {
+  readonly currentUser: string;
+  constructor(call: ReadTool, web: string, cache?: SnapshotStore, currentUser = '') {
+    this.currentUser = currentUser;
     this.cache = cache;
     this.call = call;
     this.web = web;
@@ -334,7 +336,7 @@ export class TapdReader {
           (search.id && id !== search.id)
         )
           continue;
-        if (related(raw, kind)) scan.mine.add(id);
+        if (related(raw, kind, this.currentUser)) scan.mine.add(id);
         batch.set(id, await this.item(raw, kind, signal));
       }
       signal.throwIfAborted();
@@ -349,6 +351,7 @@ export class TapdReader {
     }
   }
   async list(input: ListQuery, signal: AbortSignal): Promise<Page> {
+    if (input.related && !this.currentUser) throw new TapdError('未能识别当前用户，请查看全部人员或重新连接。');
     const info = await this.iterations(signal);
     const ids =
       input.iteration === '0'

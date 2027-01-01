@@ -40,6 +40,19 @@ const title = '消息列表支持按未读和提及筛选';
 const storyButton = '查看需求 · ' + title;
 const storyInput = '/tapd-story-doc\n【' + title + '】\nhttps://www.tapd.cn/tapd_fe/68905005/story/detail/' + row('story', 0).id;
 const bugInput = '/tapd-story-doc\n【' + row('bug', 0).title + '】\nhttps://www.tapd.cn/tapd_fe/68905005/bug/detail/' + row('bug', 0).id;
+test('身份不可用时显示全部人员和说明，重新连接恢复默认与我相关', async (t) => {
+  const { page, button, switches, calls, load } = await setup(t);
+  switches.relatedDisabledReason = '未能识别当前用户，暂时显示全部人员。';
+  calls.length = 0;
+  await load();
+  await page.getByText(switches.relatedDisabledReason, { exact: true }).waitFor();
+  assert.ok(await button('全部人员').isDisabled());
+  await page.getByRole('list', { name: '需求列表' }).waitFor();
+  assert.ok(calls.filter((c) => c.name === 'tapd.list').every((c) => c.input.related === false));
+  switches.relatedDisabledReason = '';
+  await load();
+  assert.equal(await button('与我相关').getAttribute('aria-pressed'), 'true');
+});
 for (const engine of [webkit, chromium]) {
   test(engine.name() + ' · 花费面板登记日期、小数时长和备注，回读记录且重复点击只提交一次', async (t) => {
     const { page, button, calls, switches } = await setup(t, engine);
@@ -64,7 +77,7 @@ for (const engine of [webkit, chromium]) {
     await panel.getByText('已保存并核对花费记录。', { exact: true }).waitFor();
     const saves = calls.filter((c) => c.name === 'tapd.saveTimesheet');
     assert.equal(saves.length, 1);
-    assert.equal(saves[0]!.input.owner, '涂江林');
+    assert.equal(saves[0]!.input.owner, '示例用户');
     assert.equal(saves[0]!.input.date, '2026-12-30');
     assert.equal(saves[0]!.input.duration, '1.5');
     assert.equal(saves[0]!.input.memo, '排查异常并补充回归\n验证空列表');
@@ -112,7 +125,7 @@ for (const engine of [webkit, chromium]) {
     await panel.getByLabel('花费备注', { exact: true }).fill('补记当天花费');
     await button('保存花费').click();
     await panel.getByText('该日期已有花费记录，请核对后更新。').waitFor();
-    await panel.getByText('原记录：2026-12-04 · 涂江林 · 时长 1.5').waitFor();
+    await panel.getByText('原记录：2026-12-04 · 示例用户 · 时长 1.5').waitFor();
     assert.equal(await panel.getByLabel('花费时长', { exact: true }).inputValue(), '2.25');
     assert.ok(!(await date.isEditable()));
     await button('更新花费').click();
@@ -302,7 +315,7 @@ for (const engine of [webkit, chromium]) {
     assert.equal(await nav.getByText('45%').count(), 1);
     assert.equal(await stories.getByRole('listitem').count(), 6);
     assert.equal(await button('状态筛选').getAttribute('title'), '需求、开发');
-    assert.equal(await button('涂江林相关').getAttribute('aria-pressed'), 'true');
+    assert.equal(await button('与我相关').getAttribute('aria-pressed'), 'true');
     const geometry = await page.evaluate(() =>
       ['nav', 'section[aria-label="工单浏览"]', 'aside'].map((s) => {
         const { x, right, width } = document.querySelector(s)!.getBoundingClientRect();
@@ -357,7 +370,7 @@ for (const engine of [webkit, chromium]) {
     await button('状态筛选').click();
     await page.getByRole('checkbox', { name: '接受/处理' }).uncheck();
     await button('应用筛选').click();
-    await page.getByText('暂无涂江林相关的Bug').waitFor();
+    await page.getByText('暂无与我相关的Bug').waitFor();
     await button('查看全部人员').click();
     await page.getByText('没有匹配的工单').waitFor();
     const query = calls.filter((c) => c.name === 'tapd.list' && c.input.kind === 'bug').at(-1)!.input;
@@ -500,10 +513,10 @@ for (const engine of [webkit, chromium]) {
     assert.ok(!calls.some((c) => c.name === 'tapd.save'));
     await button('编辑').click();
     await field.fill('修改后的模拟标题');
-    await editor.getByLabel('处理人', { exact: true }).fill('陈');
-    await editor.getByRole('option', { name: '陈晓' }).click();
+    await editor.getByLabel('处理人', { exact: true }).fill('成员甲');
+    await editor.getByRole('option', { name: '示例成员甲' }).click();
     await editor.getByRole('heading', { name: '编辑需求', exact: true }).click();
-    await editor.getByRole('option', { name: '陈晓' }).waitFor({ state: 'hidden' });
+    await editor.getByRole('option', { name: '示例成员甲' }).waitFor({ state: 'hidden' });
     assert.equal(await editor.getByRole('region', { name: '需求描述预览' }).count(), 0);
     assert.equal(await editor.getByText('需求描述', { exact: true }).count(), 0);
     assert.equal(await editor.locator('textarea,[contenteditable=true]').count(), 0);
@@ -584,7 +597,7 @@ for (const [engine, surface] of [[webkit, 'page'], [chromium, 'panel']] as const
     const { page, button, switches, calls } = await setup(t, engine, surface);
     if (surface === 'page') await page.setViewportSize({ width: 1350, height: 830 });
     switches.bugCount = 48;
-    await button('涂江林相关').click();
+    await button('与我相关').click();
     await button('Bug').click();
     const list = page.getByRole('region', { name: '工单浏览' }).locator('.scroll');
     const rows = list.getByRole('listitem');
@@ -621,7 +634,7 @@ test('滚动加载失败后保留工单并重试、慢搜索与本地存储异�
   switches.failSave = false;
   switches.failBug = true;
   switches.failMore = true;
-  await button('涂江林相关').click();
+  await button('与我相关').click();
   const lastOnFirstPage = page.getByRole('listitem').nth(19);
   await lastOnFirstPage.scrollIntoViewIfNeeded();
   await page.getByText('下一页暂时不可用').waitFor();
@@ -684,10 +697,10 @@ for (const engine of [webkit, chromium]) {
     await search.press('ArrowDown');
     await search.press('Enter');
     assert.equal((await iteration.innerText()).trim(), 'CPS-9.3.10');
-    await dialog.getByLabel('处理人', { exact: true }).fill('陈');
-    await dialog.getByRole('option', { name: '陈晓' }).click();
-    await button('移除 陈晓').waitFor();
-    await button('移除 涂江林').click();
+    await dialog.getByLabel('处理人', { exact: true }).fill('成员甲');
+    await dialog.getByRole('option', { name: '示例成员甲' }).click();
+    await button('移除 示例成员甲').waitFor();
+    await button('移除 示例用户').click();
     await button('选择预计结束').click();
     const calendar = page.locator('[data-slot=calendar]');
     await calendar.waitFor();
@@ -720,7 +733,7 @@ for (const engine of [webkit, chromium]) {
     await button('预览修改').click();
     const changes = calls.find((c) => c.name === 'tapd.review')?.input.changes as { fields: Record<string, string> };
     assert.deepEqual(changes.fields, {
-      owner: '陈晓',
+      owner: '示例成员甲',
       status: 'new',
       iteration_id: iterations.at(-1)!.id,
       due: '2026-12-28',

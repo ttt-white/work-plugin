@@ -4,7 +4,7 @@
   "publisher": "local",
   "id": "tapd",
   "name": "TAPD",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "按迭代查看 CPS 需求与 Bug，编辑字段、提交评论、填写花费并查看日期工时记录。一键修复先生成需求文档，确认后再编码。",
   "engines": {
     "work": ">=0.1.0"
@@ -19,37 +19,37 @@
       "path": "assets/list.webp",
       "alt": "关闭详情后，工单列表占满迭代栏右侧的空间",
       "caption": "示例数据 · 展开工单列表",
-      "sha256": "9008789d5f2aa94a2f74d5eff042cb6322696ab6f29a0af253591f9e8fb24bd3"
+      "sha256": "cd7662629f4d737a7b455fff843a9251fc56dbd22da52211dc73338b5072183a"
     },
     {
       "path": "assets/menu.webp",
       "alt": "TAPD 整页并排显示迭代、工单列表和需求详情",
       "caption": "示例数据 · 按迭代查看需求、Bug 和评论",
-      "sha256": "376dcd47aced3c20d8fde14cfe836508c8aced5acbfbde8ea049fc0e5c294f92"
+      "sha256": "dbe6ba5349876e48a84dbe4183e997e6c2a9ae2c29d284f8c50d54f96b4ba14b"
     },
     {
       "path": "assets/edit.webp",
       "alt": "在右侧编辑需求标题、处理人等字段",
       "caption": "示例数据 · 编辑工单并预览修改",
-      "sha256": "97a43502dcc993b980b3764dcda3a86b4497bfffeedf20b229184bdd625efd7c"
+      "sha256": "6b7e7fe5ef045855bdefcf5a993ce83afdebfbb6fb450c70c3382332e8c3ebc9"
     },
     {
       "path": "assets/comments.webp",
       "alt": "工单评论和一键修复入口",
       "caption": "示例数据 · 提交评论或发起一键修复",
-      "sha256": "b7f8f8dba53841040d44e7c5cd8eb290ad92480c9062bbac3af6c5699a3f1f80"
+      "sha256": "35c70bf9d99d52c3971190acf0c7453ab88b3ad291c71c9de77001883f38772c"
     },
     {
       "path": "assets/task.webp",
       "alt": "在右侧查看并复制一键修复的三行提示词",
       "caption": "示例数据 · 技能命令、工单标题和链接",
-      "sha256": "e1c13725e6508d573bb581d2443e66bc16584528c34155d7a9324753f54a38da"
+      "sha256": "8070e2de1d8189034114df0189a67ca40e48ed9baba45fec7884511aea406200"
     },
     {
       "path": "assets/screens.webp",
       "alt": "浅色侧栏、深色窄窗口列表和工单详情",
       "caption": "示例数据 · 在窄窗口浏览工单",
-      "sha256": "4eb13ae77205f3780a4172a6bb73760182f16ba43e782dc9dea7cf04a29ab34e"
+      "sha256": "0bdf43766547225788ebcfb8af7319f86b48877edfc57ce0a94beab60ebb15b2"
     }
   ],
   "main": "worker.mjs",
